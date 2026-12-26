@@ -607,7 +607,7 @@ functions
         changes xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
         asks    fork, getpid, poll, rt_sigaction, rt_sigprocmask, unlink, wait4
     public header_again(rdi path: *u8, rsi calls: *u8)
-        changes one, rest, half_again, given, file, is_library, prog_name, prog_line, functions_line, code_line
+        changes one, rest, half_again, output_done, given, file, is_library, prog_name, prog_line, functions_line, code_line
         uses    work_s, work_o, word_names, stdin_path, word_kinds, type_words, qualifiers, number_types
         uses    macro_why
         changes uses_c, uses_names, use_lines, nuses, link_names, link_lines, nlinks, consts, nconsts, structs
@@ -5204,6 +5204,7 @@ function header_again {
           r14 tmp   : *u8
           rax p     : *u8
           rax r     : i32
+          rax lost  : i64
           rdi a     : *u8
           rsi b     : *u8
           rdx c     : *u8
@@ -5257,6 +5258,9 @@ function header_again {
         mov 0, c
         if n = 3 { mov words[2], c }
         call header_run(a, b, c, calls_file)
+        mov 1, output_done             # the file is what is printed: it is looked at here
+        mov print_failed(), lost
+        if lost != 0 { call cannot_write(path0) }
         mov ask rename(tmp, path0), r
         if r < 0 { call cannot_write(path0) }
         call half_written(0)

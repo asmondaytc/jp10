@@ -12,6 +12,7 @@ use drive
 use files
 use heap
 use print
+use scan
 use sh
 use sort
 use strbuf
@@ -493,14 +494,14 @@ function find_files {
         mov run_stoppable(cmd.p), st
         if st = -1 {
             call eprint("jp10: error: jp10 users could not run find\n    It lists the folders with find.\n")
-            call exit(1)
+            call leave(1)
         }
         lea got, op
         lea size, np
         mov file_read_all(work_s, op, np), st
         if st < 0 {
             call eprint("jp10: error: jp10 users could not read what find wrote\n    Check that you can write to ", tmp0, ".\n")
-            call exit(1)
+            call leave(1)
         }
         # The paths, sorted by their bytes, then the files
         mov got, s
@@ -1310,7 +1311,7 @@ function users_run {
     }
     if at >= count {
         call eprint("jp10: error: jp10 users needs a name\n    Write it as: jp10 users [--check] NAME [FOLDER ...]\n")
-        call exit(1)
+        call leave(1)
     }
     mov argp[at], p
     mov p, name
@@ -1405,10 +1406,10 @@ function users_run {
     }
     if seen = 0 {
         call eprint("jp10: error: no library declares a public ", name, "\n    jp10 users looks in the libraries that come with JP10 and in the folders named.\n")
-        call exit(1)
+        call leave(1)
     }
-    if bad > 0 { call exit(1) }
-    call exit(0)
+    if bad > 0 { call leave(1) }
+    call leave(0)
 }
 
 # Is there a file with the same text among them?

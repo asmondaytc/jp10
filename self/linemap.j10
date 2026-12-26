@@ -13,6 +13,7 @@ use heap
 use files
 use strbuf
 use print
+use scan
 
 const   SHF_EXCLUDE = 0x80000000
         ID_AT       = 16               # in the note: three numbers and GNU
@@ -708,7 +709,7 @@ function map_check {
             } else {
                 call eprint(": there is a file of that name, and jp10 did not make it\n    The map goes beside ", beside0, ", named after it.  Rename that file, or delete it if you do not need it.\n")
             }
-            call exit(1)
+            call leave(1)
         }
     }
 }
@@ -743,7 +744,7 @@ function map_clear {
         if bad != 0 {
             mov show_path(path0), s
             call eprint("jp10: error: cannot write ", s, "\n    Check that you can write to that folder.\n")
-            call exit(1)
+            call leave(1)
         }
         call hold_stops(0)
     }
@@ -837,7 +838,7 @@ function broken {
     mov why, why0
     mov show_path(path0), path0
     call eprint("jp10: error: cannot make the line map: ", path0, " ", why0, "\n    The program needs as and ld from binutils; if they are, this is a bug in jp10.\n")
-    call exit(1)
+    call leave(1)
 }
 
 # Is each section inside the file, and the one with their names one of them?
@@ -1257,7 +1258,7 @@ function map_write {
             mov map_name(base0), s
             mov show_path(s), s
             call eprint("jp10: error: cannot write ", s, "\n    Check that you can write to that folder, and that the disk is not full.\n")
-            call exit(1)
+            call leave(1)
         }
     }
 }

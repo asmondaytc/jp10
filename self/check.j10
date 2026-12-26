@@ -3615,7 +3615,7 @@ code
 
 function stop {
     call eprint(t_oom)
-    call exit(1)
+    call leave(1)
 }
 
 function reg_name {
@@ -4387,7 +4387,7 @@ function choose_path {
                 mov show_path(mine), sm
                 mov show_path(built), sb
                 call eprint(src, ":", at, ": error: there are two ", spell, " libraries: ", sm, " and ", sb, "\n    One is in the program's folder and one comes with JP10.  Rename yours, and its library line.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov 0, none
@@ -4399,10 +4399,10 @@ function choose_path {
             mov eq(spell, rd), y
             if y != 0 {
                 call eprint(src, ":", at, ": error: the ncurses library is not supported\n    Use the term library instead: it does what full-screen programs need.\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(src, ":", at, ": error: there is no library named ", spell, "\n    The libraries are: ", t_liblist, ".  Your own go in the program's folder, as ", spell, ".j10.\n")
-            call exit(1)
+            call leave(1)
         }
         # --check has a heap of its own, say, in heap_check.j10.
         if inb != 0 && check_on != 0 {
@@ -4449,7 +4449,7 @@ function take_lib {
             if y != 0 {
                 mov cycle_text(ro), msg
                 call eprint(src, ":", at, ": error: these libraries use each other: ", msg, "\n    A library cannot use itself, even through others.  Move what they share into a library of its own that both use.\n")
-                call exit(1)
+                call leave(1)
             }
             mov g.prog, p
             return
@@ -4534,7 +4534,7 @@ function need_uses {
                     mov atp[y], ln via rax
                     mov top.path, path0 via rax
                     call eprint(path0, ":", ln, ": error: the ", who, " library uses ", ro, ", so this program needs use ", ro, " too\n    Add a line: use ", ro, ".  The use lines of a program show every library in it.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             inc i
@@ -4613,7 +4613,7 @@ function read_one {
                     mov prog.unit_line, own
                     mov prog.unit, uro
                     call eprint(saved, ":", own, ": error: ", saved, " is a library, not a program\n    A program starts with program NAME and has use ", uro, ".  jp10 check and jp10 asm take a library.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
         }
@@ -4624,7 +4624,7 @@ function read_one {
                     mov join_lib(top_dir, ask_name), childpath
                     mov childpath, seenpath
                     call eprint(ask_from, ":", ask_line, ": error: ", seenpath, " is a program, not a library\n    use ", ask_name, " found it in the program's folder.  A library starts with: library ", ask_name, ".  Rename the program, or use another name.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             mov 0, own
@@ -4637,7 +4637,7 @@ function read_one {
             if own != 0 {
                 mov prog.unit_line, own
                 call eprint(saved, ":", own, ": error: this file must start with: library ", ask_name, "\n    It is the ", ask_name, " library.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov 0, i
@@ -5507,7 +5507,7 @@ function global_line {
 
 function sum_too_big {
     call eprint(path, ":", ln, ": error: this sum does not fit in 64 bits\n    A constant runs from -9223372036854775808 to 18446744073709551615.\n")
-    call exit(1)
+    call leave(1)
 }
 
 function make_num {
@@ -5630,7 +5630,7 @@ function field_offset {
         mov s0.opaque, y
         if y != 0 {
             call eprint(path0, ":", line, ": error: ", sname, " has no fields JP10 knows: only C knows what is in it\n    offsetof works on a struct written with its fields.\n")
-            call exit(1)
+            call leave(1)
         }
         call layout_struct(prog, s0)
         mov s0.fields, base
@@ -5650,7 +5650,7 @@ function field_offset {
             inc i
         }
         call eprint(path0, ":", line, ": error: ", sname, " has no field named ", fld0, "\n    Check the spelling in struct ", sname, ".\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -5660,7 +5660,7 @@ function work_on {
     inc working
     if working > MAX_DEPTH {
         call eprint(path, ":", line, ": error: ", name, " is nested more than ", MAX_DEPTH, " deep\n    Constants, structs and the operators of a sum count together, when each needs one further down.  Write each above the ones that need it.\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -5725,10 +5725,10 @@ function eval_operator {
                 mov global_line(prog, nm), y
                 if y != 0 {
                     call eprint(path0, ":", line, ": error: ", nm, " is not a constant, so it cannot be in a sum\n    A sum is made of numbers, constants, .len and sizeof.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 call eprint(path0, ":", line, ": error: ", nm, " is not declared\n    Check the spelling, or declare it in the const section.\n")
-                call exit(1)
+                call leave(1)
             }
             call const_value(prog, cent)
             mov cent, cp
@@ -5742,7 +5742,7 @@ function eval_operator {
             mov find_lit(prog, nm), tp
             if tp = 0 {
                 call eprint(path0, ":", line, ": error: ", nm, " is not a text string, so it has no .len\n    Only names from the text section have a length.\n")
-                call exit(1)
+                call leave(1)
             }
             mov tp[0].len, sz
             mov sz as u64, av
@@ -5763,7 +5763,7 @@ function eval_operator {
             mov find_shape(prog, nm), shape
             if shape = 0 {
                 call eprint(path0, ":", line, ": error: ", nm, " is not a struct\n    offsetof takes a struct and one of its fields, as in: offsetof(Item, size).\n")
-                call exit(1)
+                call leave(1)
             }
             mov field_offset(prog, shape, fld, path0, line), at
             mov at as u64, av
@@ -5829,7 +5829,7 @@ function eval_operator {
             mov nb.val, bv
             if bv = 0 {
                 call eprint(path0, ":", line, ": error: this sum divides by 0\n    Check the constants it uses.\n")
-                call exit(1)
+                call leave(1)
             }
             mov na.minus, an
             mov nb.minus, bn
@@ -5954,7 +5954,7 @@ function layout_struct {
         if st = 2 { return }
         if st = 1 {
             call eprint(path0, ":", line, ": error: ", sname, " holds itself\n    A struct cannot hold its own kind; it can hold a pointer to it.\n")
-            call exit(1)
+            call leave(1)
         }
         mov 1, s0.state
         call work_on(path0, sname, line)
@@ -5981,7 +5981,7 @@ function layout_struct {
                 if y = 1 {
                     mov f.line, line
                     call eprint(path0, ":", fline, ": error: ", sname, " already has a field named ", fn, ", on line ", line, "\n    Give each field its own name.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 inc j
             }
@@ -6015,7 +6015,7 @@ function layout_struct {
         if offset > MAX_OBJECT {
             mov s0.line, line
             call eprint(path0, ":", line, ": error: ", sname, " is more than 1 GiB\n    An array or struct may be at most ", MAX_OBJECT, " bytes, so that named variables stay at their fixed low addresses.\n")
-            call exit(1)
+            call leave(1)
         }
         mov offset, s0.size
         mov align, s0.align
@@ -6254,7 +6254,7 @@ function decimal_bits {
             } else {
                 call eprint(path0, ":", line, ": error: ", raw, " is too large for an f32\n    The largest f32 is about 3.4028235e38.  Use an f64.\n")
             }
-            call exit(1)
+            call leave(1)
         }
         if minus0 != 0 {
             mov 0x8000000000000000, over
@@ -6359,7 +6359,7 @@ function constant_of {
             if an = 0 {
                 call eprint(path0, ":", line, ": error: ", spell, " is a decimal, and a whole number goes here\n    Write a whole number.  To turn a decimal into a whole number, use fit.\n")
             }
-            call exit(1)
+            call leave(1)
         }
         if k = A_NUMBER {
             mov a0.negative, negp0[0]
@@ -6409,7 +6409,7 @@ function constant_of {
         mov c0.is_decimal, y
         if y != 0 {
             call eprint(path0, ":", line, ": error: ", nm, " is a decimal constant, and a whole number goes here\n    Write a whole number.  To turn a decimal into a whole number, use fit.\n")
-            call exit(1)
+            call leave(1)
         }
         mov c0.number, av
         mov av, valp0[0]
@@ -6426,7 +6426,7 @@ function constant_of {
         if an != 0 {
             if av > IMIN {
                 call eprint(path0, ":", line, ": error: ", t_dash, nm, " is too small for any type\n    The smallest number JP10 holds is -9223372036854775808, in an i64.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov 1, yes
@@ -6463,7 +6463,7 @@ function const_value {
         if y = 2 { return }
         if y = 1 {
             call eprint(path0, ":", line, ": error: ", nm, " is worked out from itself\n    A constant cannot depend on itself, through other constants or not.\n")
-            call exit(1)
+            call leave(1)
         }
         mov 1, c0.state
         call work_on(path0, nm, line)
@@ -6487,7 +6487,7 @@ function const_value {
             if tent = 0 {
                 mov c0.line, line
                 call eprint(path0, ":", line, ": error: ", nm, " is not a text string, so it has no .len\n    Only names from the text section have a length.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         lea c0.value, ap
@@ -6501,10 +6501,10 @@ function const_value {
                 mov c0.line, line
                 if y != 0 {
                     call eprint(path0, ":", line, ": error: the value of ", spell, " must be a constant, but ", nm, " is not one\n    A constant is made from numbers, characters and other constants.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 call eprint(path0, ":", line, ": error: ", nm, " is not declared\n    Check the spelling, or declare it in the const section.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         lea c0.value, ap
@@ -6518,7 +6518,7 @@ function const_value {
                 mov number_text(1, av), spell
                 mov c0.line, line
                 call eprint(path0, ":", line, ": error: ", spell, " is too small for any type\n    The smallest number JP10 holds is -9223372036854775808, in an i64.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov 2, c0.state
@@ -6705,7 +6705,7 @@ function bad_fit {
         if item0 = 0 {
             call eprint(path0, ":", line, ": error: ", num, " does not fit in ", nm0, ", which is ", spell, "\n    ", spell, " holds ", low, " to ", high, ".\n")
         }
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -6789,13 +6789,13 @@ function check_fields {
         if v0.braced = 0 {
             mov path_text(at0), whole
             call eprint(path0, ":", line, ": error: ", whole, " is a struct, so its starting values go in braces\n    Name its fields, as in: { ", first, " = ... }.  A field left out is zero.\n")
-            call exit(1)
+            call leave(1)
         }
         mov v0.vals, one
         if v0.n > 0 && one.field = 0 {
             mov path_text(at0), whole
             call eprint(path0, ":", line, ": error: ", whole, " is a struct, so each value needs the name of its field\n    Name its fields, as in: { ", first, " = ... }.  A field left out is zero.\n")
-            call exit(1)
+            call leave(1)
         }
         mov 0, i
         loop {
@@ -6820,7 +6820,7 @@ function check_fields {
             }
             if found = 0 {
                 call eprint(path0, ":", line, ": error: ", sname, " has no field named ", nm, "\n    Check the spelling in struct ", sname, ".\n")
-                call exit(1)
+                call leave(1)
             }
             mov at0, here.up via rax
             mov nm, here.name via rax
@@ -6837,7 +6837,7 @@ function check_fields {
                     mov path_text(sp), whole
                     mov one.field_line, i
                     call eprint(path0, ":", line, ": error: ", whole, " already has a starting value, on line ", i, "\n    Give each field one value.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 inc j
             }
@@ -6886,20 +6886,20 @@ function check_items {
             if at0.up = 0 {
                 mov type_text(ty0), spell
                 call eprint(path0, ":", line, ": error: ", whole, " is an array, so its starting values go in braces\n    Write one for each item, as in: ", whole, " : ", spell, " = { 1, 2, ... }.  An array that starts as zeros goes in buffers.\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line, ": error: ", whole, " is an array, so its starting values go in braces\n    Write one for each item, as in: { 1, 2, ... }.  Leave the field out if all are zero.\n")
-            call exit(1)
+            call leave(1)
         }
         if v0.n = 0 {
             mov path_text(at0), whole
             call eprint(path0, ":", line, ": error: ", whole, " has no values between the braces\n    Give one value for each item, or leave the field out if all are zero.\n")
-            call exit(1)
+            call leave(1)
         }
         if one.field != 0 {
             mov path_text(at0), whole
             call eprint(path0, ":", line, ": error: ", whole, " is an array, so its values have no names\n    Write one for each item, in order, as in: { 1, 2, ... }\n")
-            call exit(1)
+            call leave(1)
         }
         mov text_type(item), y
         if item.letter = '*' && y = 0 {
@@ -6907,10 +6907,10 @@ function check_items {
             mov type_text(item), spell
             if at0.up = 0 {
                 call eprint(path0, ":", line, ": error: an array of ", spell, " in data can only start as zeros\n    Put ", whole, " in buffers.  Only an array of reads *u8 takes strings and text names.\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line, ": error: an array of ", spell, " in data can only start as zeros\n    Leave ", whole, " out.  Only an array of reads *u8 takes strings and text names.\n")
-            call exit(1)
+            call leave(1)
         }
         mov v0.n, i
         if i != cnt {
@@ -6921,7 +6921,7 @@ function check_items {
             mov v0.n, i
             mov path_text(at0), whole
             call eprint(path0, ":", line, ": error: ", whole, " has ", cnt, " items but ", i, " starting values\n    Give exactly one value for each item.\n")
-            call exit(1)
+            call leave(1)
         }
         mov 0, deep
         if item.letter = 's' || item.letter = 'a' { mov 1, deep }
@@ -6984,12 +6984,12 @@ function check_item {
                 mov global_line(prog, spell), y
                 if y = 0 {
                     call eprint(path0, ":", line, ": error: ", spell, " is not declared\n    Check the spelling, or add it to the text section.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             mov path_text(at0), whole
             call eprint(path0, ":", line, ": error: a starting value of ", whole, " must be a string or a name from text\n    ", whole, " holds reads pointers to text.\n")
-            call exit(1)
+            call leave(1)
         }
         mov is_decimal(item), y
         if y = 1 {
@@ -7000,7 +7000,7 @@ function check_item {
                 mov path_text(at0), whole
                 mov type_text(item), spell
                 call eprint(path0, ":", line, ": error: a starting value of ", whole, " must be a decimal, such as 0.0\n    ", whole, " holds ", spell, ".\n")
-                call exit(1)
+                call leave(1)
             }
             mov item.bits, wide via rax
             mov decimal_bits(path0, line, minus, spell_at, wide), val
@@ -7009,7 +7009,7 @@ function check_item {
         if a0.kind = A_STRING {
             mov path_text(at0), whole
             call eprint(path0, ":", line, ": error: ", whole, " holds numbers, so a string cannot go in it\n    For strings, declare it as reads *u8[", cnt, "].\n")
-            call exit(1)
+            call leave(1)
         }
         lea minus, negp
         lea val, valp
@@ -7019,10 +7019,10 @@ function check_item {
             if y != 0 {
                 mov path_text(at0), whole
                 call eprint(path0, ":", line, ": error: a starting value of ", whole, " must be a constant, but ", spell, " is not one\n    Write a number, a character or the name of a const.\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line, ": error: ", spell, " is not declared\n    Check the spelling, or declare it in the const section.\n")
-            call exit(1)
+            call leave(1)
         }
         mov fits_num(minus, val, item), y
         if y = 0 {
@@ -7065,10 +7065,10 @@ function check_one_value {
             mov at0, at
             if at.up = 0 {
                 call eprint(path0, ":", line, ": error: ", whole, " is ", spell, ", so it has one starting value, not braces\n    Only an array or a struct takes its values in braces.  Write it as: ", whole, " : ", spell, " = 0\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line, ": error: ", whole, " is ", spell, ", so it has one starting value, not braces\n    Only an array or a struct takes its values in braces.\n")
-            call exit(1)
+            call leave(1)
         }
         mov a0.name, spell
         if ty0.letter = '*' {
@@ -7078,7 +7078,7 @@ function check_one_value {
                 mov path_text(at0), whole
                 mov type_text(ty0), spell
                 call eprint(path0, ":", line, ": error: ", whole, " is ", spell, ", and a pointer in data starts as 0\n    Write 0, or leave the field out.\n")
-                call exit(1)
+                call leave(1)
             }
             if a0.kind = A_STRING { return }
             if a0.kind = A_NAME {
@@ -7087,12 +7087,12 @@ function check_one_value {
                 mov global_line(prog, spell), y
                 if y = 0 {
                     call eprint(path0, ":", line, ": error: ", spell, " is not declared\n    Check the spelling, or add it to the text section.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             mov path_text(at0), whole
             call eprint(path0, ":", line, ": error: ", whole, " must start as a string, a name from text, or 0\n    It is reads *u8, a pointer to text.\n")
-            call exit(1)
+            call leave(1)
         }
         mov is_decimal(ty0), y
         if y = 1 {
@@ -7103,7 +7103,7 @@ function check_one_value {
                 mov path_text(at0), whole
                 mov type_text(ty0), spell
                 call eprint(path0, ":", line, ": error: the starting value of ", whole, " must be a decimal, such as 0.0\n    ", whole, " is ", spell, ".\n")
-                call exit(1)
+                call leave(1)
             }
             mov ty0.bits, wide via rax
             mov decimal_bits(path0, line, minus, spell_at, wide), val
@@ -7113,13 +7113,13 @@ function check_one_value {
             mov path_text(at0), whole
             mov type_text(ty0), spell
             call eprint(path0, ":", line, ": error: ", whole, " must start as a number, not a string\n    It is ", spell, ".  A field that holds a string is reads *u8.\n")
-            call exit(1)
+            call leave(1)
         }
         if a0.kind = A_LEN {
             mov find_lit(prog, spell), te
             if te = 0 {
                 call eprint(path0, ":", line, ": error: ", spell, " is not a text string, so it has no .len\n    Only names from the text section have a length.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         lea minus, negp
@@ -7130,10 +7130,10 @@ function check_one_value {
             if y != 0 {
                 mov path_text(at0), whole
                 call eprint(path0, ":", line, ": error: the starting value of ", whole, " must be a constant, but ", spell, " is not one\n    Write a number, a character or the name of a const.\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line, ": error: ", spell, " is not declared\n    Check the spelling, or declare it in the const section.\n")
-            call exit(1)
+            call leave(1)
         }
         mov fits_num(minus, val, ty0), y
         if y = 0 {
@@ -7231,7 +7231,7 @@ function each_buf {
             add al, total
             if total > MAX_OBJECT {
                 call eprint(path0, ":", line, ": error: data and buffers come to more than 1 GiB with ", nm, "\n    Together they may be at most ", MAX_OBJECT, " bytes, so that named variables stay at their fixed low addresses.\n")
-                call exit(1)
+                call leave(1)
             }
             inc i
         }
@@ -7295,7 +7295,7 @@ function each_data {
                     add al, total
                     if total > MAX_OBJECT {
                         call eprint(path0, ":", line, ": error: data and buffers come to more than 1 GiB with ", nm, "\n    Together they may be at most ", MAX_OBJECT, " bytes, so that named variables stay at their fixed low addresses.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                 }
                 inc i
@@ -7311,7 +7311,7 @@ function each_data {
                 if y = 0 {
                     mov type_text(ty), spell
                     call eprint(path0, ":", line, ": error: the starting value of ", nm, " must be a decimal, such as 0.0\n    ", nm, " is ", spell, ".\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov ty.bits, bits via rax
                 mov decimal_bits(path0, line, minus, dtxt, bits), ent.number
@@ -7331,7 +7331,7 @@ function each_data {
                     if y = 0 {
                         mov type_text(ty), spell
                         call eprint(path0, ":", line, ": error: a pointer in data starts as 0\n    Write it as: ", nm, " : ", spell, " = 0\n")
-                        call exit(1)
+                        call leave(1)
                     }
                 }
                 lea ent.init, ap
@@ -7341,7 +7341,7 @@ function each_data {
                     mov find_lit(prog, spell), tent
                     if tent = 0 {
                         call eprint(path0, ":", line, ": error: ", spell, " is not a text string, so it has no .len\n    Only names from the text section have a length.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                 }
                 lea ent.init, ap
@@ -7354,10 +7354,10 @@ function each_data {
                     mov global_line(prog, spell), y
                     if y != 0 {
                         call eprint(path0, ":", line, ": error: the starting value of ", nm, " must be a constant, but ", spell, " is not one\n    Write a number, a character or the name of a const.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                     call eprint(path0, ":", line, ": error: ", spell, " is not declared\n    Check the spelling, or declare it in the const section.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov ent.negative, minus
                 mov ent.number, val
@@ -7420,7 +7420,7 @@ function resolve_type {
         if k = 'c' {
             mov ty0.line, line
             call eprint(path0, ":", line, ": error: callback is a type only for an argument of a c line\n    It is where C takes a function to call, such as qsort's compare.\n")
-            call exit(1)
+            call leave(1)
         }
         if k = 's' {
             mov ty0.sname, nm
@@ -7428,14 +7428,14 @@ function resolve_type {
             if shape = 0 {
                 mov ty0.line, line
                 call eprint(path0, ":", line, ": error: ", nm, " is not a type\n    Types are i8 ... i64, u8 ... u64, pointers, arrays, and the structs in the struct section.\n")
-                call exit(1)
+                call leave(1)
             }
             if need0 != 0 {
                 mov shape.opaque, k
                 if k != 0 {
                     mov ty0.line, line
                     call eprint(path0, ":", line, ": error: ", nm, " is C's own struct, and JP10 does not know what it holds\n    Only a pointer to it can be used, such as *", nm, ".\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 call layout_struct(prog, shape)
             }
@@ -7460,7 +7460,7 @@ function resolve_type {
             if minus = 0 {
                 call eprint(path0, ":", line, ": error: an array needs a length above 0, not ", v, "\n    Write it as: u8[64]\n")
             }
-            call exit(1)
+            call leave(1)
         }
         mov v as i64, cnt
         mov cnt, ty0.count
@@ -7473,7 +7473,7 @@ function resolve_type {
             if elem > q {
                 mov ty0.line, line
                 call eprint(path0, ":", line, ": error: this array is more than 1 GiB\n    An array or struct may be at most ", MAX_OBJECT, " bytes, so that named variables stay at their fixed low addresses.\n")
-                call exit(1)
+                call leave(1)
             }
         }
     }
@@ -7492,19 +7492,19 @@ function keep_reserved {
         mov is_reserved(nm0), y
         if y = 1 {
             call eprint(path0, ":", line, ": error: ", nm0, t_kept)
-            call exit(1)
+            call leave(1)
         }
     }
 }
 
 function already_line {
     call eprint(path, ":", ln, ": error: ", nm, " is already declared, on line ", first, "\n    Give one of them another name.\n")
-    call exit(1)
+    call leave(1)
 }
 
 function already_func {
     call eprint(path, ":", ln, ": error: ", nm, " is already the name of a function\n    Give ", what, " another name.\n")
-    call exit(1)
+    call leave(1)
 }
 
 function check_data_names {
@@ -7573,7 +7573,7 @@ function check_text_names {
             mov eq(nm, "start"), y
             if y = 1 {
                 call eprint(path0, ":", line, ": error: start is already the name of a function\n    Give the text entry another name.\n")
-                call exit(1)
+                call leave(1)
             }
             mov find_decl(prog, nm), dc
             if dc != 0 {
@@ -7808,7 +7808,7 @@ function check_globals {
                 if cross = 1 {
                     mov show_path(syscall_file), where
                     call eprint(path0, ":", first, ": error: ", nm, " is already declared, in ", where, " on line ", line, "\n    The system call declarations come with every program, and their names are taken.  Give yours another name.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 call already_line(path0, line, nm, first)
             }
@@ -7842,7 +7842,7 @@ function check_local_name {
         call keep_reserved(path0, line, nm0)
         if first != 0 {
             call eprint(path0, ":", line, ": error: ", nm0, " is already declared, on line ", first, "\n    A name in ", what0, " cannot hide a const, data or text name, or a function.  Choose another name.\n")
-            call exit(1)
+            call leave(1)
         }
     }
 }
@@ -7875,15 +7875,15 @@ function check_listed {
         mov find_const(prog, nm), c
         if c != 0 {
             call eprint(path0, ":", line, ": error: ", nm, " is a constant, so it cannot be in ", list0, "\n    ", list0, " lists data variables.  Remove ", nm, ".\n")
-            call exit(1)
+            call leave(1)
         }
         mov find_lit(prog, nm), tx
         if tx != 0 {
             call eprint(path0, ":", line, ": error: ", nm, " is a text string, so it cannot be in ", list0, "\n    Text strings never change, and reading them needs no listing.  Remove ", nm, ".\n")
-            call exit(1)
+            call leave(1)
         }
         call eprint(path0, ":", line, ": error: ", nm, " in the ", list0, " of ", d0.name, " is not declared\n    ", list0, " lists variables from the data and buffers sections.  Check the spelling.\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -7911,7 +7911,7 @@ function reg_fits {
                 mov reg_name(reg), rnm
                 mov type_text(ty0), tnm
                 call eprint(path0, ":", line, ": error: ", nm0, " is in ", rnm, ", which holds decimals, but ", nm0, " is ", tnm, "\n    Use a whole-number register such as rbx, or make ", nm0, " an f64.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         if y = 0 {
@@ -7919,7 +7919,7 @@ function reg_fits {
                 mov type_text(ty0), tnm
                 mov reg_name(reg), rnm
                 call eprint(path0, ":", line, ": error: ", nm0, " is ", tnm, ", which lives in an xmm register, not ", rnm, "\n    Declare it in one of xmm0 to xmm14 (xmm15 is the scratch register for decimals).\n")
-                call exit(1)
+                call leave(1)
             }
         }
     }
@@ -7978,7 +7978,7 @@ function c_type {
         if k = 'c' {
             if param = 0 {
                 call eprint(path0, ":", line, ": error: the result of ", d0.name, " cannot be a callback\n    Give it back as a pointer: returns *u8.\n")
-                call exit(1)
+                call leave(1)
             }
             return
         }
@@ -7987,11 +7987,11 @@ function c_type {
         if k = 's' {
             mov ty0.sname, nm
             call eprint(path0, ":", line, ": error: ", what0, " of ", d0.name, " is the struct ", nm, ", passed whole, which JP10 does not do\n    Only pointers to structs can be passed to C, such as *", nm, ".\n")
-            call exit(1)
+            call leave(1)
         }
         if k = 'a' {
             call eprint(path0, ":", line, ": error: ", what0, " of ", d0.name, " is an array, which C never passes whole\n    Write a pointer to its items, such as *u8.\n")
-            call exit(1)
+            call leave(1)
         }
     }
 }
@@ -8024,7 +8024,7 @@ function check_c_decl {
         mov eq(nm, "exit"), y
         if y != 0 {
             call eprint(path0, ":", line, ": error: exit is C's exit already\n    Leave this line out, and write: call exit(...)\n")
-            call exit(1)
+            call leave(1)
         }
         mov d0.nparams, n
         mov d0.params, base
@@ -8046,7 +8046,7 @@ function check_c_decl {
                     mov j, num
                     inc num
                     call eprint(path0, ":", line, ": error: ", nm, " is already the name of argument ", num, " of ", d0.name, "\n    Give each argument its own name.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 inc j
             }
@@ -8146,13 +8146,13 @@ function check_callback {
             if frac = 1 {
                 if fracs = 8 {
                     call eprint(path0, ":", line, ": error: ", nm, " is argument ", num, " of the callback ", dname, ", which C would pass on the stack\n    A callback takes at most six whole numbers and pointers and eight decimals, all in registers.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             if frac = 0 {
                 if ints = 6 {
                     call eprint(path0, ":", line, ": error: ", nm, " is argument ", num, " of the callback ", dname, ", which C would pass on the stack\n    A callback takes at most six whole numbers and pointers and eight decimals, all in registers.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             mov 0, want
@@ -8169,7 +8169,7 @@ function check_callback {
             if reg != want {
                 mov reg_name(want), rnm
                 call eprint(path0, ":", line, ": error: ", nm, ", argument ", num, " of the callback ", dname, ", must be in ", rnm, ", where C puts it\n    C passes whole numbers and pointers in rdi, rsi, rdx, rcx, r8 and r9, and decimals in xmm0 to xmm7, each in that order.\n")
-                call exit(1)
+                call leave(1)
             }
             inc i
         }
@@ -8192,7 +8192,7 @@ function check_callback {
                 if d0.result_name != 0 {
                     call eprint(path0, ":", line, ": error: the callback ", dname, " must return its result in ", rnm, ", where C looks for it\n    Write it as: returns ", rnm, " ", d0.result_name, ": ", tnm, "\n")
                 }
-                call exit(1)
+                call leave(1)
             }
         }
         mov d0.nchanges, n
@@ -8212,7 +8212,7 @@ function check_callback {
                 mov d0.ch_lines[i], line
                 mov reg_name(reg), rnm
                 call eprint(path0, ":", line, ": error: the callback ", dname, " cannot change ", rnm, "\n    C expects rbx, rbp and r12 to r15 kept.  Put it back with preserve and restore, and take it off the list.\n")
-                call exit(1)
+                call leave(1)
             }
             inc i
         }
@@ -8338,7 +8338,7 @@ function check_decl {
         mov eq(dname, "exit"), y
         if y != 0 {
             call eprint(path0, ":", line, ": error: ", dname, " is the name of a system call\n    Give the function another name.\n")
-            call exit(1)
+            call leave(1)
         }
         mov d0.nparams, n
         mov d0.params, base
@@ -8359,7 +8359,7 @@ function check_decl {
                 mov pointer_to(ty), ptr
                 mov array_note(ty), note
                 call eprint(path0, ":", line, ": error: ", nm, " is ", tnm, ", which does not fit in a register\n    Pass a pointer to it instead, such as: ", rnm, " ", nm, ": ", ptr, note, "\n")
-                call exit(1)
+                call leave(1)
             }
             inc i
         }
@@ -8374,7 +8374,7 @@ function check_decl {
                 mov array_note(ty), note
                 mov d0.result_line, line
                 call eprint(path0, ":", line, ": error: a result cannot be ", tnm, ", which does not fit in a register\n    Return a pointer to it instead, such as ", ptr, ".", note, "\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov d0.never_returns, y
@@ -8388,13 +8388,13 @@ function check_decl {
                 if ok = 1 {
                     mov d0.line, line
                     call eprint(path0, ":", line, ": error: ", dname, " never returns, so it has no uses or changes\n    Like start, it may read and write any register and variable.  Remove the lines.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 if d0.nasked != 0 {
                     mov d0.asked, ulist
                     mov ulist.line, line via rax
                     call eprint(path0, ":", line, ": error: ", dname, " never returns, so it has no asks\n    Like start, it may ask for anything.  Remove the line.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
         }
@@ -8442,7 +8442,7 @@ function check_decl {
                     if i != 0 {
                         call eprint(path0, ":", line, ": error: the list of start must be **u8, not ", tnm, "\n    Write them as: start(r14 argc: i64, r15 argv: **u8)\n")
                     }
-                    call exit(1)
+                    call leave(1)
                 }
                 inc i
             }
@@ -8461,7 +8461,7 @@ function check_decl {
             call reg_fits(path0, line, reg, ty, nm)
             if reg = RSP {
                 call eprint(path0, ":", line, ": error: rsp cannot hold an argument\n    It holds the stack pointer.  Choose another register.\n")
-                call exit(1)
+                call leave(1)
             }
             call check_local_name(prog, nm, line, "an argument list")
             mov 0, j
@@ -8474,14 +8474,14 @@ function check_decl {
                     mov reg_name(reg), rnm
                     mov pa.name, un
                     call eprint(path0, ":", line, ": error: ", un, " and ", nm, " are both in ", rnm, "\n    Each argument needs a register of its own.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov eq(pa.name, nm), y
                 if y = 1 {
                     mov j, num
                     inc num
                     call eprint(path0, ":", line, ": error: ", nm, " is already the name of argument ", num, " of ", dname, "\n    Give each argument its own name.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 inc j
             }
@@ -8497,7 +8497,7 @@ function check_decl {
             call reg_fits(path0, line, reg, ty, rlabel)
             if reg = RSP {
                 call eprint(path0, ":", line, ": error: rsp cannot hold a result\n    It holds the stack pointer.  Choose another register, such as rax.\n")
-                call exit(1)
+                call leave(1)
             }
             if d0.result_name != 0 {
                 mov d0.result_name, nm
@@ -8514,7 +8514,7 @@ function check_decl {
                         mov j, num
                         inc num
                         call eprint(path0, ":", line, ": error: ", nm, " is already the name of argument ", num, " of ", dname, "\n    Give the result its own name.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                     inc j
                 }
@@ -8531,7 +8531,7 @@ function check_decl {
                         mov d0.ch_lines[j], line
                         mov reg_name(reg), rnm
                         call eprint(path0, ":", line, ": error: ", rnm, " is the result register of ", dname, ", so it is not listed in changes\n    returns already names it.  Remove it from changes.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                     inc j
                 }
@@ -8546,7 +8546,7 @@ function check_decl {
             if reg = RSP {
                 mov d0.ch_lines[j], line
                 call eprint(path0, ":", line, ": error: rsp cannot be in changes\n    Every function gives the stack pointer back as it found it.\n")
-                call exit(1)
+                call leave(1)
             }
             inc j
         }
@@ -8624,14 +8624,14 @@ function check_bodies {
             if dc != 0 {
                 if libn != 0 {
                     call eprint(path0, ":", line, ": error: ", nm, " is a public function of the ", libn, " library\n    Give your function another name.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             if dc != 0 {
                 mov dc.is_c, y via rax
                 if y != 0 {
                     call eprint(path0, ":", line, ": error: ", nm, " is a C function, so it has no body here\n    Its code is in the C library.  Remove this body.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             mov 0, j
@@ -8642,13 +8642,13 @@ function check_bodies {
                 mov eq(fn.name, nm), y
                 if y = 1 {
                     call eprint(path0, ":", line, ": error: function ", nm, " already has a body, on line ", fn.line, "\n    Remove one of them.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 inc j
             }
             if dc = 0 {
                 call eprint(path0, ":", line, ": error: ", nm, " is not declared\n    Declare it in the functions section first, such as: ", nm, "()\n")
-                call exit(1)
+                call leave(1)
             }
             inc i
         }
@@ -8684,7 +8684,7 @@ function check_functions {
                 mov eq(dc.name, "start"), y
                 if y = 1 {
                     call eprint(path0, ":", dc.line, ": error: a library has no start\n    start belongs to the program.  Remove it.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 inc i
             }
@@ -8695,7 +8695,7 @@ function check_functions {
             if line = 0 {
                 mov prog.unit_line, line
                 call eprint(path0, ":", line, ": error: the program has no functions section\n    Add one after the program line:\n    functions\n        start()\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov prog.body_line, line
@@ -8704,7 +8704,7 @@ function check_functions {
             if y = 0 {
                 mov prog.unit_line, line
                 call eprint(path0, ":", line, ": error: the program has no code section\n    Add one at the end:\n    code\n    function start {\n        call exit(0)\n    }\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov prog.n_declaration, n
@@ -8724,7 +8724,7 @@ function check_functions {
                 mov eq(dc.name, nm), y
                 if y = 1 {
                     call eprint(path0, ":", line, ": error: ", nm, " is already declared, on line ", dc.line, "\n    Remove this line.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 inc j
             }
@@ -8745,7 +8745,7 @@ function check_functions {
                     mov eq(dc.name, "main"), y
                     if y = 1 {
                         call eprint(path0, ":", dc.line, ": error: main is the name C gives the program's start\n    In a program that uses C, start becomes C's main.  Give the function another name.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                     inc i
                 }
@@ -8761,7 +8761,7 @@ function check_functions {
             if y = 1 {
                 mov prog.fn_line, line
                 call eprint(path0, ":", line, ": error: start is not declared\n    Every program needs start.  Add this line below functions:\n        start()\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov prog.n_declaration, n
@@ -8786,10 +8786,10 @@ function check_functions {
             mov eq(nm, "start"), y
             if y = 1 {
                 call eprint(path0, ":", line, ": error: start has no body\n    Add it to the code section:\n    function start {\n        call exit(0)\n    }\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line, ": error: ", nm, " has no body\n    Add it to the code section:\n    function ", nm, " {\n        ...\n    }\n")
-            call exit(1)
+            call leave(1)
         }
         mov prog.n_declaration, n
         mov prog.declaration, base
@@ -8944,18 +8944,18 @@ function note_regs {
                 mov pointer_to(ty), ptr
                 mov array_note(ty), note
                 call eprint(path0, ":", line, ": error: ", nm, " is ", tnm, ", which does not fit in a register\n    Put it on the stack instead, or keep a pointer to it in ", rnm, ", such as ", ptr, ".", note, "\n")
-                call exit(1)
+                call leave(1)
             }
             call check_local_name(prog, nm, line, "regs")
             call reg_fits(path0, line, reg, ty, nm)
             if reg = RSP {
                 call eprint(path0, ":", line, ": error: rsp cannot be named in regs\n    It holds the stack pointer.  Choose another register.\n")
-                call exit(1)
+                call leave(1)
             }
             mov local_taken(locs0, at, nm), taken
             if taken != 0 {
                 call eprint(path0, ":", line, ": error: ", nm, " is already declared, on line ", taken, "\n    Give one of them another name.\n")
-                call exit(1)
+                call leave(1)
             }
             call note_local(locs0, at, nm, line, reg)
             inc at
@@ -9007,7 +9007,7 @@ function note_slots {
             mov local_taken(locs0, at, nm), taken
             if taken != 0 {
                 call eprint(path0, ":", line, ": error: ", nm, " is already declared, on line ", taken, "\n    Give one of them another name.\n")
-                call exit(1)
+                call leave(1)
             }
             mov 0, j
             loop {
@@ -9017,7 +9017,7 @@ function note_slots {
                 mov eq(sl.name, nm), y
                 if y = 1 {
                     call eprint(path0, ":", line, ": error: ", nm, " is already declared, on line ", sl.line, "\n    Give one of them another name.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 inc j
             }
@@ -9027,7 +9027,7 @@ function note_slots {
                 if notes > MAX_NOTES {
                     mov f0.name, fname via rax
                     call eprint(path0, ":", line, ": error: ", fname, " has more than ", MAX_NOTES, " numbers and pointers on its stack\n    The check follows each one.  Put some of them in a struct or an array on the stack.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             inc i
@@ -9907,10 +9907,10 @@ function resolve_name {
                 if y != 0 { mov 1, got }
                 if got != 0 {
                     call eprint(path0, ":", line0, ": error: ", nm, " is not a text string, so it has no .len\n    Only names from the text section have a length.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 call eprint(path0, ":", line0, ": error: ", nm, " is not declared\n    Check the spelling, or add it to the text section.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov a0.npath, y
@@ -9942,17 +9942,17 @@ function resolve_name {
             mov eq(nm, "start"), y
             if y = 1 {
                 call eprint(path0, ":", line0, ": error: start is a function, not a value\n    start is where the program begins; it is never called or used as a value.\n")
-                call exit(1)
+                call leave(1)
             }
             mov find_decl(prog, nm), dc
             if dc != 0 {
                 mov dc.is_callback, y via rax
                 if y != 0 {
                     call eprint(path0, ":", line0, ": error: ", nm, " is a callback, not a value\n    Its name is a value only where a c line takes a callback, as qsort's compare does.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 call eprint(path0, ":", line0, ": error: ", nm, " is a function, not a value\n    Keep its result with mov ", nm, "(...), x, and then use x.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov find_var(prog, nm), dv
@@ -9979,7 +9979,7 @@ function resolve_name {
             if slot_yes != 0 { mov 1, y }
             if y != 0 {
                 call eprint(path0, ":", line0, ": error: -", nm, ": only a constant can follow a minus sign\n    To change the sign of a variable, use neg.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         if got != 0 {
@@ -10064,20 +10064,20 @@ function resolve_name {
                 return
             }
             call eprint(path0, ":", line0, ": error: ", nm, " is a string, and instructions work on numbers\n    ", nm, ".len is its length, and lea ", nm, ", p gives its address in a reads *u8.\n")
-            call exit(1)
+            call leave(1)
         }
         mov find_shape(prog, nm), sh
         if sh != 0 {
             call eprint(path0, ":", line0, ": error: ", nm, " is a type, not a value\n    For its size, write sizeof(", nm, ").\n")
-            call exit(1)
+            call leave(1)
         }
         mov reg_of(nm), regn
         if regn != REG_NONE {
             call eprint(path0, ":", line0, ": error: ", nm, " is a register, so it needs a name\n    Declare it in regs, such as: regs ", nm, " n : i64, then write n.\n")
-            call exit(1)
+            call leave(1)
         }
         call eprint(path0, ":", line0, ": error: ", nm, " is not declared\n    Check the spelling, or declare it in regs, data, buffers, stack or const.\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -10290,7 +10290,7 @@ function resolve_index {
         }
         if ok = 0 {
             call eprint(path0, ":", line0, ": error: ", v, " is a variable, and only one constant can go with it in an index\n    Write it after the variable, added or taken away, as in buf[n + 1].  Work out anything else first.\n")
-            call exit(1)
+            call leave(1)
         }
         mov ex, ex0
         mov ex0.b, eb
@@ -10307,7 +10307,7 @@ function resolve_index {
             mov number_text(neg0, val), raw
             mov raw as reads *u8, spell
             call eprint(path0, ":", line0, ": error: ", spell, " is too far to add to an index\n    It can be 0 to 1073741823.\n")
-            call exit(1)
+            call leave(1)
         }
         mov val as i64, plus
         mov ex, ex0
@@ -10435,7 +10435,7 @@ function apply_as {
         mov pl0.kind, k
         if k = P_CONST {
             call eprint(path0, ":", line0, ": error: a constant needs no as\n    as reads a variable's bits as another type.  Write the constant itself.\n")
-            call exit(1)
+            call leave(1)
         }
         mov 0, agg
         if pty != 0 {
@@ -10450,7 +10450,7 @@ function apply_as {
             if pty != 0 { mov type_text(pty), ta }
             mov type_text(as0), tb
             call eprint(path0, ":", line0, ": error: as cannot read ", ta, " as ", tb, "\n    as works on numbers and pointers of the same size.\n")
-            call exit(1)
+            call leave(1)
         }
         mov 0, sa
         if pty != 0 { mov type_size(prog, pty), sa }
@@ -10461,7 +10461,7 @@ function apply_as {
             if pty != 0 { mov type_text(pty), ta }
             mov type_text(as0), tb
             call eprint(path0, ":", line0, ": error: ", ta, " is ", sa, " bytes, and ", tb, " is ", sb, "\n    as never changes the size: it only reads the same bits another way.  To change the size, use mov or fit.\n")
-            call exit(1)
+            call leave(1)
         }
         mov 0, p_ptr
         mov 0, a_ptr
@@ -10479,7 +10479,7 @@ function apply_as {
                     if aro = 0 {
                         mov type_text(as0), tb
                         call eprint(path0, ":", line0, ": error: as cannot drop reads: ", nm, " is a reads pointer\n    Write: as reads ", tb, "\n")
-                        call exit(1)
+                        call leave(1)
                     }
                 }
             }
@@ -10488,7 +10488,7 @@ function apply_as {
             if ro != 0 {
                 if a_ptr = 0 {
                     call eprint(path0, ":", line0, ": error: as cannot read a reads pointer as a number\n    That would let something write through it later.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
         }
@@ -10497,7 +10497,7 @@ function apply_as {
                 mov reads_inside(pty), y
                 if y != 0 {
                     call eprint(path0, ":", line0, ": error: as cannot read ", nm, " as a number: it points to reads pointers\n    That would let something write through them later.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
         }
@@ -10509,7 +10509,7 @@ function apply_as {
                     lea t_empty, ta
                     if pty != 0 { mov type_text(pty), ta }
                     call eprint(path0, ":", line0, ": error: as cannot drop reads: ", nm, " points to reads pointers, and ", tb, " does not\n    Keep the reads inside, as in: as ", ta, "\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
         }
@@ -10602,7 +10602,7 @@ function step {
         if nm = 0 { lea t_empty, nm }
         if k = P_CONST {
             call eprint(path0, ":", aline, ": error: a constant has no ", word, "\n    Only variables have fields and items.\n")
-            call exit(1)
+            call leave(1)
         }
         mov 0, y
         if t != 0 { mov is_pointer(t), y }
@@ -10619,7 +10619,7 @@ function step {
                 lea t_empty, spell
                 if to != 0 { mov type_text(to), spell }
                 call eprint(path0, ":", aline, ": error: ", nm, " points to ", spell, ", which has no fields\n    Use ", nm, "[0] for what it points to.\n")
-                call exit(1)
+                call leave(1)
             }
             call through_pointer(pl0, pl0)
             mov reads0, pl0.reads_flag
@@ -10636,7 +10636,7 @@ function step {
                 lea t_empty, spell
                 if t != 0 { mov type_text(t), spell }
                 call eprint(path0, ":", aline, ": error: ", nm, " is ", spell, ", so it has no ", word, "\n    Only arrays have items, structs fields, and pointers both.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         if at_item = 0 {
@@ -10648,7 +10648,7 @@ function step {
                     lea t_empty, spell
                     if t != 0 { mov type_text(t), spell }
                     call eprint(path0, ":", aline, ": error: ", nm, " is ", spell, ", so it has no fields\n    Only structs have fields.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov t.sname, sname via rax
                 mov find_shape(prog, sname), sh
@@ -10682,7 +10682,7 @@ function step {
                     mov acc0.field, want
                     if sh != 0 { mov sh.name, sname via rax }
                     call eprint(path0, ":", aline, ": error: ", sname, " has no field named ", want, "\n    Check the spelling in struct ", sname, ".\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov pl0.disp, stepn
                 add off, stepn
@@ -10705,7 +10705,7 @@ function step {
                 lea t_empty, spell
                 if t != 0 { mov type_text(t), spell }
                 call eprint(path0, ":", aline, ": error: ", nm, " is ", spell, ", so it has no items\n    Only arrays and pointers have items.\n")
-                call exit(1)
+                call leave(1)
             }
             mov t.to, to via rax
             mov to, pl0.ty
@@ -10737,7 +10737,7 @@ function step {
                 mov old_len, last
                 sub 1, last
                 call eprint(path0, ":", aline, ": error: index ", spell, " is outside ", arrnm, ", which has ", old_len, " items\n    The items are 0 to ", last, ".\n")
-                call exit(1)
+                call leave(1)
             }
             mov ADDR_MAX, stepn
             mov stepn as u64, lim
@@ -10745,7 +10745,7 @@ function step {
                 mov number_text(neg0, val), raw
                 mov raw as reads *u8, spell
                 call eprint(path0, ":", aline, ": error: index ", spell, " is too far for any address\n    Check the index.\n")
-                call exit(1)
+                call leave(1)
             }
             mov val as i64, stepn
             if neg0 != 0 { neg stepn }
@@ -10763,12 +10763,12 @@ function step {
                 lea t_empty, spell
                 if ty != 0 { mov type_text(ty), spell }
                 call eprint(path0, ":", aline, ": error: ", inm, " is ", spell, ", but an index must be a whole number\n    Use an integer variable as the index.\n")
-                call exit(1)
+                call leave(1)
             }
             mov pl0.index, heap
             if heap != 0 {
                 call eprint(path0, ":", aline, ": error: this place has two variable indexes\n    Make a pointer to the first part with lea, then index that.\n")
-                call exit(1)
+                call leave(1)
             }
             mov plus, stepn
             imul sz, stepn
@@ -10785,7 +10785,7 @@ function step {
                 mov number_text(0, val), raw
                 mov raw as reads *u8, spell
                 call eprint(path0, ":", aline, ": error: ", spell, " items of ", sz, " bytes are too far for one address\n    Make a pointer nearer to it with lea first.\n")
-                call exit(1)
+                call leave(1)
             }
             mov prod, stepn
             mov pl0.disp, disp
@@ -10900,13 +10900,13 @@ function resolve_bytes {
                 if y != 0 { lea t_empty, hint }
             }
             call eprint(path0, ":", line0, ": error: ", nm, " is a number, and lea only works on addresses\n    It would hide an overflow.  Use imul", hint, ".\n    For the address of ", nm, ", write: lea ", nm, ", p\n")
-            call exit(1)
+            call leave(1)
         }
         mov 0, y
         if ty != 0 { mov is_pointer(ty), y }
         if y = 0 {
             call eprint(path0, ":", line0, ": error: ", nm, " is not a pointer, so lea cannot add bytes to it\n    For the address of a variable, write: lea ", nm, ", p\n")
-            call exit(1)
+            call leave(1)
         }
         call through_pointer(pp, out0)
         mov 0, ex
@@ -10932,7 +10932,7 @@ function resolve_bytes {
             }
             if var != 0 {
                 call eprint(path0, ":", line0, ": error: ", enm, " is a variable, so lea needs its size\n    Write: lea ", nm, " + ", enm, "*1, q\n")
-                call exit(1)
+                call leave(1)
             }
             lea na, np
             call eval_expr(prog, ex, path0, np)
@@ -10968,7 +10968,7 @@ function resolve_bytes {
                     lea t_empty, spell
                     if ty != 0 { mov type_text(ty), spell }
                     call eprint(path0, ":", line0, ": error: ", enm, " is ", spell, ", but an index must be a whole number\n    Use an integer variable.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov copy_place(ip), heap
                 mov heap, out0.index
@@ -11015,13 +11015,13 @@ function sum_has_no_variables {
             mov find_reg(d0, f0, nm, hp), y
             if y != 0 {
                 call eprint(path0, ":", line0, ": error: ", nm, " is a variable, so it cannot be in a sum\n    A sum is made of numbers, constants, .len and sizeof.  To add a variable, use add.\n")
-                call exit(1)
+                call leave(1)
             }
             call zero_bytes(raw, sizeof(Hit))
             mov find_slot(f0, nm, hp), y
             if y != 0 {
                 call eprint(path0, ":", line0, ": error: ", nm, " is a variable, so it cannot be in a sum\n    A sum is made of numbers, constants, .len and sizeof.  To add a variable, use add.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov ex0.a, ea
@@ -11140,7 +11140,7 @@ function resolve {
                 mov find_const(prog, nm), cent
                 if cent != 0 {
                     call eprint(path0, ":", line0, ": error: ", nm, " is a constant, so it has no fields or items\n    Only variables have fields and items.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
         }
@@ -11174,7 +11174,7 @@ function resolve {
             mov out0.needs, y
             if y > 2 {
                 call eprint(path0, ":", line0, ": error: reaching this place needs more than two scratch registers\n    Load the pointer into a register of its own first.\n")
-                call exit(1)
+                call leave(1)
             }
         }
     }
@@ -11622,11 +11622,11 @@ function check_print {
         if hit_lib = 0 { mov 1, bad }
         if bad != 0 {
             call eprint(path0, ":", line0, ": error: ", pre, " needs the print library\n    Add a line after the program line: use print\n")
-            call exit(1)
+            call leave(1)
         }
         if narg = 0 {
             call eprint(path0, ":", line0, ": error: ", pre, " needs something to print\n    Write it as: ", pre, t_printex, "\n")
-            call exit(1)
+            call leave(1)
         }
         mov 0, copies
         mov 0, ncopies
@@ -11682,12 +11682,12 @@ function check_print {
                         mov shown(outp), sn
                         if pk = P_CONST {
                             call eprint(path0, ":", line0, ": error: places takes a decimal, and ", sn, " is a whole number\n    For a whole number, use width or print it as it is.\n")
-                            call exit(1)
+                            call leave(1)
                         }
                         mov slot.ty, ty
                         mov type_text(ty), what
                         call eprint(path0, ":", line0, ": error: places takes a decimal, and ", sn, " is ", what, "\n    For a whole number, use width or print it as it is.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                 }
                 if y != 0 {
@@ -11696,14 +11696,14 @@ function check_print {
                             mov shown(outp), sn
                             if fmt = 'c' {
                                 call eprint(path0, ":", line0, ": error: char takes a whole number, and ", sn, " is a decimal\n    For a decimal, use places(x, 4), or print it as it is.\n")
-                                call exit(1)
+                                call leave(1)
                             }
                             if fmt = 'w' {
                                 call eprint(path0, ":", line0, ": error: width takes a whole number, and ", sn, " is a decimal\n    For a decimal, use places(x, 4), or print it as it is.\n")
-                                call exit(1)
+                                call leave(1)
                             }
                             call eprint(path0, ":", line0, ": error: hex takes a whole number, and ", sn, " is a decimal\n    For a decimal, use places(x, 4), or print it as it is.\n")
-                            call exit(1)
+                            call leave(1)
                         }
                     }
                 }
@@ -11759,7 +11759,7 @@ function check_print {
                     if y != 0 {
                         mov type_text(ty), what
                         call eprint(path0, ":", line0, ": error: ", nm, " is ", what, ", which ", pre, " cannot show\n    Print its fields or items one at a time.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                     mov 0, bad
                     mov is_decimal(ty), y
@@ -11780,19 +11780,19 @@ function check_print {
                             if fmt != 0 {
                                 if fmt = 'c' {
                                     call eprint(path0, ":", line0, ": error: char takes a number, and ", nm, " is ", what, "\n    For the address, write hex(", nm, " as u64).\n")
-                                    call exit(1)
+                                    call leave(1)
                                 }
                                 if fmt = 'w' {
                                     call eprint(path0, ":", line0, ": error: width takes a number, and ", nm, " is ", what, "\n    For the address, write width(", nm, " as u64).\n")
-                                    call exit(1)
+                                    call leave(1)
                                 }
                                 call eprint(path0, ":", line0, ": error: hex takes a number, and ", nm, " is ", what, "\n    For the address, write hex(", nm, " as u64).\n")
-                                call exit(1)
+                                call leave(1)
                             }
                             mov is_byte_ptr(ty), y
                             if y = 0 {
                                 call eprint(path0, ":", line0, ": error: ", nm, " is ", what, ", and ", pre, " shows only *u8 as text\n    For the address, write hex(", nm, " as u64).\n")
-                                call exit(1)
+                                call leave(1)
                             }
                             mov PK_TEXT, kindk
                             mov 1, bad
@@ -11900,7 +11900,7 @@ function check_print {
                 if bad != 0 {
                     mov number_text(neg0, val0), spell
                     call eprint(path0, ":", line0, ": error: width takes 1 to 64 columns, not ", spell, "\n    Write it as: width(count, 8)\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov 2, an
             }
@@ -11915,7 +11915,7 @@ function check_print {
                 if bad != 0 {
                     mov number_text(neg0, val0), spell
                     call eprint(path0, ":", line0, ": error: places takes 0 to 17 places, not ", spell, "\n    Write it as: places(average, 4)\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov 2, an
             }
@@ -12331,7 +12331,7 @@ function check_c_stack_args {
                                 mov j, argno
                                 inc argno
                                 call eprint(path0, ":", line0, ": error: argument ", argno, " of ", who, " is read from r11, which the arguments C takes on the stack go through\n    Keep it in another register.\n")
-                                call exit(1)
+                                call leave(1)
                             }
                         }
                         inc j
@@ -12784,7 +12784,7 @@ function check_carry {
             if pname = 0 { lea t_empty, pname }
             if regn = R11 {
                 call eprint(path0, ":", line0, ": error: loading the arguments of ", who, " needs r11 to carry one value, but ", who, " takes ", pname, " in r11\n    ", t_carry_put, "\n")
-                call exit(1)
+                call leave(1)
             }
             lea vals0[i], vp via rax
             mov vp.kind, k via rax
@@ -12810,7 +12810,7 @@ function check_carry {
                     mov vp.pl.name, pname via rax
                     if pname = 0 { lea t_empty, pname }
                     call eprint(path0, ":", line0, ": error: loading the arguments of ", who, " needs r11 to carry one value, but ", pname, " is in r11\n    ", t_carry_keep, pname, " in another register.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             inc i
@@ -12878,7 +12878,7 @@ function varargs_decl {
             lea t_was1, wasw
             if narg != 1 { lea t_were1, wasw }
             call eprint(path0, ":", line0, ": error: ", who, " takes at least ", np, " argument", plural, " (", list, "), but ", narg, " ", wasw, " given\n    Give ", list, " first, then as many more as it needs.\n")
-            call exit(1)
+            call leave(1)
         }
         mov sizeof(Decl), bytes
         mov heap_alloc(bytes), raw
@@ -12995,7 +12995,7 @@ function varargs_decl {
                             mov slot.name, nm
                             if nm = 0 { lea t_empty, nm }
                             call eprint(path0, ":", line0, ": error: ", nm, " is an f32, and C passes a decimal after ... as an f64\n    Convert it first, with cvtss2sd.\n")
-                            call exit(1)
+                            call leave(1)
                         }
                         mov 0, k
                         if letter = 'i' {
@@ -13055,12 +13055,12 @@ function check_return_form {
         mov eq(who, "start"), y
         if y = 1 {
             call eprint(path0, ":", line0, ": error: start cannot return\n    start never returns: end the program with call exit(...).\n")
-            call exit(1)
+            call leave(1)
         }
         mov d0.never_returns, y
         if y != 0 {
             call eprint(path0, ":", line0, ": error: ", who, " cannot return\n    It is declared returns never: end it with a call that never returns, such as call exit(1).\n")
-            call exit(1)
+            call leave(1)
         }
         mov d0.has_result, y
         if y = 0 {
@@ -13070,7 +13070,7 @@ function check_return_form {
                 lea t_w_call, word
                 if s0.is_ask != 0 { lea t_w_ask, word }
                 call eprint(path0, ":", line0, ": error: ", who, " has no result, so return takes no value\n    Write: ", word, " ", callee, "(...), and then return, or add a returns line to ", who, ".\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov d0.result_name, rnm
@@ -13083,7 +13083,7 @@ function check_return_form {
                     lea t_empty, asks
                     if s0.is_ask != 0 { lea t_ask_sp, asks }
                     call eprint(path0, ":", line0, ": error: ", who, " has a named result, ", rnm, ", so return takes no value\n    Write: mov ", asks, callee, "(...), ", rnm, ", and then return.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
         }
@@ -13091,7 +13091,7 @@ function check_return_form {
         if y = 0 {
             if has0 != 0 {
                 call eprint(path0, ":", line0, ": error: ", who, " has no result, so return takes no value\n    Write return on its own, or add a returns line to ", who, ".\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov d0.has_result, y
@@ -13099,7 +13099,7 @@ function check_return_form {
             if rnm = 0 {
                 if has0 = 0 {
                     call eprint(path0, ":", line0, ": error: ", who, " has an unnamed result, so return needs a value\n    Write it as: return VALUE\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
         }
@@ -13108,7 +13108,7 @@ function check_return_form {
             if rnm != 0 {
                 if has0 != 0 {
                     call eprint(path0, ":", line0, ": error: ", who, " has a named result, ", rnm, ", so return takes no value\n    Write: mov VALUE, ", rnm, ", and then return.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
         }
@@ -13168,7 +13168,7 @@ function check_return {
             if need > 0 {
                 if need > 1 {
                     call eprint(path0, ":", line0, ": error: returning this place needs two scratch registers\n    Put the value in a register first, then return it.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 lea slot, outp
                 call scratch_clash(path0, line0, R11, outp, t_thisret)
@@ -13184,7 +13184,7 @@ function check_return {
                 mov name_of(outp), sn
                 mov type_text(ty), rn
                 call eprint(path0, ":", line0, ": error: ", sn, " is ", rn, ", which cannot be returned whole\n    Return a pointer to it, or one of its fields.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov 0, y
@@ -13202,7 +13202,7 @@ function check_return {
                 mov shown(outp), sn
                 mov type_text(res), rn
                 call eprint(path0, ":", line0, ": error: ", sn, " is a whole number, and the result of ", who, " is ", rn, "\n    Write a decimal, such as ", sn, ".0.\n")
-                call exit(1)
+                call leave(1)
             }
             mov is_decimal(res), k
             if k = 0 {
@@ -13210,7 +13210,7 @@ function check_return {
                 mov shown(outp), sn
                 mov type_text(res), rn
                 call eprint(path0, ":", line0, ": error: ", sn, " is a decimal, and the result of ", who, " is ", rn, "\n    ", t_fitdec, "\n")
-                call exit(1)
+                call leave(1)
             }
             mov res.bits, bitsw via rax
             lea slot, outp
@@ -13230,7 +13230,7 @@ function check_return {
                 lea t_towhole, hint
                 if k != 0 { lea t_fitdec, hint }
                 call eprint(path0, ":", line0, ": error: ", sn, " is ", rn, ", and the result of ", who, " is ", rtxt, "\n    ", hint, "\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov slot.kind, pk
@@ -13244,7 +13244,7 @@ function check_return {
                 mov range_low(res), low
                 mov range_high(res), high
                 call eprint(path0, ":", line0, ": error: ", spell, " does not fit in the result of ", who, ", which is ", rn, "\n    ", rn, " holds ", low, " to ", high, ".\n")
-                call exit(1)
+                call leave(1)
             }
             return
         }
@@ -13271,7 +13271,7 @@ function check_return {
                     }
                 }
                 call eprint(path0, ":", line0, ": error: ", sn, " (", rn, ") does not fit in the result of ", who, " (", rtxt, ")\n    ", hint, "\n")
-                call exit(1)
+                call leave(1)
             }
             mov 0, bitsw
             if ty != 0 { mov ty.bits, bitsw via rax }
@@ -13279,10 +13279,10 @@ function check_return {
             if res != 0 { mov res.bits, need via rax }
             if bitsw = need {
                 call eprint(path0, ":", line0, ": error: ", sn, " (", rn, ") does not fit in the result of ", who, " (", rtxt, ")\n    ", t_as_fit, "\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line0, ": error: ", sn, " (", rn, ") does not fit in the result of ", who, " (", rtxt, ")\n    Use fit to put it into a variable of type ", rtxt, " first.\n")
-            call exit(1)
+            call leave(1)
         }
     }
 }
@@ -13319,7 +13319,7 @@ function check_preserve {
                 mov d0.name, who
                 if who = 0 { lea t_empty, who }
                 call eprint(path0, ":", line0, ": error: ", who, " names no registers, so there is nothing to preserve\n    Name the registers, as in: preserve rcx\n")
-                call exit(1)
+                call leave(1)
             }
         }
     }
@@ -13441,7 +13441,7 @@ function find_target {
         mov nloops, n
         if n = 0 {
             call eprint(path0, ":", line0, ": error: ", word, " must be inside a loop\n    It leaves or restarts the loop around it.\n")
-            call exit(1)
+            call leave(1)
         }
         mov s0.loop_name, want
         if want = 0 { return }
@@ -13460,7 +13460,7 @@ function find_target {
             }
         }
         call eprint(path0, ":", line0, ": error: there is no loop named ", want, " around this line\n    Name the loop, as in: loop ", want, " { ... }, or check the spelling.\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -13507,7 +13507,7 @@ function check_loop_name {
                                 mov one.line, oline via rax
                                 if oline < line0 {
                                     call eprint(path0, ":", line0, ": error: there is already a loop named ", want, ", on line ", oline, "\n    Give each loop in a function its own name.\n")
-                                    call exit(1)
+                                    call leave(1)
                                 }
                             }
                         }
@@ -13559,13 +13559,13 @@ function check_fit {
         if y = 1 {
             mov nxt.line, nline via rax
             call eprint(path0, ":", nline, ": error: fit must be followed by je or jne, not ", jump0, "\n    Write je.\n")
-            call exit(1)
+            call leave(1)
         }
         mov eq(jump0, t_jnz), y
         if y = 1 {
             mov nxt.line, nline via rax
             call eprint(path0, ":", nline, ": error: fit must be followed by je or jne, not ", jump0, "\n    Write jne.\n")
-            call exit(1)
+            call leave(1)
         }
         mov eq(jump0, t_je), y
         if y = 1 { return }
@@ -13573,7 +13573,7 @@ function check_fit {
         if y = 1 { return }
         mov s0.line, line0
         call eprint(path0, ":", line0, ": error: fit must be followed by je or jne\n    The jump decides what happens when the value does not fit, as in: je { call exit(1) }\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -13618,17 +13618,17 @@ function check_asked {
         mov cal, cal0
         if s0.is_ask = 0 {
             call eprint(p0.path, ":", s0.line, ": error: _ is only for the result of an ask\n    Write: call ", s0.callee, "(...)\n")
-            call exit(1)
+            call leave(1)
         }
         if cal0 != 0 { return }
         mov find_decl(p0, s0.callee), d
         if d != 0 {
             call eprint(p0.path, ":", s0.line, ": error: ", s0.callee, " is a function, not a system call\n    Write: call ", s0.callee, "(...)\n")
-            call exit(1)
+            call leave(1)
         }
         mov syscall_list(p0), list
         call eprint(p0.path, ":", s0.line, ": error: ", s0.callee, " is not a system call JP10 knows\n    Check the spelling, or declare it in lib/syscalls.j10.  The system calls are: ", list, ".\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -13659,7 +13659,7 @@ function ask_exit {
         call buf_add(bp, ": error: ask exit would lose what C has not written out yet\n    This program uses C.  Write: call exit(...), which is C's exit and flushes C's output first.\n")
         if p0.any_c != 0 {
             call eprint(b.p)
-            call exit(1)
+            call leave(1)
         }
         if p0.is_lib = 0 { return }
         mov heap_alloc(sizeof(Held)) as *Held, h
@@ -13694,7 +13694,7 @@ function two_calls {
         call old_call(p0, a, 1)
         call old_call(p0, b, 1)
         call eprint(p0.path, ":", a.line, ": error: a test can have a call on one side only, not ", one, a.callee, "(...) and ", two, b.callee, "(...)\n    The first result would need a hidden place to wait.  Keep it: mov ", one, a.callee, "(...), x\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -13759,7 +13759,7 @@ function place_call {
         if cal != 0 { mov eq(who, "start"), y }
         if y != 0 {
             call eprint(path0, ":", line0, ": error: start cannot be called\n    start is where the program begins.  Put the work in a function of its own.\n")
-            call exit(1)
+            call leave(1)
         }
         if s0.is_ask != 0 {
             mov callee_of(prog, s0), cal
@@ -13772,7 +13772,7 @@ function place_call {
         mov callee_of(prog, s0), cal
         if cal = 0 {
             call eprint(path0, ":", line0, ": error: ", who, " is not declared\n    Check the spelling, or declare it in the functions section.\n")
-            call exit(1)
+            call leave(1)
         }
         if s0.dropped != 0 {
             mov eq(who, "exit"), y
@@ -13780,7 +13780,7 @@ function place_call {
             if cal.never_returns != 0 {
                 mov verb(prog, s0), list
                 call eprint(path0, ":", line0, ": error: ", who, " never returns, so it has no result to keep\n    Write: ", list, " ", who, "(...)\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov cal.varargs, y
@@ -14452,7 +14452,7 @@ function constant_too_big {
         mov range_high(ty), high
         mov name_of(v0), vnm
         call eprint(path0, ":", line, ": error: ", num, " does not fit in ", vnm, ", which is ", spell, extra0, "\n    ", spell, " holds ", low, " to ", high, ".\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -14814,7 +14814,7 @@ function scratch_clash {
                     mov pl0.reg_name, pn
                     if pn = 0 { lea t_empty, pn }
                     call eprint(path0, ":", line, ": error: ", what0, " needs ", rnm, " as its scratch register, but the pointer ", pn, " is in ", rnm, "\n    Name another scratch register with via, or keep ", pn, " in another register.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             mov pl0.index, idx
@@ -14832,7 +14832,7 @@ function scratch_clash {
         mov reg_name(scratch0), rnm
         mov name_of(pl0), pn
         call eprint(path0, ":", line, ": error: ", what0, " needs ", rnm, " as its scratch register, but ", pn, " is in ", rnm, "\n    Name another scratch register with via, or keep ", pn, " in another register.\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -14871,12 +14871,12 @@ function check_lea {
         mov a0.kind, k
         if k = P_CONST {
             call eprint(path0, ":", line, ": error: lea needs a place, not a constant\n    Write it as: lea buf, at\n")
-            call exit(1)
+            call leave(1)
         }
         if k = P_REG {
             mov name_of(a0), an
             call eprint(path0, ":", line, ": error: ", an, " is in a register, so it has no address\n    lea takes a place in memory: a variable, an item or a field.\n")
-            call exit(1)
+            call leave(1)
         }
         mov 0, bad
         mov b0.kind, k
@@ -14892,13 +14892,13 @@ function check_lea {
             mov pointer_to(a0.ty), ps
             if k = P_CONST {
                 call eprint(path0, ":", line, ": error: the address goes into a pointer, and a constant is a number\n    Declare it as a pointer, such as ", ps, ".\n")
-                call exit(1)
+                call leave(1)
             }
             mov name_of(b0), bn
             mov type_text(b0.ty), spell
             mov array_note(b0.ty), note
             call eprint(path0, ":", line, ": error: the address goes into a pointer, and ", bn, " is ", spell, "\n    Declare ", bn, " as a pointer, such as ", ps, ".", note, "\n")
-            call exit(1)
+            call leave(1)
         }
         mov fresh_type(), want
         mov '*', want.letter
@@ -14937,7 +14937,7 @@ function check_lea {
                 mov type_text(want), wtxt
                 mov type_text(b0.ty), spell
                 call eprint(path0, ":", line, ": error: ", an, " holds reads pointers, so its address is ", wtxt, ", and ", bn, " is ", spell, "\n    Declare ", bn, " as ", wtxt, ", so nothing can change what they point to through it.\n")
-                call exit(1)
+                call leave(1)
             }
             mov a0.is_text, k
             mov b0.ty, bt
@@ -14948,7 +14948,7 @@ function check_lea {
                     mov name_of(b0), bn
                     mov type_text(bt), spell
                     call eprint(path0, ":", line, ": error: ", an, " is text, which nothing may change, so its address goes into a reads pointer, and ", bn, " is not one\n    Declare ", bn, " as reads ", spell, ".\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             mov want.ro, ro
@@ -14959,14 +14959,14 @@ function check_lea {
                     mov name_of(b0), bn
                     mov type_text(bt), spell
                     call eprint(path0, ":", line, ": error: this address is reached through a reads pointer, but ", bn, " is not one\n    Declare ", bn, " as reads ", spell, ".\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             mov name_of(b0), bn
             mov type_text(want), wtxt
             mov type_text(b0.ty), spell
             call eprint(path0, ":", line, ": error: this address is ", wtxt, ", which does not fit in ", bn, " (", spell, ")\n    Declare ", bn, " as ", wtxt, ", or use as to read it as another pointer type.\n")
-            call exit(1)
+            call leave(1)
         }
         mov b0.kind, k
         if k = P_MEM {
@@ -14974,7 +14974,7 @@ function check_lea {
             if ro != 0 {
                 mov name_of(b0), bn
                 call eprint(path0, ":", line, ": error: ", bn, " is reached through a reads pointer, so nothing can be written there\n    Put the address in a register.\n")
-                call exit(1)
+                call leave(1)
             }
         }
     }
@@ -15029,7 +15029,7 @@ function check_pointer_op {
         if k != 0 { mov 1, y }
         if y = 0 {
             call eprint(path0, ":", line, ": error: ", onm, " does not work on pointers\n    A pointer can be moved, compared, stepped with add and sub, or made with lea.\n")
-            call exit(1)
+            call leave(1)
         }
         mov is_op(s0, "cmp"), y
         if y != 0 {
@@ -15041,7 +15041,7 @@ function check_pointer_op {
                 if y = 0 {
                     mov name_of(b0), bn
                     call eprint(path0, ":", line, ": error: a pointer can only be compared with 0, or with another pointer\n    Write: cmp 0, ", bn, "\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 return
             }
@@ -15066,14 +15066,14 @@ function check_pointer_op {
                 mov type_text(a0.ty), spell
                 mov type_text(b0.ty), which
                 call eprint(path0, ":", line, ": error: ", an, " (", spell, ") and ", bn, " (", which, ") cannot be compared\n    A pointer can only be compared with 0, or with another pointer to the same type.\n")
-                call exit(1)
+                call leave(1)
             }
             return
         }
         mov b0.kind, k
         if k = P_CONST {
             call eprint(path0, ":", line, ": error: the second operand of ", onm, " must be a variable\n    The answer goes there, so it cannot be a constant.\n")
-            call exit(1)
+            call leave(1)
         }
         mov is_op(s0, "add"), y
         mov is_op(s0, "sub"), k
@@ -15085,7 +15085,7 @@ function check_pointer_op {
                 mov name_of(b0), bn
                 mov type_text(b0.ty), spell
                 call eprint(path0, ":", line, ": error: ", an, " is a pointer, and ", bn, " is ", spell, "\n    A pointer can be added to a pointer, not to a number.\n")
-                call exit(1)
+                call leave(1)
             }
             mov a0.kind, k
             if k != P_CONST {
@@ -15094,10 +15094,10 @@ function check_pointer_op {
                     mov is_op(s0, "add"), y
                     if y != 0 {
                         call eprint(path0, ":", line, ": error: adding one pointer to another is refused for now\n    Keep a count in a number instead.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                     call eprint(path0, ":", line, ": error: taking one pointer from another is refused for now\n    Keep a count in a number instead.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             mov b0.ty, tb
@@ -15128,7 +15128,7 @@ function check_pointer_op {
             mov fits_num(neg0, val0, b0.ty), y
             if y = 0 {
                 call eprint(path0, ":", line, ": error: a pointer takes only the constant 0\n    For an address, use lea.\n")
-                call exit(1)
+                call leave(1)
             }
             return
         }
@@ -15153,7 +15153,7 @@ function check_pointer_op {
                 mov name_of(b0), bn
                 mov type_text(a0.ty), spell
                 call eprint(path0, ":", line, ": error: ", an, " is a reads pointer, and ", bn, " is not\n    Copying it would let something write through it.  Declare ", bn, " as ", spell, ".\n")
-                call exit(1)
+                call leave(1)
             }
             mov 0, bad
             mov is_pointer(a0.ty), y
@@ -15172,14 +15172,14 @@ function check_pointer_op {
                 mov name_of(b0), bn
                 mov type_text(a0.ty), spell
                 call eprint(path0, ":", line, ": error: ", an, " points to reads pointers, and ", bn, " does not\n    Copying it would let something change what they point to.  Declare ", bn, " as ", spell, ".\n")
-                call exit(1)
+                call leave(1)
             }
             mov name_of(a0), an
             mov name_of(b0), bn
             mov type_text(a0.ty), spell
             mov type_text(b0.ty), which
             call eprint(path0, ":", line, ": error: ", an, " (", spell, ") does not fit in ", bn, " (", which, ")\n    Use as to read it as another type of the same size.\n")
-            call exit(1)
+            call leave(1)
         }
     }
 }
@@ -15252,7 +15252,7 @@ function check_op_types {
                     mov name_of(cur), an
                     mov type_text(ty), spell
                     call eprint(path0, ":", line, ": error: ", an, " is ", spell, ", which cannot be used whole\n    Work on its fields or items, one at a time.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             inc i
@@ -15280,7 +15280,7 @@ function check_op_types {
                         if ld != 0 { mov name_of(ld), pn }
                     }
                     call eprint(path0, ":", line, ": error: ", pn, " is a reads pointer, so nothing can be written through it\n    Only read through ", pn, ", or declare it without reads.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
         }
@@ -15288,14 +15288,14 @@ function check_op_types {
             mov a0.kind, k
             if k = P_CONST {
                 call eprint(path0, ":", line, ": error: ", onm, " needs a variable, not a constant\n    Write it as: ", onm, " x\n")
-                call exit(1)
+                call leave(1)
             }
             mov 0, y
             mov a0.ty, ty
             if ty != 0 { mov is_pointer(ty), y }
             if y != 0 {
                 call eprint(path0, ":", line, ": error: ", onm, " does not work on pointers\n    Step a pointer with add or sub.\n")
-                call exit(1)
+                call leave(1)
             }
             return
         }
@@ -15329,7 +15329,7 @@ function check_op_types {
             if k = P_CONST {
                 if k2 = P_CONST {
                     call eprint(path0, ":", line, ": error: ", onm, " has two constants\n    One of them must be a variable.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             if k2 = P_CONST {
@@ -15338,7 +15338,7 @@ function check_op_types {
                 mov number_text(neg0, val0), num
                 mov name_of(a0), an
                 call eprint(path0, ":", line, ": error: a constant cannot come second in ", onm, "\n    Write ", onm, " ", num, ", ", an, ".\n")
-                call exit(1)
+                call leave(1)
             }
             if k = P_CONST {
                 mov a0.negative, neg0
@@ -15358,7 +15358,7 @@ function check_op_types {
                     mov two_declarations(prog, d0, f0, a0, b0, line), both
                     mov indent_pair(both), lined
                     call eprint(path0, ":", line, ": error: ", an, " and ", bn, " cannot be compared\n", lined, "\n    Neither type holds every value of the other.  Use fit to put one into a type that holds both.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             return
@@ -15366,7 +15366,7 @@ function check_op_types {
         mov b0.kind, k
         if k = P_CONST {
             call eprint(path0, ":", line, ": error: the second operand of ", onm, " must be a variable\n    The answer goes there, so it cannot be a constant.\n")
-            call exit(1)
+            call leave(1)
         }
         mov is_shift(s0), y
         if y != 0 {
@@ -15387,7 +15387,7 @@ function check_op_types {
                     mov name_of(b0), bn
                     mov type_text(tb), spell
                     call eprint(path0, ":", line, ": error: ", onm, " ", num, ": the count must be 0 to ", lim, "\n    ", bn, " is ", spell, ", so it has ", bits, " bits.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             mov is_op(s0, "shr"), y
@@ -15397,7 +15397,7 @@ function check_op_types {
                     mov name_of(b0), bn
                     mov type_text(b0.ty), spell
                     call eprint(path0, ":", line, ": error: shr is for unsigned values, and ", bn, " is ", spell, "\n    Use sar, which keeps the sign.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             mov is_op(s0, "sar"), y
@@ -15407,7 +15407,7 @@ function check_op_types {
                     mov name_of(b0), bn
                     mov type_text(b0.ty), spell
                     call eprint(path0, ":", line, ": error: sar is for signed values, and ", bn, " is ", spell, "\n    Use shr.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             return
@@ -15417,7 +15417,7 @@ function check_op_types {
             mov a0.kind, k
             if k = P_CONST {
                 call eprint(path0, ":", line, ": error: fit needs a variable to check, not a constant\n    The translator already knows whether a constant fits.  Use mov.\n")
-                call exit(1)
+                call leave(1)
             }
             mov holds(a0.ty, b0.ty), y
             if y != 0 {
@@ -15426,7 +15426,7 @@ function check_op_types {
                 mov two_declarations(prog, d0, f0, a0, b0, line), both
                 mov indent_pair(both), lined
                 call eprint(path0, ":", line, ": error: ", an, " always fits in ", bn, "\n", lined, "\n    Use mov.  fit is only for values that might not fit.\n")
-                call exit(1)
+                call leave(1)
             }
             return
         }
@@ -15450,18 +15450,18 @@ function check_op_types {
             mov indent_pair(both), lined
             if k = k2 {
                 call eprint(path0, ":", line, ": error: ", an, " does not fit in ", bn, "\n", lined, "\n    To read the same bits as another type, use as.  Use fit to check the value.\n")
-                call exit(1)
+                call leave(1)
             }
             mov is_signed(ta), y
             mov is_signed(tb), k
             if y != 0 {
                 if k = 0 {
                     call eprint(path0, ":", line, ": error: ", an, " does not fit in ", bn, "\n", lined, "\n    A signed value can be negative, so it never fits in an unsigned type of any size.  Use fit to check the value.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             call eprint(path0, ":", line, ": error: ", an, " does not fit in ", bn, "\n", lined, "\n    Widen ", bn, ", or use fit to check the value.\n")
-            call exit(1)
+            call leave(1)
         }
     }
 }
@@ -15527,7 +15527,7 @@ function only_moves {
         mov name_of(at), nm
         mov reg_name(at.reg), regn
         call eprint(path0, ":", line0, ": error: ", nm, " is in ", regn, ", which holds decimals\n    Its bits read as a whole number can only be moved: mov ", nm, " as u64, n.\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -15557,7 +15557,7 @@ function whole_only {
     }
     mov decimal_hint(op0, bits), hint
     call eprint(path0, ":", line0, ": error: ", op0, " works on whole numbers, and ", nm, " is ", spell, "\n    ", hint, "\n")
-    call exit(1)
+    call leave(1)
 }
 
 function check_div {
@@ -15658,7 +15658,7 @@ function check_div {
                     mov name_of(cur), an
                     mov type_text(ta), spell
                     call eprint(path0, ":", line, ": error: ", an, " is ", spell, ", but ", onm, " works on whole numbers\n    Divide a number: a field or an item, or a pointer read as a number with as.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             inc i
@@ -15668,7 +15668,7 @@ function check_div {
         if k = P_CONST {
             if k2 = P_CONST {
                 call eprint(path0, ":", line, ": error: ", onm, " has two constants\n    Work the answer out yourself, or as a constant sum.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov a0.ty, ta
@@ -15683,7 +15683,7 @@ function check_div {
             mov two_declarations(prog, d0, f0, a0, b0, line), both
             mov indent_pair(both), lined
             call eprint(path0, ":", line, ": error: ", an, " and ", bn, " cannot be divided: one is signed and the other not\n", lined, "\n    Both must be signed, or both unsigned.  Use fit or as to make them match.\n")
-            call exit(1)
+            call leave(1)
         }
         mov name_of(a0), an
         if k = P_CONST { mov name_of(b0), an }
@@ -15691,20 +15691,20 @@ function check_div {
         if signed0 != 0 {
             if sa = 0 {
                 call eprint(path0, ":", line, ": error: idiv is for signed values, and ", an, " is ", spell, "\n    Use div.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         if signed0 = 0 {
             if sa != 0 {
                 call eprint(path0, ":", line, ": error: div is for unsigned values, and ", an, " is ", spell, "\n    Use idiv.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         if k = P_CONST {
             mov a0.value, val0
             if val0 = 0 {
                 call eprint(path0, ":", line, ": error: dividing by 0\n    There is no answer.  Check the constant.\n")
-                call exit(1)
+                call leave(1)
             }
             mov a0.negative, neg0
             mov fits_num(neg0, val0, ta), y
@@ -15741,12 +15741,12 @@ function check_div {
         if vr = RAX {
             mov reg_name(vr), rnm
             call eprint(path0, ":", line, ": error: via ", rnm, " is a register the division uses\n    Name another register: ", onm, " uses rax and rdx.\n")
-            call exit(1)
+            call leave(1)
         }
         if vr = RDX {
             mov reg_name(vr), rnm
             call eprint(path0, ":", line, ": error: via ", rnm, " is a register the division uses\n    Name another register: ", onm, " uses rax and rdx.\n")
-            call exit(1)
+            call leave(1)
         }
         lea ans0, ap0
         lea ans1, ap1
@@ -15776,7 +15776,7 @@ function check_div {
                 mov cur.kind, k via rax
                 if k = P_CONST {
                     call eprint(path0, ":", line, ": error: ", what, " must go into a variable, not a constant\n    Write it as: ", onm, " 5, total -> answer, left_over\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov cur.ty, dty via rax
                 mov 0, y
@@ -15785,7 +15785,7 @@ function check_div {
                     mov name_of(cur), bn
                     mov type_text(dty), spell
                     call eprint(path0, ":", line, ": error: ", bn, " is ", spell, ", which cannot hold ", what, "\n    Keep it in a field or an item.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov cur.kind, k via rax
                 if k = P_MEM {
@@ -15793,7 +15793,7 @@ function check_div {
                     if y != 0 {
                         mov name_of(cur), bn
                         call eprint(path0, ":", line, ": error: ", bn, " is reached through a reads pointer, so nothing can be written there\n    Keep ", what, " somewhere else.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                 }
                 mov holds(aty, dty), y
@@ -15804,10 +15804,10 @@ function check_div {
                     mov aty.letter, k via rax
                     if k = 'i' {
                         call eprint(path0, ":", line, ": error: ", what, " (", spell, ") does not fit in ", bn, " (", which, ")\n    The quotient has the type of the number divided, and the remainder the smaller of the two types.  Widen ", bn, ", or keep it in an ", spell, " and use fit.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                     call eprint(path0, ":", line, ": error: ", what, " (", spell, ") does not fit in ", bn, " (", which, ")\n    The quotient has the type of the number divided, and the remainder the smaller of the two types.  Widen ", bn, ", or keep it in a ", spell, " and use fit.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov cur.kind, k via rax
                 if k = P_MEM {
@@ -15819,7 +15819,7 @@ function check_div {
                         if y != 0 { mov reg_name(RAX), which }
                         mov name_of(cur), bn
                         call eprint(path0, ":", line, ": error: the address of ", bn, " uses ", which, ", which the division destroys\n    Keep the pointer or index in another register.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                     mov cur.needs, after via rax
                     mov cur.ty, dty via rax
@@ -15839,7 +15839,7 @@ function check_div {
                 if y != 0 {
                     mov name_of(ap0), bn
                     call eprint(path0, ":", line, ": error: the quotient and the remainder both go into ", bn, "\n    Give each answer its own place, or write _ for the one you do not want.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
         }
@@ -15859,7 +15859,7 @@ function check_div {
         if nafter > need { mov nafter, need }
         if need > 2 {
             call eprint(path0, ":", line, ": error: this line needs ", need, " scratch registers\n    There can be two: r11 and one named with via.  Put a value in a register first.\n")
-            call exit(1)
+            call leave(1)
         }
         mov REG_NONE, sk0
         mov REG_NONE, sk1
@@ -15868,17 +15868,17 @@ function check_div {
             if vr = RSP {
                 mov reg_name(vr), rnm
                 call eprint(path0, ":", line, ": error: via ", rnm, " is not allowed here\n    Name another register.\n")
-                call exit(1)
+                call leave(1)
             }
             if vr = R11 {
                 mov reg_name(vr), rnm
                 call eprint(path0, ":", line, ": error: via ", rnm, " is not allowed here\n    Name another register.\n")
-                call exit(1)
+                call leave(1)
             }
             if need = 0 {
                 mov reg_name(vr), rnm
                 call eprint(path0, ":", line, ": error: this line needs no scratch register\n    Remove via ", rnm, ".\n")
-                call exit(1)
+                call leave(1)
             }
             mov 0, i
             loop {
@@ -15890,7 +15890,7 @@ function check_div {
                 if y != 0 {
                     mov reg_name(vr), rnm
                     call eprint(path0, ":", line, ": error: via ", rnm, " is a register this line reads\n    The scratch register must be one this line does not use.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov s0.has_answer[i], y via rax
                 if y != 0 {
@@ -15902,7 +15902,7 @@ function check_div {
                         if y != 0 {
                             mov reg_name(vr), rnm
                             call eprint(path0, ":", line, ": error: via ", rnm, " is a register this line reads\n    The scratch register must be one this line does not use.\n")
-                            call exit(1)
+                            call leave(1)
                         }
                     }
                 }
@@ -15917,7 +15917,7 @@ function check_div {
         if vr = REG_NONE {
             if need = 2 {
                 call eprint(path0, ":", line, ": error: this line needs two scratch registers\n    Name the second with via, as in: ", onm, " d, total -> q via rcx\n")
-                call exit(1)
+                call leave(1)
             }
             if need = 1 { mov R11, sk0 }
         }
@@ -15999,7 +15999,7 @@ function assign_scratch {
         }
         if need > 2 {
             call eprint(path0, ":", line, ": error: this line needs ", need, " scratch registers\n    There can be two: r11 and one named with via.  Put one of the values in a register first.\n")
-            call exit(1)
+            call leave(1)
         }
         mov REG_NONE, sk0
         mov REG_NONE, sk1
@@ -16007,11 +16007,11 @@ function assign_scratch {
         if vr != REG_NONE {
             if vr = RSP {
                 call eprint(path0, ":", line, ": error: via rsp is not allowed\n    rsp holds the stack pointer.  Name another register.\n")
-                call exit(1)
+                call leave(1)
             }
             if vr = R11 {
                 call eprint(path0, ":", line, ": error: via r11 is not needed\n    r11 is already the scratch register.  Remove via, or name another one.\n")
-                call exit(1)
+                call leave(1)
             }
             mov 0, y
             mov is_shift(s0), k
@@ -16022,13 +16022,13 @@ function assign_scratch {
             if vr = RCX {
                 if y != 0 {
                     call eprint(path0, ":", line, ": error: via rcx is the register the count goes through\n    Name another register: ", onm, " by a variable puts its count in cl.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             if need = 0 {
                 mov reg_name(vr), rnm
                 call eprint(path0, ":", line, ": error: this line needs no scratch register\n    Remove via ", rnm, ".\n")
-                call exit(1)
+                call leave(1)
             }
             mov 0, i
             loop {
@@ -16043,7 +16043,7 @@ function assign_scratch {
                         mov reg_name(vr), rnm
                         mov name_of(cur), pn
                         call eprint(path0, ":", line, ": error: via ", rnm, " is the register of ", pn, "\n    The scratch register must be one this line does not use.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                 }
                 mov place_uses_reg(cur, vr), y
@@ -16051,7 +16051,7 @@ function assign_scratch {
                     mov reg_name(vr), rnm
                     mov name_of(cur), pn
                     call eprint(path0, ":", line, ": error: via ", rnm, " is a register the address of ", pn, " reads\n    The scratch register must be one this line does not use.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 inc i
             }
@@ -16065,10 +16065,10 @@ function assign_scratch {
             if need = 2 {
                 if own0 = 2 {
                     call eprint(path0, ":", line, ": error: this line needs two scratch registers\n    Both values are 8 bits and in memory, so each is extended first.  Name the second with via, as in: ", onm, " a, b via rax\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 call eprint(path0, ":", line, ": error: this line needs two scratch registers\n    Its addresses and its own work each need one.  Name the second with via, as in: ", onm, " a, b via rax\n")
-                call exit(1)
+                call leave(1)
             }
             if need = 1 { mov R11, sk0 }
         }
@@ -16105,7 +16105,7 @@ function assign_scratch {
                         if y = RCX {
                             mov name_of(b0), pn
                             call eprint(path0, ":", line, ": error: ", pn, " is in rcx, so it cannot be shifted by a count in another place\n    The count goes in cl, which would destroy ", pn, " first.  Keep ", pn, " in another register, or the count in rcx.\n")
-                            call exit(1)
+                            call leave(1)
                         }
                     }
                 }
@@ -16251,7 +16251,7 @@ function check_decimal_op {
                     mov name_of(cur), an
                     mov type_text(ty), spell
                     call eprint(path0, ":", line, ": error: ", an, " is ", spell, ", which cannot be used whole\n    Work on its fields or items, one at a time.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             inc i
@@ -16268,7 +16268,7 @@ function check_decimal_op {
                 if bad = 0 {
                     mov name_of(buse), pn
                     call eprint(path0, ":", line, ": error: ", pn, " is reached through a reads pointer, so nothing can be written there\n    Only read through it.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
         }
@@ -16291,7 +16291,7 @@ function check_decimal_op {
                             mov cur.reg, regn via rax
                             mov reg_name(regn), rnm
                             call eprint(path0, ":", line, ": error: ", pn, " is in ", rnm, ", which holds whole numbers\n    Its bits read as a decimal can only be moved: mov ", pn, " as f64, x.\n")
-                            call exit(1)
+                            call leave(1)
                         }
                     }
                 }
@@ -16325,7 +16325,7 @@ function check_decimal_op {
                         mov name_of(buse), bn
                         mov type_text(ty), spell
                         call eprint(path0, ":", line, ": error: ", sn, " is a decimal, and ", bn, " is ", spell, "\n    To turn a decimal into a whole number, use fit.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                     mov ty.bits, bits via rax
                     call round_constant(path0, line, a0, bits)
@@ -16345,7 +16345,7 @@ function check_decimal_op {
                     mov buse.ty, ty
                     mov type_text(ty), spell
                     call eprint(path0, ":", line, ": error: ", sn, " is a whole number, and ", bn, " is ", spell, "\n    Write a decimal, such as ", sn, ".0.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             mov a0.kind, k
@@ -16360,7 +16360,7 @@ function check_decimal_op {
                     mov type_text(ta), spell
                     mov type_text(tb), which
                     call eprint(path0, ":", line, ": error: ", an, " is ", spell, " and ", bn, " is ", which, ": one is a decimal and the other is not\n    Whole number to decimal: cvtsi2sd.  Decimal to whole number: fit.  The same bits read another way: as.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov ta.bits, bits via rax
                 mov tb.bits, bits2 via rax
@@ -16378,7 +16378,7 @@ function check_decimal_op {
                             lea t_fitw, how
                             if bits < bits2 { lea t_movw, how }
                             call eprint(path0, ":", line, ": error: ", an, " is ", spell, " and ", bn, " is ", which, "\n    Bits in an xmm register move only at their own size.  Move them into ", art, " ", spell, " first, then ", how, " it into ", bn, ".\n")
-                            call exit(1)
+                            call leave(1)
                         }
                     }
                 }
@@ -16394,7 +16394,7 @@ function check_decimal_op {
                         lea t_fitw, how
                         if bits < bits2 { lea t_movw, how }
                         call eprint(path0, ":", line, ": error: ", an, " is ", spell, " and ", bn, " is ", which, "\n    Bits go into an xmm register only at their own size.  First ", how, " ", an, " into ", art, " ", which, ".\n")
-                        call exit(1)
+                        call leave(1)
                     }
                 }
                 if bits != bits2 {
@@ -16405,7 +16405,7 @@ function check_decimal_op {
                     lea t_sd2ss, how
                     if bits = 32 { lea t_ss2sd, how }
                     call eprint(path0, ":", line, ": error: ", an, " is ", spell, " and ", bn, " is ", which, "\n    Change the size with ", how, ".\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov 0, gs
                 mov a0.kind, k
@@ -16419,7 +16419,7 @@ function check_decimal_op {
             mov a0.kind, k
             if k = P_CONST {
                 call eprint(path0, ":", line, ": error: fit needs a variable, not a constant\n    The translator already knows whether a constant fits: use mov.\n")
-                call exit(1)
+                call leave(1)
             }
             mov 0, ad
             mov a0.ty, ty
@@ -16439,7 +16439,7 @@ function check_decimal_op {
                 mov name_of(buse), bn
                 mov type_text(tb), spell
                 call eprint(path0, ":", line, ": error: fit turns a decimal into a whole number, and ", bn, " is ", spell, "\n    To change a decimal's size, use cvtss2sd or cvtsd2ss.\n")
-                call exit(1)
+                call leave(1)
             }
             mov 0, bad
             if tb != 0 {
@@ -16451,7 +16451,7 @@ function check_decimal_op {
             }
             if bad != 0 {
                 call eprint(path0, ":", line, ": error: fit from a decimal into a u64 is not supported\n    Use an i64, or a u32.  It waits until a program needs it.\n")
-                call exit(1)
+                call leave(1)
             }
             mov 1, gs
             mov 1, xs
@@ -16476,7 +16476,7 @@ function check_decimal_op {
                 if bad != 0 {
                     mov shown(cur), sn
                     call eprint(path0, ":", line, ": error: ", sn, " is a whole number, and ", onm, " works on ", wantn, "\n    Write a decimal, such as ", sn, ".0.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 if k != P_CONST {
                     mov cur.ty, ty via rax
@@ -16495,7 +16495,7 @@ function check_decimal_op {
                             if size0 = 64 { lea t_cvth64, hint }
                         }
                         call eprint(path0, ":", line, ": error: ", onm, " works on ", wantn, ", and ", pn, " is ", spell, "\n    ", hint, "\n")
-                        call exit(1)
+                        call leave(1)
                     }
                 }
                 inc i
@@ -16516,7 +16516,7 @@ function check_decimal_op {
                     lea t_uturn, tail
                 }
                 call eprint(path0, ":", line, ": error: a constant cannot come second in ", onm, "\n    The second is the one ", how, ".  Write ", onm, " ", sn, ", ", sn2, tail, "\n")
-                call exit(1)
+                call leave(1)
             }
             mov a0.kind, k
             if k = P_CONST { call round_constant(path0, line, a0, size0) }
@@ -16534,7 +16534,7 @@ function check_decimal_op {
                 if y != 0 {
                     mov shown(a0), sn
                     call eprint(path0, ":", line, ": error: ", onm, " turns a whole number into a decimal, and ", sn, " is a decimal\n    Use mov.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             if k != P_CONST {
@@ -16555,7 +16555,7 @@ function check_decimal_op {
                     lea t_nptr, hint
                     if ad != 0 { lea t_chgdec, hint }
                     call eprint(path0, ":", line, ": error: ", onm, " turns a whole number into a decimal, and ", an, " is ", spell, "\n    ", hint, "\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov 0, bad
                 if ty != 0 {
@@ -16567,7 +16567,7 @@ function check_decimal_op {
                 }
                 if bad != 0 {
                     call eprint(path0, ":", line, ": error: ", onm, " from a u64 is not supported\n    Use an i64 if the value fits one.  It waits until a program needs it.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             mov 0, ad
@@ -16587,7 +16587,7 @@ function check_decimal_op {
                     lea t_use64, hint
                 }
                 call eprint(path0, ":", line, ": error: ", onm, " makes ", which, ", and ", bn, " is ", spell, "\n    ", hint, "\n")
-                call exit(1)
+                call leave(1)
             }
             mov 1, gs
             mov a0.kind, k
@@ -16621,7 +16621,7 @@ function check_decimal_op {
                 if y = 0 {
                     mov shown(a0), sn
                     call eprint(path0, ":", line, ": error: ", sn, " is a whole number\n    Write a decimal, such as ", sn, ".0.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 call round_constant(path0, line, a0, fromb)
             }
@@ -16639,7 +16639,7 @@ function check_decimal_op {
                     lea t_turnw, hint
                     if bd != 0 { lea t_already, hint }
                     call eprint(path0, ":", line, ": error: ", onm, " changes an f", fromb, " into an f", tob, ", and ", an, " is ", spell, "\n    ", hint, "\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             mov 0, ad
@@ -16655,7 +16655,7 @@ function check_decimal_op {
                 lea t_back32, which
                 if tob = 32 { lea t_back64, which }
                 call eprint(path0, ":", line, ": error: ", onm, " makes an f", tob, ", and ", bn, " is ", spell, "\n    Use ", which, ".\n")
-                call exit(1)
+                call leave(1)
             }
             mov 0, xs
             mov buse.kind, k
@@ -16671,11 +16671,11 @@ function check_decimal_op {
             if xs = 0 {
                 mov reg_name(vr), rnm
                 call eprint(path0, ":", line, ": error: this line needs no scratch register for decimals\n    Remove via ", rnm, ".\n")
-                call exit(1)
+                call leave(1)
             }
             if vr = XMM15 {
                 call eprint(path0, ":", line, ": error: via xmm15 is not needed\n    xmm15 is already the scratch register for decimals.  Remove via, or name another one.\n")
-                call exit(1)
+                call leave(1)
             }
             mov vr, xscratch
             mov REG_NONE, s0.via_reg
@@ -16700,7 +16700,7 @@ function check_decimal_op {
                         mov name_of(cur), pn
                         mov reg_name(xscratch), rnm
                         call eprint(path0, ":", line, ": error: ", pn, " is in ", rnm, ", the scratch register this line uses for decimals\n    Name another with via, as in: ", onm, " a, b via xmm14\n")
-                        call exit(1)
+                        call leave(1)
                     }
                 }
                 inc i
@@ -16928,7 +16928,7 @@ function wrong_count {
                 mov pa.name, pname
                 if pname = 0 { lea t_empty, pname }
                 call eprint(path0, ":", line0, ": error: ", who, " takes ", list, ", but ", narg, " argument", tail, " given\n    Give all ", np, ", or leave out ", lname, " when ", pname, " is a string, as in: ", word, " ", who, t_hello, "\n")
-                call exit(1)
+                call leave(1)
             }
             inc i
         }
@@ -16936,7 +16936,7 @@ function wrong_count {
             lea t_was1, tail
             if narg != 1 { lea t_were1, tail }
             call eprint(path0, ":", line0, ": error: ", who, " takes no arguments, but ", narg, " ", tail, " given\n    Write it as: ", word, " ", who, "()\n")
-            call exit(1)
+            call leave(1)
         }
         mov param_list(cal), list
         lea t_empty, tail
@@ -16944,7 +16944,7 @@ function wrong_count {
         lea t_was1, pname
         if narg != 1 { lea t_were1, pname }
         call eprint(path0, ":", line0, ": error: ", who, " takes ", np, " argument", tail, " (", list, "), but ", narg, " ", pname, " given\n    Give exactly ", np, ".\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -16964,11 +16964,11 @@ function place_test_call {
         if cal.never_returns != 0 {
             mov verb(prog, s0), word
             call eprint(prog.path, ":", s0.line, ": error: ", s0.callee, " never returns, so it has no result to compare\n    Write: ", word, " ", s0.callee, "(...)\n")
-            call exit(1)
+            call leave(1)
         }
         if cal.has_result = 0 {
             call eprint(prog.path, ":", s0.line, ": error: ", s0.callee, " has no result to compare\n    Write: call ", s0.callee, "(...)\n")
-            call exit(1)
+            call leave(1)
         }
     }
 }
@@ -17000,7 +17000,7 @@ function result_clash {
         } else {
             call eprint(path0, ":", c0.line, ": error: this if uses xmm15 as its scratch register, but the result of ", st.callee, " is in xmm15\n    Keep the result in another register first: mov ", asks, st.callee, "(...), x\n")
         }
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -17115,7 +17115,7 @@ function check_test {
         if lk = P_CONST {
             if rk = P_CONST {
                 call eprint(path0, ":", line0, ": error: this test compares two constants\n    One of them must be a variable.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov place_is_decimal(pap), ldec
@@ -17144,7 +17144,7 @@ function check_test {
                 mov shown(pap), sl
                 mov shown(pbp), sr
                 call eprint(path0, ":", line0, ": error: ", sl, " and ", sr, " cannot be compared: one is a decimal and the other is not\n    Turn the whole number into a decimal with cvtsi2sd first.\n")
-                call exit(1)
+                call leave(1)
             }
             if kp = 0 {
                 mov pap.ty, lty
@@ -17159,7 +17159,7 @@ function check_test {
                     mov type_text(lty), sn
                     mov type_text(rty), rn
                     call eprint(path0, ":", line0, ": error: ", sl, " is ", sn, " and ", sr, " is ", rn, "\n    Compare decimals of one size: convert with cvtss2sd or cvtsd2ss.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             if kp != 0 {
@@ -17182,7 +17182,7 @@ function check_test {
             }
             if need > 1 {
                 call eprint(path0, ":", line0, ": error: this test needs two scratch registers, and if has no via\n    Its addresses need them.  Put one of the values in an xmm register first, with mov.\n")
-                call exit(1)
+                call leave(1)
             }
             mov 0, acc
             mov acc, tmp
@@ -17205,7 +17205,7 @@ function check_test {
         }
         if bad != 0 {
             call eprint(path0, ":", line0, ": error: a test compares numbers and pointers\n    Compare one field or item at a time.\n")
-            call exit(1)
+            call leave(1)
         }
         mov 0, addr
         if lk = P_MEM {
@@ -17253,7 +17253,7 @@ function check_test {
         add own0, y
         if y > 1 {
             call eprint(path0, ":", line0, ": error: this test needs two scratch registers, and if has no via\n    Compare with cmp and a jump, which can name one with via, or put a value in a register first.\n")
-            call exit(1)
+            call leave(1)
         }
         mov 0, need
         if y > 0 { mov 1, need }
@@ -17288,7 +17288,7 @@ function check_test {
             mov type_text(lty), sn
             mov type_text(rty), rn
             call eprint(path0, ":", line0, ": error: ", sl, " (", sn, ") and ", sr, " (", rn, ") cannot be compared\n    A pointer can only be compared with 0, or with another pointer to the same type.\n")
-            call exit(1)
+            call leave(1)
         }
         mov holds(lty, rty), y
         mov holds(rty, lty), k
@@ -17300,12 +17300,12 @@ function check_test {
                     mov type_text(lty), sn
                     mov type_text(rty), rn
                     call eprint(path0, ":", line0, ": error: ", sl, " (", sn, ") and ", sr, " (", rn, ") cannot be compared\n    Neither type holds every value of the other.  Keep the result with mov, and use fit to put one into a type that holds both.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov two_declarations(prog, d0, f0, pap, pbp, line0), pair
                 mov indent_pair(pair), lined
                 call eprint(path0, ":", line0, ": error: ", sl, " and ", sr, " cannot be compared\n", lined, "\n    Neither type holds every value of the other.  Use fit to put one into a type that holds both.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov need, n
@@ -17378,7 +17378,7 @@ function check_test_xclash {
         }
         if y != 0 {
             call eprint(path0, ":", line0, ": error: this if uses xmm15 as its scratch register, and compares a value in it\n    Keep the value in another register, or compare with ucomisd and a jump.\n")
-            call exit(1)
+            call leave(1)
         }
     }
 }
@@ -17511,7 +17511,7 @@ function left_out {
         if src != 0 { mov string_arg(prog, src), y }
         if y = 0 {
             call eprint(path0, ":", line0, ": error: ", lname, " of ", who, " can only be left out when ", pname, " is a string\n    Write the length as well.\n")
-            call exit(1)
+            call leave(1)
         }
         mov 0, leng
         mov src.kind, k
@@ -17530,7 +17530,7 @@ function left_out {
         if y = 0 {
             mov type_text(ty), spell
             call eprint(path0, ":", line0, ": error: the string is ", leng, " bytes long, which does not fit in ", lname, " of ", who, ", a ", spell, "\n    Write a shorter string, or pass the length yourself.\n")
-            call exit(1)
+            call leave(1)
         }
     }
 }
@@ -17657,14 +17657,14 @@ function check_value {
                     if sl = 0 { lea t_the_arg, sl }
                 }
                 call eprint(path0, ":", line0, ": error: argument ", argno, " of ", who, ", ", pname, ", takes a callback, but ", sl, " is not a function\n    Pass the name of a function declared with callback in front, or 0 for none.\n")
-                call exit(1)
+                call leave(1)
             }
             mov fn.is_callback, y via rax
             if y = 0 {
                 mov fn.name, sl via rax
                 if sl = 0 { lea t_empty, sl }
                 call eprint(path0, ":", line0, ": error: ", sl, " is not declared as a callback, so C cannot call it\n    Put callback in front of its declaration: callback ", sl, "(...)\n")
-                call exit(1)
+                call leave(1)
             }
             return
         }
@@ -17686,10 +17686,10 @@ function check_value {
                     if k != 0 { mov 1, bad }
                     if bad != 0 {
                         call eprint(path0, ":", line0, ": error: ", nm, " is not a text string, so it has no .len\n    Only names from the text section have a length.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                     call eprint(path0, ":", line0, ": error: ", nm, " is not declared\n    Check the spelling, or add it to the text section: ", nm, " = \"...\"\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             mov argp.kind, k
@@ -17698,7 +17698,7 @@ function check_value {
                     mov argp.negative, neg0
                     if neg0 != 0 {
                         call eprint(path0, ":", line0, ": error: -", nm, ": only a number or a constant can follow a minus sign\n    ", nm, " is a string.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                 }
             }
@@ -17717,16 +17717,16 @@ function check_value {
                 mov argp.kind, k
                 if k = A_NAME {
                     call eprint(path0, ":", line0, ": error: argument ", argno, " of ", who, ", ", pname, ", is a number (", sn, "), but ", sl, " is a string\n    Pass a number here.  For its length, write NAME.len.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 call eprint(path0, ":", line0, ": error: argument ", argno, " of ", who, ", ", pname, ", is a number (", sn, "), but ", sl, " is a string\n    Pass a number here.\n")
-                call exit(1)
+                call leave(1)
             }
             mov is_byte_ptr(ty), k
             if k = 0 {
                 mov type_text(ty), sn
                 call eprint(path0, ":", line0, ": error: argument ", argno, " of ", who, ", ", pname, ", is ", sn, ", but a string was given\n    A string can only be passed as *u8.\n")
-                call exit(1)
+                call leave(1)
             }
             mov 0, plain
             mov fn0.is_syscall, k
@@ -17739,7 +17739,7 @@ function check_value {
                 if ty != 0 { mov ty.ro, ro via rax }
                 if ro = 0 {
                     call eprint(path0, ":", line0, ": error: argument ", argno, " of ", who, ", ", pname, ", is not a reads pointer, but a string was given\n    A string cannot be changed.  Declare ", pname, " as reads *u8.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             return
@@ -17752,7 +17752,7 @@ function check_value {
             mov outp.needs, need via rax
             if need > 0 {
                 call eprint(path0, ":", line0, ": error: argument ", argno, " of ", who, " is reached through a scratch register\n    Put it in a variable or register of its own first.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov 0, bad
@@ -17798,7 +17798,7 @@ function check_value {
                 mov type_text(want), sn
                 mov type_text(ty), rn
                 call eprint(path0, ":", line0, ": error: ", sl, " holds reads pointers, so it is passed as ", sn, ", and argument ", argno, " of ", who, ", ", pname, ", is ", rn, "\n    Declare ", pname, " as ", sn, " in ", who, ", so nothing can change what they point to through it.\n")
-                call exit(1)
+                call leave(1)
             }
             mov holds(want, ty), y
             if y = 0 {
@@ -17807,7 +17807,7 @@ function check_value {
                 mov type_text(ty), rn
                 mov type_text(want), spell
                 call eprint(path0, ":", line0, ": error: ", sl, " is ", sn, ", and argument ", argno, " of ", who, ", ", pname, ", is ", rn, "\n    An array is passed as a pointer to its items: ", spell, ".\n")
-                call exit(1)
+                call leave(1)
             }
             return
         }
@@ -17819,7 +17819,7 @@ function check_value {
                 mov name_of(outp), sl
                 mov type_text(pty), sn
                 call eprint(path0, ":", line0, ": error: ", sl, " is ", sn, ", which cannot be passed whole\n    Pass a pointer to it: lea ", sl, " into a pointer first.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov is_pointer(ty), y
@@ -17832,7 +17832,7 @@ function check_value {
                 if k = 0 {
                     mov type_text(ty), sn
                     call eprint(path0, ":", line0, ": error: argument ", argno, " of ", who, ", ", pname, ", is a pointer (", sn, "), but a number was given\n    Pass a pointer, an array or a string.  The only number a pointer takes is 0.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
         }
@@ -17847,7 +17847,7 @@ function check_value {
                     mov name_of(outp), sl
                     mov type_text(pty), rn
                     call eprint(path0, ":", line0, ": error: argument ", argno, " of ", who, ", ", pname, ", is a pointer (", sn, "), but ", sl, " is a number (", rn, ")\n    Pass a pointer, an array or a string.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
         }
@@ -17862,7 +17862,7 @@ function check_value {
                     mov name_of(outp), sl
                     mov type_text(pty), rn
                     call eprint(path0, ":", line0, ": error: argument ", argno, " of ", who, ", ", pname, ", is a number (", sn, "), but ", sl, " is a pointer (", rn, ")\n    To pass its bits as a number, write: ", sl, " as u64\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
         }
@@ -17880,14 +17880,14 @@ function check_value {
                 mov shown(outp), sl
                 mov type_text(ty), sn
                 call eprint(path0, ":", line0, ": error: ", sl, " is a whole number, and argument ", argno, " of ", who, ", ", pname, ", is ", sn, "\n    Write a decimal, such as ", sl, ".0.\n")
-                call exit(1)
+                call leave(1)
             }
             mov is_decimal(ty), y
             if y = 0 {
                 mov shown(outp), sl
                 mov type_text(ty), sn
                 call eprint(path0, ":", line0, ": error: ", sl, " is a decimal, and argument ", argno, " of ", who, ", ", pname, ", is ", sn, "\n    To turn a decimal into a whole number, use fit.\n")
-                call exit(1)
+                call leave(1)
             }
             mov 64, wide
             if ty != 0 { mov ty.bits, wide via rax }
@@ -17906,7 +17906,7 @@ function check_value {
                 lea t_towhole, hint
                 if y != 0 { lea t_fitdec, hint }
                 call eprint(path0, ":", line0, ": error: ", sl, " is ", sn, ", and argument ", argno, " of ", who, ", ", pname, ", is ", rn, "\n    ", hint, "\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov outp.kind, pk via rax
@@ -17925,7 +17925,7 @@ function check_value {
                     lea t_sd2ss, hint
                     if bits = 32 { lea t_ss2sd, hint }
                     call eprint(path0, ":", line0, ": error: ", sl, " is ", sn, ", and argument ", argno, " of ", who, ", ", pname, ", is ", rn, "\n    Change the size with ", hint, ".\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
         }
@@ -17940,7 +17940,7 @@ function check_value {
                 mov range_low(ty), low
                 mov range_high(ty), high
                 call eprint(path0, ":", line0, ": error: ", sl, " does not fit in ", pname, ", argument ", argno, " of ", who, ", which is ", sn, "\n    ", sn, " holds ", low, " to ", high, ".\n")
-                call exit(1)
+                call leave(1)
             }
             return
         }
@@ -17962,7 +17962,7 @@ function check_value {
             if bad != 0 {
                 mov name_of(outp), sl
                 call eprint(path0, ":", line0, ": error: ", sl, " is a reads pointer, and argument ", argno, " of ", who, ", ", pname, ", is not\n    Passing it on would let ", who, " write through it.\n")
-                call exit(1)
+                call leave(1)
             }
             mov is_pointer(pty), k
             mov is_pointer(ty), y
@@ -17975,7 +17975,7 @@ function check_value {
                 mov type_text(ty), rn
                 mov param_text(fn0, idx), spell
                 call eprint(path0, ":", line0, ": error: ", sl, " (", sn, ") does not fit in ", spell, ", which is ", rn, "\n    Use as to read it as another type of the same size.\n")
-                call exit(1)
+                call leave(1)
             }
             mov 0, bits
             mov 0, wide
@@ -17987,10 +17987,10 @@ function check_value {
             mov param_text(fn0, idx), spell
             if bits = wide {
                 call eprint(path0, ":", line0, ": error: ", sl, " (", sn, ") does not fit in ", spell, ", which is ", rn, "\n    To read the same bits as another type, use as.  Use fit to check the value first.\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line0, ": error: ", sl, " (", sn, ") does not fit in ", spell, ", which is ", rn, "\n    Use fit to put it into a variable of type ", rn, " first.\n")
-            call exit(1)
+            call leave(1)
         }
     }
 }
@@ -18058,22 +18058,22 @@ function check_dest {
         if isres != 0 {
             if nr != 0 {
                 call eprint(path0, ":", line0, ": error: ", who, " never returns, so it has no result to return\n    Write: ", word, " ", who, "(...)\n")
-                call exit(1)
+                call leave(1)
             }
         }
         if isres != 0 {
             if hr = 0 {
                 call eprint(path0, ":", line0, ": error: ", who, " has no result to return\n    Write: call ", who, "(...), and then return VALUE.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         if nr != 0 {
             call eprint(path0, ":", line0, ": error: ", who, " never returns, so it has no result to keep\n    Write: ", word, " ", who, "(...)\n")
-            call exit(1)
+            call leave(1)
         }
         if hr = 0 {
             call eprint(path0, ":", line0, ": error: ", who, " has no result to keep\n    Write: call ", who, "(...)\n")
-            call exit(1)
+            call leave(1)
         }
         lea slot, dst
         call clear_place(dst)
@@ -18083,7 +18083,7 @@ function check_dest {
             lea t_empty, asks
             if s0.is_ask != 0 { lea t_ask_sp, asks }
             call eprint(path0, ":", line0, ": error: the result of ", who, " must go into a variable, not a constant\n    Write it as: mov ", asks, who, "(...), x\n")
-            call exit(1)
+            call leave(1)
         }
         lea got, res
         call clear_place(res)
@@ -18105,7 +18105,7 @@ function check_dest {
             mov name_of(dst), sl
             mov type_text(pty), sn
             call eprint(path0, ":", line0, ": error: ", sl, " is ", sn, ", which cannot hold a result\n    Keep the result in a field or an item.\n")
-            call exit(1)
+            call leave(1)
         }
         mov dst.kind, k
         if k = P_MEM {
@@ -18113,7 +18113,7 @@ function check_dest {
             if ro != 0 {
                 mov name_of(dst), sl
                 call eprint(path0, ":", line0, ": error: ", sl, " is reached through a reads pointer, so nothing can be written there\n    Keep the result somewhere else.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         lea got, res
@@ -18129,7 +18129,7 @@ function check_dest {
                     mov name_of(dst), sl
                     mov type_text(pty), rn
                     call eprint(path0, ":", line0, ": error: the result of ", who, " is ", sn, ", which points to reads pointers, and ", sl, " is ", rn, "\n    Declare ", sl, " as ", sn, ", so nothing can change what they point to through it.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             mov is_pointer(ty), k
@@ -18142,7 +18142,7 @@ function check_dest {
                 mov name_of(dst), sl
                 mov type_text(pty), rn
                 call eprint(path0, ":", line0, ": error: the result of ", who, " (", sn, ") does not fit in ", sl, " (", rn, ")\n    Use as to read it as another type of the same size.\n")
-                call exit(1)
+                call leave(1)
             }
             mov 0, bits
             mov 0, wide
@@ -18153,10 +18153,10 @@ function check_dest {
             mov type_text(pty), rn
             if bits = wide {
                 call eprint(path0, ":", line0, ": error: the result of ", who, " (", sn, ") does not fit in ", sl, " (", rn, ")\n    To read the same bits as another type, use as.  Use fit to check the value.\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line0, ": error: the result of ", who, " (", sn, ") does not fit in ", sl, " (", rn, ")\n    Widen ", sl, ", or keep the result in a variable of type ", sn, " and use fit.\n")
-            call exit(1)
+            call leave(1)
         }
         mov dst.kind, k
         if k = P_MEM {
@@ -18171,7 +18171,7 @@ function check_dest {
             if bits != wide { inc nneed }
             if nneed > 1 {
                 call eprint(path0, ":", line0, ": error: keeping this result needs two scratch registers\n    Keep it in a register first, then move it.\n")
-                call exit(1)
+                call leave(1)
             }
             if nneed = 1 {
                 mov res.reg, regn
@@ -18180,7 +18180,7 @@ function check_dest {
                     mov name_of(dst), sl
                     mov reg_name(regn), rnm
                     call eprint(path0, ":", line0, ": error: the address of ", sl, " uses ", rnm, ", where the result comes back\n    Keep the pointer or index in another register.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
         }
@@ -18559,7 +18559,7 @@ function place_stmt {
                 if y != 0 { mov 1, n }
                 if n != 0 {
                     call eprint(path0, ":", line0, ": error: ", onm, " is already the name of a variable\n    Give the loop another name.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov f0.body.n, bn
                 mov f0.body.stmts, stmts
@@ -18766,7 +18766,7 @@ function check_asm_decl {
             mov ad.read_regs[i], regn
             if regn = RSP {
                 call eprint(path0, ":", sline, ": error: rsp cannot be in reads\n    It always holds the stack pointer, which the block may use as it is.\n")
-                call exit(1)
+                call leave(1)
             }
             mov 0, j
             loop {
@@ -18776,7 +18776,7 @@ function check_asm_decl {
                 if reg2 = regn {
                     mov reg_name(regn), rnm
                     call eprint(path0, ":", sline, ": error: ", rnm, " is listed twice in reads\n    List each register once.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 inc j
             }
@@ -18791,7 +18791,7 @@ function check_asm_decl {
             mov ad.ch_lines[i], line0
             if regn = RSP {
                 call eprint(path0, ":", line0, ": error: rsp cannot be in changes\n    The block must leave rsp as it found it.\n")
-                call exit(1)
+                call leave(1)
             }
             mov 0, j
             loop {
@@ -18801,7 +18801,7 @@ function check_asm_decl {
                 if reg2 = regn {
                     mov reg_name(regn), rnm
                     call eprint(path0, ":", line0, ": error: ", rnm, " is listed twice in changes\n    List each register once.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 inc j
             }
@@ -18825,7 +18825,7 @@ function check_asm_decl {
             mov ad.result_line, line0
             if regn = RSP {
                 call eprint(path0, ":", line0, ": error: an asm block cannot return in rsp\n    Name another register.\n")
-                call exit(1)
+                call leave(1)
             }
             mov reg_owner(fn0, f0, regn, 0), a
             mov ad.result_reg, regn
@@ -18834,13 +18834,13 @@ function check_asm_decl {
                 mov ad.result_reg, regn
                 mov reg_name(regn), rnm
                 call eprint(path0, ":", line0, ": error: ", rnm, " has two names, ", a, " and ", b, ", so the value it returns has no single name\n    Keep one name for ", rnm, " in this function.\n")
-                call exit(1)
+                call leave(1)
             }
             if a = 0 {
                 mov ad.result_reg, regn
                 mov reg_name(regn), rnm
                 call eprint(path0, ":", line0, ": error: ", rnm, " has no name in this function, so the value it returns cannot be used\n    Name it in regs, such as: regs ", rnm, " n : i64\n")
-                call exit(1)
+                call leave(1)
             }
         }
     }
@@ -19315,13 +19315,13 @@ function clash_one {
         if hitlib = 0 {
             if hitf = 0 { mov prog.path, hitf }
             call eprint(hitf, ":", hitl, ": error: ", name, " is also a public name of the ", lib0, " library, in ", at_file, " on line ", line0, "\n    Give yours another name.\n")
-            call exit(1)
+            call leave(1)
         }
         mov prog.path, path0
         lea t_empty, hitn
         if hitf != 0 { mov show_path(hitf), hitn }
         call eprint(path0, ":", use0, ": error: ", name, " is a public name of both the ", hitlib, " library (", hitn, ", line ", hitl, ") and the ", lib0, " library (", at_file, ", line ", line0, ")\n    Rename one of them.  Public names of every library a program uses share one set of names.\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -19520,7 +19520,7 @@ function report_private {
         if name = 0 { lea t_empty, name }
         if sn0 = 0 { lea t_empty, sn0 }
         call eprint(path0, ":", line0, ": error: ", what0, " ", name, " is public, but it uses the struct ", sn0, ", which is private\n    Make ", sn0, " public, or keep ", name, " private: a program could not name its type.\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -19841,13 +19841,13 @@ function var_read {
                 mov hand.name, hnm via rax
                 if hnm = 0 { lea t_empty, hnm }
                 call eprint(path0, ":", line0, ": error: ", fnm, " hands ", vnm, " to ", hnm, ", which may call it, and ", vnm, " uses ", name, ", but ", name, " is not in the uses or changes of ", fnm, "\n    Add ", name, " to the uses of ", fnm, ": a callback counts as called where it is handed to C.\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line0, ": error: ", fnm, " calls ", vnm, ", which uses ", name, ", but ", name, " is not in the uses or changes of ", fnm, "\n    Add ", name, " to the uses of ", fnm, ".\n")
-            call exit(1)
+            call leave(1)
         }
         call eprint(path0, ":", line0, ": error: ", fnm, " reads ", name, ", which is not in its uses or changes\n    Add ", name, " to the uses of ", fnm, ", or to its changes if it also writes ", name, ".\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -19905,13 +19905,13 @@ function var_write {
                 mov hand.name, hnm via rax
                 if hnm = 0 { lea t_empty, hnm }
                 call eprint(path0, ":", line0, ": error: ", fnm, " hands ", vnm, " to ", hnm, ", which may call it, and ", vnm, " changes ", name, ", but ", name, " is not in the changes of ", fnm, "\n    Add ", name, " to the changes of ", fnm, ": a callback counts as called where it is handed to C.\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line0, ": error: ", fnm, " calls ", vnm, ", which changes ", name, ", but ", name, " is not in the changes of ", fnm, "\n    Add ", name, " to the changes of ", fnm, ".\n")
-            call exit(1)
+            call leave(1)
         }
         call eprint(path0, ":", line0, ": error: ", fnm, " writes ", name, ", which is not in its changes\n    Add ", name, " to the changes of ", fnm, ".\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -20818,11 +20818,11 @@ function check_ask_list {
             if sc = 0 {
                 mov syscall_list(p0), list
                 call eprint(p0.path, ":", one.line, ": error: ", one.name, " is not a system call JP10 knows\n    The system calls are: ", list, ".\n")
-                call exit(1)
+                call leave(1)
             }
             if sc.never_returns != 0 && in_asm0 = 0 {
                 call eprint(p0.path, ":", one.line, ": error: ", one.name, " never returns, so it is not listed in asks\n    Remove it.\n")
-                call exit(1)
+                call leave(1)
             }
             inc i
         }
@@ -20889,7 +20889,7 @@ function ask_for {
             call eprint("    Add ", name, " to the asks of ", d0.name)
             if w0.handed != 0 { call eprint(": a callback counts as called where it is handed to C.\n") } else { call eprint(".\n") }
         }
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -21212,7 +21212,7 @@ function old_call {
         if y != 0 { return }
         if s0.dropped != 0 {
             call eprint(p0.path, ":", s0.line, ": error: _ is only for the result of an ask\n    Write: mov ask ", s0.callee, "(...), _\n")
-            call exit(1)
+            call leave(1)
         }
         if p0 = growing {
             call add_change(s0.at, s0.callee, 0, 0)
@@ -21232,7 +21232,7 @@ function old_call {
             }
         }
         call eprint(p0.path, ":", s0.line, ": error: ", s0.callee, " is a system call, and call is for functions\n    Write: ", before, "ask ", s0.callee, "(...)", after, ".  jp10 upgrade ", p0.path, " changes every one in this file.\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -22591,7 +22591,7 @@ function reach_from {
                 if y != 0 {
                     mov boxh.msg, msg via rax
                     call eprint(msg)
-                    call exit(1)
+                    call leave(1)
                 }
                 inc i
             }
@@ -25520,17 +25520,17 @@ function read_name {
         if quiet > 0 { return }
         if kindk = R_EMPTY {
             call eprint(path0, ":", line0, ": error: ", nm0, " has no value here\n    Nothing writes ", nm0, " before this line on at least one path to it.\n")
-            call exit(1)
+            call leave(1)
         }
         if kindk = R_GOOD {
             mov ri.name, held
             mov ri.line, oline
             if oline = 0 {
                 call eprint(path0, ":", line0, ": error: ", nm0, " has no value here: ", rnm, " holds ", held, "\n    ", nm0, " and ", held, " are two names for ", rnm, ".  It came in holding ", held, ".\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line0, ": error: ", nm0, " was destroyed by ", held, " on line ", oline, "\n    ", nm0, " and ", held, " are two names for ", rnm, "; writing one destroys the other.\n")
-            call exit(1)
+            call leave(1)
         }
         mov ri.by, byk
         mov ri.callee, who
@@ -25555,51 +25555,51 @@ function read_name {
             }
             if y = 1 {
                 call eprint(path0, ":", line0, ": error: ", nm0, " has no value here on at least one path: there ", rnm, " still holds ", other, ", which it came in with\n    ", nm0, " and ", other, " are two names for ", rnm, "; writing one destroys the other.\n")
-                call exit(1)
+                call leave(1)
             }
             if other = 0 {
                 call eprint(path0, ":", line0, ": error: ", nm0, " has no value here on at least one path: ", rnm, " may hold another name\n    On some path to this line another name for ", rnm, " was written.\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line0, ": error: ", nm0, " was destroyed by ", other, " on line ", oline, "\n    ", nm0, " and ", other, " are two names for ", rnm, "; writing one destroys the other.\n")
-            call exit(1)
+            call leave(1)
         }
         if byk = BY_CALL {
             mov kept_by(who), keep
             if keep != 0 {
                 call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which ", cnm, " on line ", oline, " destroys\n    Put it in a register ", cnm, " keeps, such as ", keep, ", or preserve it first.\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which ", cnm, " on line ", oline, " destroys\n    Preserve it first.\n")
-            call exit(1)
+            call leave(1)
         }
         if byk = BY_ARGS {
             call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which loading the arguments of ", cnm, " on line ", oline, " destroys\n    ", rnm, " is where ", cnm, " takes an argument.  Keep ", nm0, " in another register, or preserve it first.\n")
-            call exit(1)
+            call leave(1)
         }
         if byk = BY_SCRATCH {
             call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which the scratch work on line ", oline, " destroys\n    Name another scratch register with via on that line, or keep ", nm0, " in another register.\n")
-            call exit(1)
+            call leave(1)
         }
         if byk = BY_CARRY {
             call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which loading the arguments of ", cnm, " on line ", oline, " uses to carry a value\n    An xmm register and a whole-number register read each other there.  Keep ", nm0, " in another register.\n")
-            call exit(1)
+            call leave(1)
         }
         if byk = BY_VIA {
             call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which via ", rnm, " on line ", oline, " destroys\n    Name a different register with via, or keep ", nm0, " in another register.\n")
-            call exit(1)
+            call leave(1)
         }
         if byk = BY_SHIFT {
             call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which the shift on line ", oline, " destroys\n    A shift by a variable puts its count in cl.  Keep ", nm0, " in another register, or keep the count in rcx.\n")
-            call exit(1)
+            call leave(1)
         }
         if byk = BY_DIV {
             call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which the division on line ", oline, " destroys\n    Division uses rax and rdx.  Keep ", nm0, " in another register, or preserve it first.\n")
-            call exit(1)
+            call leave(1)
         }
         if byk = BY_ASM {
             call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which the asm block on line ", oline, " destroys\n    The block lists ", rnm, " in changes.  Keep ", nm0, " in another register, or preserve it first.\n")
-            call exit(1)
+            call leave(1)
         }
     }
 }
@@ -27685,7 +27685,7 @@ function jump_bit {
             return
         }
         call eprint("jp10: error: internal error: the register check does not know the jump ", j0, "\n    This is a bug in jp10.\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -27747,7 +27747,7 @@ function other_kind {
             return
         }
         call eprint("jp10: error: internal error: no signed or unsigned twin for ", j0, "\n    This is a bug in jp10.\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -27993,7 +27993,7 @@ function flags_after_op {
         if op0 = 0 { lea t_empty, op0 }
         mov s0.line, ln
         call eprint("jp10: error: internal error: no flags known after ", op0, " on line ", ln, "\n    This is a bug in jp10.\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -28035,17 +28035,17 @@ function check_jump {
             mov f0.mixed, y
             if y != 0 {
                 call eprint(path0, ":", line0, ": error: ", jump0, " needs the flags, but different paths reach it with different flags\n    Put a cmp or test right before the jump.\n")
-                call exit(1)
+                call leave(1)
             }
             mov f0.lost_line, lost
             if lost != 0 {
                 mov f0.lost_by, by0
                 if by0 = 0 { lea t_empty, by0 }
                 call eprint(path0, ":", line0, ": error: ", jump0, " needs the flags, but ", by0, " on line ", lost, " destroyed them\n    Shifts and rotates, calls, division, 8-bit and unsigned imul, and if all destroy the flags.  Put a cmp or test right before the jump.\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line0, ": error: ", jump0, " needs the flags, but nothing before it sets them\n    Put a cmp or test before the jump.\n")
-            call exit(1)
+            call leave(1)
         }
         mov bitn, y
         mov f0.allowed, which
@@ -28072,42 +28072,42 @@ function check_jump {
                 if y != 0 { mov 1, which }
                 if which != 0 {
                     call eprint(path0, ":", line0, ": error: ", jump0, " after ", op0, " needs a jp first\n    When one of the values is not a number, ", jump0, " jumps as if they were different.  Put it inside jp { ... }, or swap the two values and use ja or jae.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov eq(jump0, "jb"), y
                 if y != 0 {
                     call eprint(path0, ":", line0, ": error: ", jump0, " after ", op0, " needs a jp first\n    When one of the values is not a number, ", jump0, " jumps as if it were below.  Put it inside jp { ... }, or swap the two values and use ja or jae.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov eq(jump0, "jbe"), y
                 if y != 0 {
                     call eprint(path0, ":", line0, ": error: ", jump0, " after ", op0, " needs a jp first\n    When one of the values is not a number, ", jump0, " jumps as if it were below or the same.  Put it inside jp { ... }, or swap the two values and use ja or jae.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 call eprint(path0, ":", line0, ": error: ", jump0, " after ", op0, " needs a jp first\n    When one of the values is not a number, ", jump0, " jumps as if they were the same.  Put it inside jp { ... }, or swap the two values and use ja or jae.\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line0, ": error: ", jump0, " cannot follow ", op0, "\n    After a decimal compare use ja or jae, which never jump when a value is not a number; jb, jbe, je and jne after jp; and jp or jnp.\n")
-            call exit(1)
+            call leave(1)
         }
         mov bitn, y
         and J_PARITY, y
         if y != 0 {
             mov w0.path, path0
             call eprint(path0, ":", line0, ": error: ", jump0, " can only follow ucomisd or ucomiss\n    It says whether one of two decimals was not a number.\n")
-            call exit(1)
+            call leave(1)
         }
         mov is_op(setter, "fit"), y
         if y != 0 {
             mov w0.path, path0
             call eprint(path0, ":", line0, ": error: only je or jne can follow fit\n    je is taken when the value fitted, jne when it did not.\n")
-            call exit(1)
+            call leave(1)
         }
         mov is_op(setter, "imul"), y
         if y != 0 {
             mov w0.path, path0
             call eprint(path0, ":", line0, ": error: only jo or jno can follow imul\n    imul sets the flags for overflow only.  Use cmp for other tests.\n")
-            call exit(1)
+            call leave(1)
         }
         mov bitn, y
         and J_OVERFLOW, y
@@ -28131,10 +28131,10 @@ function check_jump {
             mov w0.path, path0
             if which != 0 {
                 call eprint(path0, ":", line0, ": error: ", jump0, " must follow signed arithmetic, but the ", op0, " on line ", sln, " is on an unsigned value\n    Unsigned arithmetic wraps without overflow.  Use jb or jae for a carry after add or sub.\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line0, ": error: ", jump0, " must follow a signed add, sub, neg, inc, dec or imul\n    The flags here come from the ", op0, " on line ", sln, ".\n")
-            call exit(1)
+            call leave(1)
         }
         mov 0, arith
         mov is_op(setter, "inc"), y
@@ -28147,7 +28147,7 @@ function check_jump {
             if arith != 0 {
                 mov w0.path, path0
                 call eprint(path0, ":", line0, ": error: ", op0, " does not set the carry flag, so ", jump0, " cannot follow it\n    Use cmp before the jump.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov f0.signed_set, y
@@ -28155,7 +28155,7 @@ function check_jump {
             if y = 0 {
                 mov w0.path, path0
                 call eprint(path0, ":", line0, ": error: ", jump0, " after ", op0, " on an unsigned value cannot be used\n    After inc and dec on an unsigned value, only je, jne, jz and jnz work.  Use cmp before the jump.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov bitn, y
@@ -28170,10 +28170,10 @@ function check_jump {
             mov w0.path, path0
             if cmpw != 0 {
                 call eprint(path0, ":", line0, ": error: ", jump0, " after comparing signed values: use ", twin0, "\n    ", jump0, " is for unsigned values.  The flags come from the ", op0, " on line ", sln, ".\n")
-                call exit(1)
+                call leave(1)
             }
             call eprint(path0, ":", line0, ": error: ", jump0, " after working on signed values: use ", twin0, "\n    ", jump0, " is for unsigned values.  The flags come from the ", op0, " on line ", sln, ".\n")
-            call exit(1)
+            call leave(1)
         }
         mov 0, cmpw
         mov is_op(setter, "cmp"), y
@@ -28184,10 +28184,10 @@ function check_jump {
         mov w0.path, path0
         if cmpw != 0 {
             call eprint(path0, ":", line0, ": error: ", jump0, " after comparing unsigned values: use ", twin0, "\n    ", jump0, " is for signed values.  The flags come from the ", op0, " on line ", sln, ".\n")
-            call exit(1)
+            call leave(1)
         }
         call eprint(path0, ":", line0, ": error: ", jump0, " after working on unsigned values: use ", twin0, "\n    ", jump0, " is for signed values.  The flags come from the ", op0, " on line ", sln, ".\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -28425,7 +28425,7 @@ function carry_stack_addr {
                     mov d0.name, nm0
                     if nm0 = 0 { lea t_empty, nm0 }
                     call eprint(path0, ":", line0, ": error: this stores an address on the stack of ", nm0, ", made on line ", made0, ", outside the stack\n    The stack is given back when ", nm0, " returns, so the address would point to nothing.  Keep it in a register or on the stack.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 return
             }
@@ -28573,7 +28573,7 @@ function put_back {
                 mov ri.result_of, rof
                 if rof = 0 { lea t_empty, rof }
                 call eprint(path0, ":", line, ": error: restoring ", rnm, " here would throw away the result of ", rof, " from line ", rline, ", which nothing has read\n    Read the result first, or keep it in a register this restore leaves alone.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         call copy_reg(ri, copy0)
@@ -28715,14 +28715,14 @@ function do_restore {
                 if quiet = 0 {
                     mov w0.path, path0
                     call eprint(path0, ":", line0, ": error: there is no plain preserve line before this restore\n    restore puts back what a preserve line saved.  A preserve block restores itself.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             if from0 = mark0 {
                 if quiet = 0 {
                     mov w0.path, path0
                     call eprint(path0, ":", line0, ": error: different paths reach this restore from different preserve lines\n    Every path must arrive with the same preserve as the latest one.  Name the registers to restore, or move the preserve.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             if from0 = 0 { return }
@@ -28751,7 +28751,7 @@ function do_restore {
                             mov reg_text(regn), rnm
                             mov from0.line, fline via rax
                             call eprint(path0, ":", line0, ": error: ", rnm, " was not saved by the preserve on line ", fline, "\n    restore except only leaves out registers that preserve saved.\n")
-                            call exit(1)
+                            call leave(1)
                         }
                         inc j
                     }
@@ -28791,7 +28791,7 @@ function do_restore {
                         mov w0.path, path0
                         mov reg_text(regn), rnm
                         call eprint(path0, ":", line0, ": error: ", rnm, " was not preserved on every path to this line\n    Preserve it with a plain preserve line on every path first.  A preserve block's copy cannot be restored: the block restores itself.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                     mov 1, bad
                 }
@@ -28800,7 +28800,7 @@ function do_restore {
                         mov w0.path, path0
                         mov reg_text(regn), rnm
                         call eprint(path0, ":", line0, ": error: ", rnm, " was preserved by different preserve lines on different paths to this line\n    Every path must reach this restore from the same preserve.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                     mov 1, bad
                 }
@@ -28880,7 +28880,7 @@ function check_exit {
                 mov d0.name, nm0
                 if nm0 = 0 { lea t_empty, nm0 }
                 call eprint(path0, ":", line0, ": error: ", nm0, " returns an address on its own stack, made on line ", made0, "\n    The stack is given back when ", nm0, " returns, so the address would point to nothing.  Put what it points to in data or buffers, or let the caller pass a pointer.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         mov 0, i
@@ -28910,7 +28910,7 @@ function check_exit {
                 mov d0.name, nm0
                 if nm0 = 0 { lea t_empty, nm0 }
                 call eprint(path0, ":", changed, ": error: line ", changed, " changes ", rnm, ", which is not in the changes of ", nm0, ", and nothing puts ", rnm, " back before ", what0, " on line ", line0, "\n    List ", rnm, " in changes, or preserve it and restore it before every way out.\n")
-                call exit(1)
+                call leave(1)
             }
             inc i
         }
@@ -29835,7 +29835,7 @@ function walk_op {
                     if op0 = 0 { lea t_empty, op0 }
                     mov line0, t0
                     call eprint("jp10: error: internal error: ", op0, " on line ", t0, " has one operand, and the register check does not know it\n    This is a bug in jp10.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 call read_place(w0, st0, a0, line0)
                 call lose_scratch(w0, st0, s0)
@@ -29957,7 +29957,7 @@ function walk_op {
                 if op0 = 0 { lea t_empty, op0 }
                 mov line0, t0
                 call eprint("jp10: error: internal error: the register check does not know ", op0, " on line ", t0, "\n    This is a bug in jp10.\n")
-                call exit(1)
+                call leave(1)
             }
             call read_place(w0, st0, a0, line0)
             call read_place(w0, st0, b0, line0)
@@ -30050,12 +30050,12 @@ function walk_asm {
                     if t0 != 0 {
                         mov line0, t0
                         call eprint(path0, ":", t0, ": error: the asm block reads ", rnm, ", which has no value here\n    Nothing writes ", rnm, " before this line on at least one path to it.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                     mov ri.line, t0
                     mov t0, oline
                     call eprint(path0, ":", line0, ": error: the asm block reads ", rnm, ", which has no value here: line ", oline, " destroyed it\n    Write ", rnm, " again before the block.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             inc i
@@ -30277,7 +30277,7 @@ function walk_call {
         mov callee_of(w0.prog, s0), cal
         if cal = 0 {
             call eprint("jp10: error: internal error: ", who, " on line ", line0, " has no declaration, and the register check does not know it\n    This is a bug in jp10.\n")
-            call exit(1)
+            call leave(1)
         }
         mov cal.varargs, t0
         if t0 != 0 {
@@ -30326,7 +30326,7 @@ function walk_call {
         mov mode, t0
         if t0 = 0 {
             call eprint("jp10: error: internal error: the register check lost the arguments of ", who, " on line ", line0, "\n    This is a bug in jp10.\n")
-            call exit(1)
+            call leave(1)
         }
         mov 0, vals
         mov np, t0
@@ -31110,7 +31110,7 @@ function walk_return {
                         if dname = 0 { lea t_empty, dname }
                         mov ps.line, bline
                         call eprint(path0, ":", line0, ": error: this return is inside the preserve block on line ", bline, ", which saves ", rnm, ", the result register of ", dname, "\n    Leaving the block would put ", rnm, " back over the value being returned.  Move the return out of the block.\n")
-                        call exit(1)
+                        call leave(1)
                     }
                     inc j
                 }
@@ -32062,13 +32062,13 @@ function regcheck_function {
         if reach != 0 {
             if is_start != 0 {
                 call eprint(path0, ":", endln, ": error: start can reach its closing }\n    start never returns: ", need_end, "call exit(0)\n")
-                call exit(1)
+                call leave(1)
             }
             mov d0.name, dnm via rax
             if dnm = 0 { lea t_empty, dnm }
             if no_ret != 0 {
                 call eprint(path0, ":", endln, ": error: ", dnm, " can reach its closing }\n    ", dnm, " is declared returns never: ", need_end, "call exit(1)\n")
-                call exit(1)
+                call leave(1)
             }
             mov d0.has_result, has via rax
             mov d0.result_name, nm0 via rax
@@ -32078,7 +32078,7 @@ function regcheck_function {
             }
             if y != 0 {
                 call eprint(path0, ":", endln, ": error: ", dnm, " can reach its closing } without a return\n    ", dnm, " has an unnamed result, so every way out needs return VALUE.\n")
-                call exit(1)
+                call leave(1)
             }
             call check_exit(w0, st0, endln, "the closing }")
         }
@@ -32493,7 +32493,7 @@ function stack_limit {
                     mov f0.name, nm
                     mov f0.line, line0 via rdx
                     call eprint(path0, ":", line0, ": error: the stack names of ", nm, " take ", hold, " bytes, which is too many\n    Put large arrays in buffers.\n")
-                    call exit(1)
+                    call leave(1)
                 }
             }
             inc i
@@ -32918,7 +32918,7 @@ function check_file {
     call place_funcs(prog, 0)
     call place_libs(prog)
     call reach_from(prog)
-    call exit(0)
+    call leave(0)
 }
 
 # Where line n of the text starts: size for the line after the last, and -1
@@ -32981,7 +32981,7 @@ function probe {
         if at < 0 {
             call print_end()
             call eprint("jp10: error: jp10 regs --probes: a line without a tab on standard input\n    Write each as: LINE<tab>TEXT\n")
-            call exit(1)
+            call leave(1)
         }
         mov line0, said
         lea said[at + 1], said
@@ -32991,7 +32991,7 @@ function probe {
         if at < 0 {
             call print_end()
             call eprint("jp10: error: jp10 regs --probes: ", num, " is not a line of ", path0, "\n")
-            call exit(1)
+            call leave(1)
         }
         # The copy: the lines before, the text, then the rest
         lea copy, b
@@ -33023,12 +33023,12 @@ function probe {
         mov ask pipe2(f, 0), r
         if r < 0 {
             call eprint("jp10: error: jp10 regs --probes: cannot make a pipe for a copy\n")
-            call exit(1)
+            call leave(1)
         }
         mov ask fork(), pid
         if pid < 0 {
             call eprint("jp10: error: jp10 regs --probes: cannot start a process for a copy\n")
-            call exit(1)
+            call leave(1)
         }
         if pid = 0 {
             mov ask close(fd[0]), _
@@ -33111,13 +33111,13 @@ function probes_run {
     lea src, op
     lea size, np
     mov file_read_all(path0, op, np), st
-    if st != 0 { call exit(1) }
+    if st != 0 { call leave(1) }
     # Every line is read before the first copy runs.
     mov path0, stdin_path
     lea said, op
     lea came, np
     mov source_bytes(path0, op, np), st
-    if st != 0 { call exit(1) }
+    if st != 0 { call leave(1) }
     mov said, all
     mov came, n
     mov 0, at
@@ -33146,7 +33146,7 @@ function probes_run {
         if c = '\n' { inc at }
     }
     call print_end()
-    call exit(0)
+    call leave(0)
 }
 
 function regs_run {
@@ -33198,7 +33198,7 @@ function regs_run {
         call libs_limit(prog)
         call regs_places(prog)
         call regs_report(prog)
-        call exit(0)
+        call leave(0)
     }
 }
 
@@ -39663,10 +39663,10 @@ function start_checker {
             mov strbuf_add_bytes(b, at, w), w
             if w != 0 { call stop() }
         }
-        if fresh.length = 0 { call exit(0) }
+        if fresh.length = 0 { call leave(0) }
         # What it says is about lines that no file has.
         mov ask open("/dev/null", 1), fd0
-        if fd0 < 0 || ask dup2(fd0, 1) < 0 || ask dup2(fd0, 2) < 0 { call exit(1) }
+        if fd0 < 0 || ask dup2(fd0, 1) < 0 || ask dup2(fd0, 2) < 0 { call leave(1) }
         call use_text(path0, fresh.p, fresh.length)
         call check_file(path0)
     }
@@ -39696,7 +39696,7 @@ function pipe_text {
 
 function upgrade_stuck {
     call eprint("jp10: error: jp10 upgrade: cannot start the check of the new text\n")
-    call exit(1)
+    call leave(1)
 }
 
 function upgrade_report {
@@ -39789,20 +39789,21 @@ function upgrade_report {
         if calls = 0 && lines = 0 {
             mov ask close(pipe), _
             call print(said.p, path0, ": nothing to change\n")
-            call exit(0)
+            call leave(0)
         }
         call pipe_text(pipe, fresh.p, fresh.length)
         mov ask close(pipe), _
         mov wait_child(pid), y32
         if y32 != 0 {
             call eprint("jp10: error: ", path0, " would not pass the check any more, so it was not changed\n    This is a bug in jp10.\n")
-            call exit(1)
+            call leave(1)
         }
         mov file_replace(path0, fresh.p, fresh.length), y
         if y != 0 {
             call eprint("jp10: error: cannot write ", path0, "\n    Check that you can write to that folder.\n")
-            call exit(1)
+            call leave(1)
         }
+        mov path0, upgraded
         call print_text(said.p)
         call print_text(path0)
         call print_text(": ")
@@ -39820,7 +39821,7 @@ function upgrade_report {
         call print_text("\n")
         if told != 0 { call print_text("    Programs that use it may need asks lines too: run jp10 upgrade on them.\n") }
         call print_end()
-        call exit(0)
+        call leave(0)
     }
 }
 
@@ -40298,7 +40299,7 @@ function asks_report {
         call put_counts()
         call put_blind(p0)
         call print_end()
-        call exit(0)
+        call leave(0)
     }
 }
 
@@ -41126,7 +41127,7 @@ function check_links {
                         if y != 0 {
                             call no_link(p, j)
                             call eprint("pkg-config is not installed, and this line needs it to find the C library ", link, "\n    Install pkg-config, and the development package of ", link, ".\n")
-                            call exit(1)
+                            call leave(1)
                         }
                         mov 1, have
                     }
@@ -41148,7 +41149,7 @@ function check_links {
                 if y != 0 {
                     call no_link(p, j)
                     call eprint("the C library ", link, " is not installed\n    Install its development package (usually named after it, with -dev on Debian and Ubuntu, -devel on Fedora).\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov ask unlink(work_check), _
                 call strbuf_free(b)
@@ -41634,7 +41635,7 @@ function gas_build {
             } else {
                 call eprint("\n    Check that you can write to that folder.\n")
             }
-            call exit(1)
+            call leave(1)
         }
         lea hold, b
         mov strbuf_init(b), y
@@ -41680,7 +41681,7 @@ function gas_build {
             call check_tool("gcc", st)
             if st != 0 {
                 call eprint("jp10: error: gcc could not link the program\n    Check that the C libraries the link lines name are installed.\n")
-                call exit(1)
+                call leave(1)
             }
         } else {
             call check_tool("ld", st)
@@ -41694,7 +41695,7 @@ function gas_build {
                 }
                 mov show_path(p0.path), sp
                 call eprint("jp10 asm ", sp, " shows all of it.\n")
-                call exit(1)
+                call leave(1)
             }
         }
         call map_build(lop, p0, base0)
@@ -41840,12 +41841,12 @@ function usage {
     call eprint(t_cmd_usage)
     call eprint(t_usage_asks)
     call eprint(t_usage_rest)
-    call exit(2)
+    call leave(2)
 }
 
 function not_yet {
     call eprint("jp10: error: the JP10 translator has no ", name, " yet\n    Use the one written in C for it.\n")
-    call exit(2)
+    call leave(2)
 }
 
 # Where the system calls are declared: lib/syscalls.j10, or the file that
@@ -41874,7 +41875,7 @@ function line_asked {
         mov line_number(s0), n
         if n < 1 {
             call eprint("jp10: error: ", s0, " is not a line number\n    Write it as: jp10 ", how0, "\n")
-            call exit(1)
+            call leave(1)
         }
     }
 }
@@ -41895,6 +41896,7 @@ function start {
           built : i64
           shown0 : reads *u8
 
+    call hold_closed()
     mov env_text("JP10_TEST_BUILD"), spell
     if spell != 0 {
         mov eq(spell, "1"), y
@@ -41905,7 +41907,7 @@ function start {
     mov eq(cmd, "--version"), y
     if y != 0 && argc = 2 {
         call print("JP10 1.4\n")
-        call exit(0)
+        call leave(0)
     }
     mov eq(cmd, "learn"), y
     if y != 0 { call not_yet(cmd) }
@@ -41918,14 +41920,14 @@ function start {
             mov eq(argv[2], "--again"), y
             if y != 0 {
                 call header_again(argv[3], syscall_file)
-                call exit(0)
+                call leave(0)
             }
         }
         if argc != 4 && argc != 5 { call usage() }
         mov 0, spell
         if argc = 5 { mov argv[4], spell }
         call header_run(argv[2], argv[3], spell, syscall_file)
-        call exit(0)
+        call leave(0)
     }
     mov eq(cmd, "users"), y
     if y != 0 { call users_run(argc, argv) }
@@ -41946,7 +41948,7 @@ function start {
         if prog.is_lib = 0 {
             mov show_path(path0), spell_shown
             call eprint("jp10: error: ", spell_shown, " is a program, not a library\n    jp10 public lists what a library makes public.\n")
-            call exit(1)
+            call leave(1)
         }
         call check_tree(prog)
         call place_funcs(prog, 0)
@@ -41954,7 +41956,7 @@ function start {
         call reach_from(prog)
         call public_report(prog)
         call change_notes(path0, 0)
-        call exit(0)
+        call leave(0)
     }
     mov eq(cmd, "names"), y
     if y != 0 && argc = 3 {
@@ -41964,7 +41966,7 @@ function start {
         mov 0, allow_lib
         mov read_one(path0), prog
         call names_report(prog)
-        call exit(0)
+        call leave(0)
     }
     mov eq(cmd, "notes"), y
     if y != 0 && argc = 3 {
@@ -41980,7 +41982,7 @@ function start {
         call stack_limit(prog)
         call libs_limit(prog)
         call notes_report(prog)
-        call exit(0)
+        call leave(0)
     }
     mov eq(cmd, "upgrade"), y
     if y != 0 && argc = 3 { call upgrade_report(argv[2]) }
@@ -42016,7 +42018,7 @@ function start {
         mov read_one(path0), prog
         mov first, k
         call where_report(prog, line, argv[k + 2])
-        call exit(0)
+        call leave(0)
     }
     # build, run, asm and check
     mov 2, first
@@ -42028,7 +42030,7 @@ function start {
             if y = 0 { mov eq(cmd, "asm"), y }
             if y = 0 {
                 call eprint("jp10: error: --check works with build, run, asm and asks, not ", cmd, "\n    Write it as: jp10 build --check FILE\n")
-                call exit(1)
+                call leave(1)
             }
             mov 1, check_on
             mov 3, first
@@ -42082,7 +42084,7 @@ function start {
             call asm_list(prog)
             call print_end()
         }
-        call exit(0)
+        call leave(0)
     }
     mov eq(cmd, "run"), y
     if y = 0 { call take_notes(prog) }
@@ -42091,12 +42093,12 @@ function start {
     if y = 0 {
         if nnotes = 1 { call eprint("1 note\n") }
         if nnotes > 1 { call eprint(nnotes, " notes\n") }
-        call exit(0)
+        call leave(0)
     }
     mov first, k
     lea argv[k], tail
     mov argc, k
     sub first, k
     mov run_program(base, tail, k), st
-    call exit(st)
+    call leave(st)
 }

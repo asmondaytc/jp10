@@ -44,6 +44,8 @@ struct  public Tok {
 
 data    public toks : *Tok = 0
         public ntoks : i64 = 0
+        public upgraded : reads *u8 = 0  # jp10 upgrade: the file it has changed
+        public output_done : i64 = 0     # 1: what is printed has been looked at
         public stdin_path : *u8 = 0      # the file whose text is on standard input
         stdin_text : *u8 = 0
         stdin_n : i64 = 0
@@ -98,6 +100,12 @@ text    hexu = "0123456789ABCDEF"
         m_ascii_ch = "a character constant holds only plain ASCII\n    A character constant holds one plain ASCII character, such as 'a', or one of the escapes \\n \\t \\r \\0 \\\\ \\\" \\'.\n"
 
 functions
+    # The way out of jp10: it says so when output was lost.
+    public leave(rdi status: i32)
+        returns never
+    public hold_closed()
+        changes rax, rcx, rdx, rsi, rdi, r11
+        asks    fcntl, open
     word_start(rdi c: u8)
         returns rax yes: i64
         changes r8
@@ -333,7 +341,7 @@ function is_digit {
 
 function oom {
     call eprint("jp10: error: out of memory\n    Close other programs and try again.\n")
-    call exit(1)
+    call leave(1)
 }
 
 function err_msg {
@@ -341,7 +349,7 @@ function err_msg {
 
     mov msg, m
     call eprint(path, ":", line_no, ": error: ", m)
-    call exit(1)
+    call leave(1)
 }
 
 # The span, then a zero byte, in scratch.  The span is in the file, so it
@@ -378,7 +386,7 @@ function err_span {
     mov tail, t
     call copy_span(f, n)
     call eprint(path, ":", line_no, ": error: ", scratch, t)
-    call exit(1)
+    call leave(1)
 }
 
 function err_need_digit {
@@ -389,7 +397,7 @@ function err_need_digit {
     mov len, n
     call copy_span(f, n)
     call eprint(path, ":", line_no, ": error: ", scratch, ". needs a digit after the point\n    Write it as ", scratch, ".0\n")
-    call exit(1)
+    call leave(1)
 }
 
 function err_exponent {
@@ -400,7 +408,7 @@ function err_exponent {
     mov len, n
     call copy_span(f, n)
     call eprint(path, ":", line_no, ": error: a decimal needs a point before its exponent\n    Write it as ", scratch, ".0e...\n")
-    call exit(1)
+    call leave(1)
 }
 
 function err_escape {
@@ -410,7 +418,7 @@ function err_escape {
     mov c, ch
     mov tail, t
     call eprint(path, ":", line_no, ": error: \\", char(ch), t)
-    call exit(1)
+    call leave(1)
 }
 
 function err_char {
@@ -418,7 +426,7 @@ function err_char {
 
     mov c, ch
     call eprint(path, ":", line_no, ": error: the character ", char(ch), " has no meaning here\n    Remove it.  Comments start with #.\n")
-    call exit(1)
+    call leave(1)
 }
 
 function err_byte {
@@ -440,7 +448,7 @@ function err_byte {
     mov byte, scratch[3]
     mov 0, scratch[4]
     call eprint(path, ":", line_no, ": error: a byte ", scratch, " that is not plain text was found outside a string\n    Remove it.  Letters outside plain ASCII may only appear inside \"...\" or a # comment.\n")
-    call exit(1)
+    call leave(1)
 }
 
 # A folder was opened.  A path that already ends in / gets no second one.
@@ -462,7 +470,7 @@ function err_folder {
     } else {
         call eprint("jp10: error: ", path, " is a folder, not a file\n    Name the .j10 file to use, such as ", path, "/NAME.j10.\n")
     }
-    call exit(1)
+    call leave(1)
 }
 
 # ------------------------------------------------------------------
@@ -1339,6 +1347,47 @@ function scan_tokens {
     }
 }
 
+# A write that failed, now or before, is a mistake to report: nobody would know that
+# a listing in a file was cut short.  A message that is lost has no place to be said.
+function leave {
+    regs rbx st : i32
+          rax lost : i64
+
+    mov status, st
+    call print_end()                   # no command leaves text for this: it is for one that would
+    mov print_failed(), lost
+    if lost != 0 && output_done = 0 {
+        call eprint("jp10: error: cannot write to standard output\n    Check that it is open, and that the disk is not full.\n")
+        if upgraded != 0 { call eprint("    ", upgraded, " was upgraded; the list of changes could not be written.\n") }
+        call exit(1)
+    }
+    mov eprint_failed(), lost
+    if lost != 0 { call exit(1) }
+    call exit(st)
+}
+
+# A standard file that is closed gets /dev/null, opened the wrong way round: writing
+# still fails, and no file opened later takes its number and gets what is printed.
+function hold_closed {
+    regs rbx fd : i32
+          rsi way : i32
+          rax r : i32
+
+    preserve rbx {
+        mov 0, fd
+        loop {
+            mov ask fcntl(fd, 1, 0), r         # F_GETFD
+            if r < 0 {
+                mov 0, way                     # O_RDONLY
+                if fd = 0 { mov 1, way }       # O_WRONLY
+                mov ask open("/dev/null", way), _
+            }
+            inc fd
+            cmp 3, fd
+        } jl
+    }
+}
+
 function use_text {
     mov name, stdin_path
     mov bytes, stdin_text
@@ -1456,7 +1505,7 @@ function scan_file {
     mov source_bytes(path, op, np), st
     if st < 0 {
         call eprint("jp10: error: cannot open ", path, "\n    Check the file name and that you can read it.\n")
-        call exit(1)
+        call leave(1)
     }
     mov src_n, m
     inc m

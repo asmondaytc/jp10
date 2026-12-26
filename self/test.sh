@@ -8,7 +8,7 @@
 # It runs self/rtest.sh, self/ptest.sh, self/dtest.sh, self/itest.sh,
 # self/utest.sh, self/htest.sh, self/ftest.sh, self/mtest.sh, self/ltest.sh,
 # self/vtest.sh, self/etest.sh, self/qtest.sh, self/ntest.sh, self/ktest.sh,
-# self/xtest.sh, self/btest.sh, self/stest.sh, self/gtest.sh, self/ttest.sh,
+# self/xtest.sh, self/btest.sh, self/stest.sh, self/wtest.sh, self/gtest.sh, self/ttest.sh,
 # self/ctest.sh and self/atest.sh.  The last four take their files in parts, and JP10_JOBS parts run at once: 4 if not set,
 # and fewer when there is little memory (self/jobs.sh).  The parts are the same for
 # any number of jobs, and their counts are added up, so the totals are those of one run after
@@ -66,6 +66,7 @@ export parts
     echo "xtest 0 1"
     echo "btest 0 1"
     echo "stest 0 1"
+    echo "wtest 0 1"
     k=0
     while [ "$k" -lt "$GPARTS" ]; do
         echo "gtest $((GPARTS - 1 - k)) $GPARTS"
@@ -160,6 +161,8 @@ echo "loops in loops, 5,000 deep, and div with decimals"
 report xtest 1
 echo "functions that call each other, and two places that are one"
 report stest 1
+echo "what cannot be written"
+report wtest 1
 echo "self/check builds itself"
 report btest 1
 echo "jp10 upgrade and jp10 asks"

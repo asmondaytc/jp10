@@ -12,6 +12,7 @@ use files
 use strbuf
 use strings
 use print
+use scan
 use where
 use ptree
 
@@ -407,7 +408,7 @@ function text_at {
 
 function out_of_memory {
     call eprint("jp10: error: out of memory\n")
-    call exit(1)
+    call leave(1)
 }
 
 function must {
@@ -480,7 +481,7 @@ function program_name {
             call eprint("jp10: error: ", path0, " is a folder, not a file\n    Name the .j10 file to use, such as ", path0)
             if end[0] != '/' { call eprint("/") }
             call eprint("NAME.j10.\n")
-            call exit(1)
+            call leave(1)
         }
         mov 0, y
         if n > 4 {
@@ -489,12 +490,12 @@ function program_name {
         }
         if y = 0 {
             call eprint("jp10: error: ", path0, " does not end in .j10\n    JP10 source files end in .j10.\n")
-            call exit(1)
+            call leave(1)
         }
         mov str_find(path0, '\''), at
         if at >= 0 {
             call eprint("jp10: error: the file name ", path0, " contains a ' character\n    Rename the file without it.\n")
-            call exit(1)
+            call leave(1)
         }
         mov joined(path0, "", "", "", ""), name
         mov 0, name[n - 4]
@@ -703,7 +704,7 @@ function own_folder {
         }
         if bad >= 0 {
             call eprint("jp10: error: cannot make a folder in ", dir, "\n    Check that you can write there, or set TMPDIR to another folder, without a ' in its name.\n")
-            call exit(1)
+            call leave(1)
         }
         mov one, path
     }
@@ -835,13 +836,13 @@ function check_tool {
             } else {
                 call eprint("it is part of binutils.\n")
             }
-            call exit(1)
+            call leave(1)
         }
         if st < 0 || st > 128 {
             if st < 0 { mov 128, st }
             sub 128, st
             call eprint("jp10: error: ", tool0, " was stopped before it was done (signal ", st, ")\n    Build the program again.\n")
-            call exit(1)
+            call leave(1)
         }
     }
 }
@@ -991,7 +992,7 @@ function check_output {
         mov is_folder(base0), y
         if y != 0 {
             call eprint("jp10: error: cannot make the program ", says, ": there is a folder of that name\n    The program goes beside ", beside, ", named after it.  Rename the folder, or the .j10 file.\n")
-            call exit(1)
+            call leave(1)
         }
         mov joined(base0, "", "", "", ""), folder
         mov path_dir_length(base0), y
@@ -1005,7 +1006,7 @@ function check_output {
         mov access(folder, 3), r       # W_OK, X_OK
         if r != 0 {
             call eprint("jp10: error: cannot write ", says, "\n    Check that you can write to that folder.\n")
-            call exit(1)
+            call leave(1)
         }
         mov ask open(base0, 0), fd
         if fd = -ENOENT { return }
@@ -1016,7 +1017,7 @@ function check_output {
         }
         if y = 0 {
             call eprint("jp10: error: cannot make the program ", says, ": there is a file of that name, and jp10 did not make it\n    The program goes beside ", beside, ", named after it.  Rename that file, or delete it if you do not need it.\n")
-            call exit(1)
+            call leave(1)
         }
     }
 }
@@ -1260,7 +1261,7 @@ function run_program {
         mov system(line), got
         if got = -1 {
             call eprint("jp10: error: could not run ", name, "\n    Check that the file was built.\n")
-            call exit(1)
+            call leave(1)
         }
         mov got, w
         and 0x7F, w
@@ -1344,7 +1345,7 @@ function fail_text {
     }
     if q[i - 1] != '\n' { call buf_add(one, "\n") }
     call eprint(one.p)
-    call exit(1)
+    call leave(1)
 }
 
 function is_reserved {

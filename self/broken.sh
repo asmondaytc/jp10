@@ -41,10 +41,24 @@ export TMPDIR=self/scratch
 # both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive
 # is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, trap self/ttest.sh, elseif
 # self/etest.sh, calltest self/qtest.sh, notes self/ntest.sh, ask self/ktest.sh, upgrade
-# self/gtest.sh, deep self/xtest.sh, and lists self/stest.sh.  FUNCTION is
+# self/gtest.sh, deep self/xtest.sh, lists self/stest.sh, and loud self/wtest.sh.  FUNCTION is
 # in self/check.j10, or in self/drive.j10, self/scan.j10, self/users.j10 or
 # self/header.j10.
 rows() {
+    # What cannot be written is reported
+    row loud leave 'mov print_failed(), lost' 'mov 0, lost'
+    row loud leave 'mov eprint_failed(), lost' 'mov 0, lost'
+    row loud leave 'if lost != 0 && output_done = 0 {' 'if lost != 0 {'
+    row loud leave 'if upgraded != 0 {' 'if upgraded = 0 {'
+    row loud hold_closed 'mov ask open("/dev/null", way), _' ''
+    row loud hold_closed 'if fd = 0 { mov 1, way }' ''
+    row loud hold_closed 'mov 0, way' 'mov 1, way'
+    row loud hold_closed 'cmp 3, fd' 'cmp 1, fd'
+    row loud hold_closed 'cmp 3, fd' 'cmp 2, fd'
+    row loud start 'call hold_closed()' ''
+    row loud upgrade_report 'mov path0, upgraded' ''
+    row loud header_again 'mov 1, output_done' ''
+    row loud header_again 'if lost != 0 { call cannot_write(path0) }' ''
     # A loop inside others, 5,000 deep, and div with decimals
     # These three do not spin: each loop doubles the work of the ones inside it, and that
     # is the mistake.  So they must end with 152: tests/loops18.j10 takes them over 40 s
@@ -828,7 +842,7 @@ agree() {
     SPENT=$PWD/$3/spent
     export STOPPED SPENT
     rm -f "$STOPPED" "$SPENT"
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ] || [ "$2" = loud ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
@@ -843,6 +857,7 @@ agree() {
         [ "$2" != upgrade ] || t=self/gtest.sh
         [ "$2" != deep ] || t=self/xtest.sh
         [ "$2" != lists ] || t=self/stest.sh
+        [ "$2" != loud ] || t=self/wtest.sh
         # Only self/ttest.sh and self/gtest.sh read JP10_PART here.
         DTEST_FIRST=1 JP10_PART="0 24" timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
@@ -895,7 +910,7 @@ if [ "${1:-}" = fit ]; then
                 sub(/^[a-z]*:/, "", name)
                 t = "self/asm/" name ".j10"
                 why = ""
-                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists)$/ && (getline line < t) < 0) why = "there is no test " t
+                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud)$/ && (getline line < t) < 0) why = "there is no test " t
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if (old[i] == new[i]) why = "it changes nothing"
                 else if (hits[i] == 0) why = "its text is not in the function"

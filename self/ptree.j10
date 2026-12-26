@@ -1306,7 +1306,7 @@ code
 
 function oom {
     call eprint(t_oom)
-    call exit(1)
+    call leave(1)
 }
 
 function tok_kind {
@@ -1575,7 +1575,7 @@ function describe {
 
 function error_msg {
     call eprint(file, ":", line, ": error: ", msg)
-    call exit(1)
+    call leave(1)
 }
 
 function error_found {
@@ -1589,7 +1589,7 @@ function error_found {
     mov hint, hi
     mov describe(), d
     call eprint(file, ":", ln, ": error: expected ", wh, ", found ", d, "\n    ", hi, "\n")
-    call exit(1)
+    call leave(1)
 }
 
 function bad_reads {
@@ -1599,7 +1599,7 @@ function bad_reads {
     mov line, ln
     mov describe(), d
     call eprint(file, ":", ln, ": error: reads must be followed by a pointer type, found ", d, "\n    Write it as: reads *u8\n")
-    call exit(1)
+    call leave(1)
 }
 
 function put {
@@ -1708,7 +1708,7 @@ function grow {
 function check_depth {
     if depth > MAX_DEPTH {
         call eprint(file, ":", line, ": error: this is nested more than ", MAX_DEPTH, " deep\n    Blocks, parentheses, signs and the operators of a sum count together.  Move some of it to a function or a constant of its own.\n")
-        call exit(1)
+        call leave(1)
     }
 }
 
@@ -1941,10 +1941,10 @@ function fail_end {
     mov hi[0], c
     if c = 0 {
         call eprint(file, ":", ln, ": error: expected the end of the line after ", af, ", found ", d, "\n")
-        call exit(1)
+        call leave(1)
     }
     call eprint(file, ":", ln, ": error: expected the end of the line after ", af, ", found ", d, "\n    ", hi, "\n")
-    call exit(1)
+    call leave(1)
 }
 
 function expect_end {
@@ -2567,7 +2567,7 @@ function parse_place {
             mov cur_line(), eln
             mov aa.name, nm
             call eprint(file, ":", eln, ": error: a sum can only be made of constants\n    ", nm, " is a variable.  Use add or sub on a register instead.\n")
-            call exit(1)
+            call leave(1)
         }
     }
 }
@@ -2656,10 +2656,10 @@ function parse_operand {
                     mov is_argument(wh), flag
                     if flag = 1 {
                         call eprint(file, ":", ln, ": error: ", sp, "(...) cannot be used inside another call\n    Functions cannot be nested, because the inner result would need a hidden place to wait.\n    Keep its result first: mov ", sp, "(...), x\n")
-                        call exit(1)
+                        call leave(1)
                     }
                     call eprint(file, ":", ln, ": error: only mov can keep the result of a call\n    Write: mov ", sp, "(...), x, and then use x.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov 0, flag
                 mov punct_at(1, '['), k1
@@ -2714,7 +2714,7 @@ function error_expect {
     mov hint, hi
     mov describe(), d
     call eprint(file, ":", ln, ": error: expected ", lefts, nm, ", found ", d, "\n    ", hi, "\n")
-    call exit(1)
+    call leave(1)
 }
 
 # The hint repeats the name: HINT_L NAME HINT_R.
@@ -2733,7 +2733,7 @@ function error_expect2 {
     mov hint_r, hr
     mov describe(), d
     call eprint(file, ":", ln, ": error: expected ", lefts, nm, ", found ", d, "\n    ", hl, nm, hr, "\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_name {
@@ -2747,7 +2747,7 @@ function error_name {
     mov name, nm
     mov after, post
     call eprint(file, ":", ln, ": error: ", pre, nm, post)
-    call exit(1)
+    call leave(1)
 }
 
 function error_name2 {
@@ -2765,7 +2765,7 @@ function error_name2 {
     mov n2, n2s
     mov c, cc
     call eprint(file, ":", ln, ": error: ", aa, n1, bb, n2s, cc)
-    call exit(1)
+    call leave(1)
 }
 
 function error_num {
@@ -2783,7 +2783,7 @@ function error_num {
     mov num, numn
     mov after, post
     call eprint(file, ":", ln, ": error: ", pre, nm, mid, numn, post)
-    call exit(1)
+    call leave(1)
 }
 
 function error_hint {
@@ -2799,7 +2799,7 @@ function error_hint {
     mov rest, tail
     mov describe(), d
     call eprint(file, ":", ln, ": error: expected ", wh, ", found ", d, "\n    ", pre, tail, "\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_prog {
@@ -2813,7 +2813,7 @@ function error_prog {
     mov example, ex
     mov describe(), d
     call eprint(file, ":", ln, ": error: expected the ", kd, "'s name after ", kd, ", found ", d, "\n    Write it as: ", ex, "\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_text_val {
@@ -2825,7 +2825,7 @@ function error_text_val {
     mov name, nm
     mov describe(), d
     call eprint(file, ":", ln, ": error: the value of ", nm, " must be a string, but it is ", d, "\n    Write it as: ", nm, " = \"text\".  The text section holds only strings.\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_dup_sec {
@@ -2837,7 +2837,7 @@ function error_dup_sec {
     mov name, nm
     mov earlier, prev
     call eprint(file, ":", ln, ": error: there is already a ", nm, " section, on line ", prev, "\n    Put everything for ", nm, " in one section.\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_buf_colon {
@@ -2851,7 +2851,7 @@ function error_buf_colon {
     mov example, ex
     mov describe(), d
     call eprint(file, ":", ln, ": error: expected : after ", nm, ", found ", d, "\n    Write it as: ", ex, "\n")
-    call exit(1)
+    call leave(1)
 }
 
 function sec_word {
@@ -3361,7 +3361,7 @@ function parse_braces {
                 if k = 1 {
                     mov cur_spell(), sp
                     call eprint(file, ":", eln, ": error: expected = after the field ", sp, " of ", nm, ", found ':'\n    Write it as: ", sp, " = 1.  The type is in the struct already.\n")
-                    call exit(1)
+                    call leave(1)
                 }
                 mov punct_at(1, '='), named
             }
@@ -4057,7 +4057,7 @@ function error_reg {
     mov cur_line(), ln
     mov describe(), d
     call eprint(file, ":", ln, ": error: expected a register for ", wh, ", found ", d, "\n    ", hi, "\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_reg_of {
@@ -4073,7 +4073,7 @@ function error_reg_of {
     mov cur_line(), ln
     mov describe(), d
     call eprint(file, ":", ln, ": error: expected a register for argument ", num, " of ", nm, ", found ", d, "\n    ", hi, "\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_paren {
@@ -4085,7 +4085,7 @@ function error_paren {
     mov cur_line(), ln
     mov describe(), d
     call eprint(file, ":", ln, ": error: expected ( after ", nm, ", found ", d, "\n    Declare it as: ", nm, "(), or with arguments: ", nm, "(rdi x: i64)\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_c_arg {
@@ -4099,7 +4099,7 @@ function error_c_arg {
     mov cur_line(), ln
     mov describe(), d
     call eprint(file, ":", ln, ": error: expected argument ", num, " of ", nm, ", found ", d, "\n    Write each argument as a name and a type: count: i32\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_c_sep {
@@ -4113,7 +4113,7 @@ function error_c_sep {
     mov cur_line(), ln
     mov describe(), d
     call eprint(file, ":", ln, ": error: expected , or ) after argument ", num, " of ", nm, ", found ", d, "\n    Separate the arguments with commas and close the list with ).\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_start_sep {
@@ -4125,7 +4125,7 @@ function error_start_sep {
     mov cur_line(), ln
     mov describe(), d
     call eprint(file, ":", ln, ": error: expected , or ) after argument ", num, " of start, found ", d, "\n    Write them as: start(r14 argc: i64, r15 argv: **u8)\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_dots {
@@ -4135,7 +4135,7 @@ function error_dots {
     mov cur_line(), ln
     mov describe(), d
     call eprint(file, ":", ln, ": error: ... must be last, found ", d, " after it\n    Write it as: c printf(format: reads *u8, ...) returns i32\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_list_first {
@@ -4145,7 +4145,7 @@ function error_list_first {
     mov line, ln
     mov word, w
     call eprint(file, ":", ln, ": error: a ", w, " line must follow a function's declaration\n    Write the declaration first, as in: add_tax(rdi price: i64)\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_range_after {
@@ -4159,7 +4159,7 @@ function error_range_after {
     mov cur_line(), ln
     mov describe(), d
     call eprint(file, ":", ln, ": error: expected a register after ", nm, "-, found ", d, "\n    A range names its first and last register, such as: r8-r11\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_range_bad {
@@ -4171,7 +4171,7 @@ function error_range_bad {
     mov reg_name(first), a
     mov reg_name(last), b
     call eprint(file, ":", ln, ": error: ", a, "-", b, " is not a range of numbered registers\n    A range runs from r8 to r15, or from xmm0 to xmm15, such as r8-r11.  Write the others one by one.\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_range_back {
@@ -4183,7 +4183,7 @@ function error_range_back {
     mov reg_name(first), a
     mov reg_name(last), b
     call eprint(file, ":", ln, ": error: ", a, "-", b, " runs backwards\n    Write the lower register first, as in: ", b, "-", a, "\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_sys_reg {
@@ -4201,7 +4201,7 @@ function error_sys_reg {
     mov got, gotn
     mov hint, hi
     call eprint(file, ":", ln, ": error: argument ", num, " of ", nm, " must be in ", wantn, ", not ", gotn, "\n    ", hi, "\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_sys_float {
@@ -4211,7 +4211,7 @@ function error_sys_float {
     mov line, ln
     mov bits, nb
     call eprint(file, ":", ln, ": error: a system call takes and gives whole numbers and pointers, not f", nb, "\n    Linux passes everything in whole-number registers.\n")
-    call exit(1)
+    call leave(1)
 }
 
 function parse_reg {
@@ -4924,7 +4924,7 @@ function error_sys_paren {
     mov cur_line(), ln
     mov describe(), got
     call eprint(file, ":", ln, ": error: expected ( after ", nm, ", found ", got, "\n    Write it as: syscall ", num, " ", nm, "(rdi name: type, ...)\n")
-    call exit(1)
+    call leave(1)
 }
 
 function new_sys {
@@ -4977,7 +4977,7 @@ function parse_syscall_params {
                 mov d.name, nm
                 mov MAX_SYSCALL_PARAMS, lim
                 call eprint(file, ":", ln, ": error: ", nm, " has more than ", lim, " arguments\n    A system call takes at most ", lim, ".\n")
-                call exit(1)
+                call leave(1)
             }
             mov d.nparams, n
             add 1, n
@@ -5627,7 +5627,7 @@ function error_call_sep {
     mov cur_line(), ln
     mov describe(), d
     call eprint(file, ":", ln, ": error: expected , or ) after argument ", num, ", found ", d, "\n    Separate the arguments with commas and close the list with ).\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_mov_comma {
@@ -5642,10 +5642,10 @@ function error_mov_comma {
     mov describe(), d
     if asked0 != 0 {
         call eprint(file, ":", ln, ": error: expected , after the ask, found ", d, "\n    Write it as: mov ask ", nm, "(...), x\n")
-        call exit(1)
+        call leave(1)
     }
     call eprint(file, ":", ln, ": error: expected , after the call, found ", d, "\n    Write it as: mov ", nm, "(...), x\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_op_form {
@@ -5659,7 +5659,7 @@ function error_op_form {
     mov mid, mtext
     mov ex, exs
     call eprint(file, ":", ln, ": error: ", opp, " ", mtext, "\n    Write it as: ", opp, " ", exs, "\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_reg_list {
@@ -5671,7 +5671,7 @@ function error_reg_list {
     mov cur_line(), ln
     mov describe(), d
     call eprint(file, ":", ln, ": error: expected a register after ", w, ", found ", d, "\n    ", w, " names registers, such as: ", w, " rcx, rdx\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_regs_colon {
@@ -5685,7 +5685,7 @@ function error_regs_colon {
     mov cur_line(), ln
     mov describe(), d
     call eprint(file, ":", ln, ": error: expected : after ", nm, ", found ", d, "\n    Write it as: regs ", regnm, " ", nm, " : i64\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_lea_scale {
@@ -5695,7 +5695,7 @@ function error_lea_scale {
     mov cur_line(), ln
     mov describe(), d
     call eprint(file, ":", ln, ": error: the index of lea is counted in 1, 2, 4 or 8 bytes, not ", d, "\n    Write it as: lea p + n*8, q.  For other item sizes, use lea p[n], q.\n")
-    call exit(1)
+    call leave(1)
 }
 
 function error_brace {
@@ -5709,7 +5709,7 @@ function error_brace {
     mov example, ex
     mov describe(), d
     call eprint(file, ":", ln, ": error: expected { after ", own, ", found ", d, "\n    Write it as: ", ex, "\n")
-    call exit(1)
+    call leave(1)
 }
 
 function expect_stmt_end {
@@ -5834,7 +5834,7 @@ function error_cols {
     mov cur_line(), ln
     mov describe(), d
     call eprint(file, ":", ln, ": error: ", w, " needs a number of ", whats, ", found ", d, "\n    ", ex, "\n")
-    call exit(1)
+    call leave(1)
 }
 
 function add_kid {
@@ -9267,8 +9267,8 @@ function write_dump {
     lea out, b
     call print_bytes(out.p, out.length)
     mov print_end(), st
-    if st < 0 { call exit(1) }
+    if st < 0 { call leave(1) }
     lea out, b
     call strbuf_free(b)
-    call exit(0)
+    call leave(0)
 }
