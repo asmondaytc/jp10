@@ -83,6 +83,8 @@ rows() {
     row deep whole_only 'mov 64, bits' 'mov 32, bits'
     row deep whole_only 'mov ty.bits, bits via rax' ''
     # A system call's arguments, in an order that loses none
+    # Loads that wait behind one that goes first: counted, or r11 is not seen to change
+    row check:carry needs_carrier 'lea moves[pick], mq via rax' 'lea moves[n0], mq via rax'
     row args next_move 'if reads_it = circle0 {' 'if circle0 = 0 || reads_it = 1 {'
     row args next_move 'if isr = pass {' 'if pass = 0 {'
     row args swap_regs 'mov b, pl.addr_reg' 'mov a, pl.addr_reg'

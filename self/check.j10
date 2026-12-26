@@ -12571,7 +12571,6 @@ function needs_carrier {
           pk : i64
           kindk : i64
           r : i64
-          tail : i64
           lim : i64
           bytes : i64
           saved_src : i64
@@ -12710,21 +12709,20 @@ function needs_carrier {
                     call copy_bytes(dstb, src, bytes)
                 }
                 if isr = 0 {
-                    mov n0, tail
-                    sub pick, tail
-                    sub 1, tail
-                    if tail > 0 {
-                        mov tail, bytes
-                        imul sizeof(SimMove), bytes
-                        mov pick, y
-                        inc y
-                        lea moves[y], mq via rax
+                    # The rest move down one place each, the first first: copy_bytes
+                    # begins at the end, so in one piece they would write over each other.
+                    sub 1, n0
+                    loop {
+                        cmp n0, pick
+                        jge break
                         lea moves[pick], mp via rax
-                        mov mq as *u8, src
                         mov mp as *u8, dstb
+                        inc pick
+                        lea moves[pick], mq via rax
+                        mov mq as *u8, src
+                        mov sizeof(SimMove), bytes
                         call copy_bytes(dstb, src, bytes)
                     }
-                    sub 1, n0
                 }
             }
             if pick < 0 {

@@ -1,0 +1,43 @@
+# A circle of an xmm register and a whole-number one carries a value through r11, and so
+# changes it: also when a load from memory goes first, and others wait behind it.
+program carry
+
+data    d : u16 = 7
+
+functions
+    five(xmm0 p1: f64, xmm3 p2: f32, xmm4 p3: f64, r9 p4: u64, rdx p5: u16)
+        returns xmm0 r: f64
+    # Only the call changes r11 here.
+    work()
+        returns xmm0 r: f64
+        changes rdx, rsi, r9, r11, xmm3, xmm4
+        uses    d
+    start()
+
+code
+function five {
+    mov 1.5, r
+}
+
+function work {
+    regs  rsi a : i64
+          r9 b : i64
+          xmm3 c : f64
+          xmm4 e : f32
+
+    mov 33, a
+    mov 40, b
+    mov 82.5, c
+    mov 80.0, e
+    mov five(a as f64, e, b as f64, c as u64, d), r
+}
+
+function start {
+    regs  xmm0 x : f64
+          rdi s  : i32
+
+    mov work(), x
+    fit x, s
+    je { trap }
+    call exit(s)
+}
