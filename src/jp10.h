@@ -56,6 +56,12 @@ void quiet_warnings(void);              /* jp10 notes prints none */
 /* An error that belongs to no source line, such as a missing file. */
 void error_plain(const char *fmt, ...);
 
+/* What is printed is checked at every way out, unless output_done says that it
+ * has been. */
+void watch_output(void);
+void output_done(void);
+void output_after(const char *path);    /* jp10 upgrade has changed this file */
+
 /* The folder of a path, with its / at the end, or "" for no folder. */
 char *folder_of(const char *path);
 

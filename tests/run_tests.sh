@@ -1120,6 +1120,10 @@ check_ask() {               # JP10
         why="$each: $(sh tests/askcheck.sh "$1" "$OUT/ask-check" $each 2>&1)" || return 1
     done
 }
+# A write that fails is reported (section 13): tests/loudcheck.sh.
+check_loud() {              # JP10
+    why=$(sh tests/loudcheck.sh "$1" "$OUT/loud-check" 2>&1) && [ -z "$(echo "$why" | grep -v '^skip: ')" ]
+}
 # jp10 instructions (2.0): tests/instrcheck.sh, for section 38 too.
 check_instructions() {      # JP10
     for each in format words jumps programs; do
@@ -2458,7 +2462,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors values trap elseif calltest lists notes ask instructions runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values trap elseif calltest lists notes ask instructions loud runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -2468,7 +2472,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
@@ -2852,6 +2856,18 @@ command_error "--check with the check command" 1 \
 "jp10: error: --check works with build, run, asm and asks, not check
     Write it as: jp10 build --check FILE" \
     -- $JP10 check --check tests/hello.j10
+
+# What jp10 prints is written, or it says so and does not end with 0.
+said=$(sh tests/loudcheck.sh "$JP10_ABS" "$OUT/loud" 2>&1)
+status=$?
+late=$(echo "$said" | sed -n 's/^skip: //p')
+said=$(echo "$said" | grep -v '^skip: ')
+case $status$said in
+    0) ok "every command that writes reports a write that failed, and ends with 1: a full disk, room for a part, and output closed" ;;
+    3*) skip "a full disk, and standard output closed, for every command (section 13)" "/dev/full" ;;
+    *) bad "every command that writes reports a write that failed" "$said" ;;
+esac
+[ -z "$late" ] || skip "$late (section 13)" "strace (Debian and Ubuntu: apt install strace)" 0
 fi      # section 13
 
 # ------------------------------------------------------------------

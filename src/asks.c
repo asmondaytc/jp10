@@ -433,6 +433,7 @@ void upgrade_file(const char *path)
                         "This is a bug in jp10.", path);
         if (!replace_file(path, &out))
             error_plain("cannot write %s\nCheck that you can write to that folder.", path);
+        output_after(path);
     }
     fputs(said.s, stdout);
     printf("%s: ", path);

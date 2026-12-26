@@ -1,0 +1,7 @@
+# jp10 build forgets a write to the assembly that failed before the last one.
+file main.c
+old
+    if (ferror(f) | fclose(f))
+new
+    if (fclose(f) != 0)
+end

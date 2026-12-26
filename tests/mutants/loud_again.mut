@@ -1,0 +1,7 @@
+# jp10 header --again forgets a write that failed before the last one.
+file main.c
+old
+            if ((ferror(stdout) | fclose(stdout)) || rename(tmp, argv[3]) != 0) {
+new
+            if (fclose(stdout) != 0 || rename(tmp, argv[3]) != 0) {
+end

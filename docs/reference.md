@@ -1005,6 +1005,8 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 
 `--check` also works with `run`, `asm` and `asks`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift and rotate counts, and division, and it puts the heap in guard mode.
 
+**When what it prints cannot be written,** as on a full disk, every command says `cannot write to standard output` and ends with 1, and so does one whose warnings are lost. A file that `jp10 upgrade` has changed by then stays changed, and it says that too. When standard input, output or error is closed, `/dev/null` takes its place, the wrong way round: reading and writing still fail, also in the program of `jp10 run`, and no file opened later gets the number.
+
 **Notes.** After `jp10 build`, a line such as `3 notes` says that the program has things in it without a use. `jp10 notes FILE` lists them as `FILE:LINE: KIND: NAME`: the program's own file first, then the libraries in its folder, by line. A note is no mistake and no warning, nothing is changed, and whether it should go is for you. With none, neither prints anything.
 
 | Kind | Means |

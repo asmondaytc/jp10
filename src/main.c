@@ -832,7 +832,7 @@ static char *build(const char *path, Program **prog_out)
     if (f == NULL)
         error_plain("cannot write %s\nCheck that you can write to that folder.", s_file);
     write_gas(f, low);                  /* step 5 */
-    if (fclose(f) != 0)
+    if (ferror(f) | fclose(f))
         error_plain("cannot write %s\nCheck that the disk is not full.", s_file);
 
     /*
@@ -1038,6 +1038,8 @@ int main(int argc, char **argv)
 
     int first_arg;      /* run: where the program's own arguments start */
 
+    watch_output();
+
     /* What a new version may change: the promise, in chapter 11. */
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
         puts("JP10 1.4");
@@ -1119,7 +1121,8 @@ int main(int argc, char **argv)
             if (freopen(tmp, "w", stdout) == NULL)
                 error_plain("cannot write %s\nCheck that you can write to that folder.", tmp);
             jp10_header(words[0], words[1], nwords == 3 ? words[2] : NULL, decl_path);
-            if (fclose(stdout) != 0 || rename(tmp, argv[3]) != 0) {
+            output_done();
+            if ((ferror(stdout) | fclose(stdout)) || rename(tmp, argv[3]) != 0) {
                 remove(tmp);
                 error_plain("cannot write %s\nCheck that you can write to that folder.", argv[3]);
             }
@@ -1161,6 +1164,7 @@ int main(int argc, char **argv)
         if (argc != 2)
             usage();
         instructions_report(stdout);
+        output_done();
         if (fflush(stdout) != 0 || ferror(stdout))
             error_plain("cannot write the instructions\nCheck that the disk is not full.");
         return 0;

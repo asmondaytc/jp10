@@ -1,0 +1,7 @@
+# jp10 upgrade does not say that the file was changed when its report is lost.
+file asks.c
+old
+        output_after(path);
+new
+        output_after(NULL);
+end

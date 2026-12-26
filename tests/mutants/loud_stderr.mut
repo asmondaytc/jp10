@@ -1,0 +1,7 @@
+# jp10 ends with 0 when a warning could not be written.
+file common.c
+old
+    if (ferror(stderr))         /* a message is lost, and there is no place to say it */
+new
+    if (0)                      /* a message is lost, and there is no place to say it */
+end

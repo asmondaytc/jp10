@@ -4,6 +4,7 @@
  */
 #define _POSIX_C_SOURCE 200809L    /* fork, waitpid, sigprocmask: run_stoppable */
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -16,6 +17,52 @@
 #include <unistd.h>
 
 #include "jp10.h"
+
+/* ------------------------------------------------------------------ */
+/* What jp10 prints is written, or it says so                         */
+/* ------------------------------------------------------------------ */
+
+static int output_checked = 0;
+static const char *output_file = NULL;  /* jp10 upgrade: the file it has changed */
+
+void output_after(const char *path)
+{
+    output_file = path;
+}
+
+void output_done(void)
+{
+    output_checked = 1;
+}
+
+/* At every way out: a write that failed, now or before, is a mistake to report,
+ * as nobody would know that a listing in a file was cut short. */
+static void check_output(void)
+{
+    if (!output_checked && (fflush(stdout) != 0 || ferror(stdout))) {
+        fputs("jp10: error: cannot write to standard output\n"
+              "    Check that it is open, and that the disk is not full.\n", stderr);
+        if (output_file != NULL)
+            fprintf(stderr, "    %s was upgraded; the list of changes could not be written.\n",
+                    output_file);
+        _exit(1);
+    }
+    if (ferror(stderr))         /* a message is lost, and there is no place to say it */
+        _exit(1);
+}
+
+/* First of all in main, so that its check is the last thing done.  A standard
+ * file that is closed gets /dev/null, opened the wrong way round: writing still
+ * fails, and no file jp10 opens takes its number and gets what is printed. */
+void watch_output(void)
+{
+    int fd;
+
+    for (fd = 0; fd <= 2; fd++)
+        if (fcntl(fd, F_GETFD) == -1)
+            open("/dev/null", fd == 0 ? O_WRONLY : O_RDONLY);
+    atexit(check_output);
+}
 
 /*
  * Make the text of a message from fmt.  The first line follows "error: ",
