@@ -1,0 +1,7 @@
+# The size a variable index counts is not compared.
+file check.c
+old
+    return x->scale == y->scale && same_place(x->index, y->index);
+new
+    return same_place(x->index, y->index);
+end

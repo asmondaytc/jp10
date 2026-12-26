@@ -1,0 +1,8 @@
+# Two places in memory are one when their names are the same.
+file check.c
+old
+    if (x->base != y->base || x->disp != y->disp)
+        return 0;
+new
+    return strcmp(a->name, b->name) == 0;
+end

@@ -186,6 +186,7 @@ If the value does not fit, nothing is stored. A `je` or `jne` must come next. Wh
 ### Division
 
 - `b` itself does not change. Use `_` for an answer you do not want.
+- The two answers need two places. `cells[2 + 1]` and `cells[3]` are one place, so that pair is refused; `cells[2 + 1]` and `cells[2 + 2]` are two. Two pointers that hold the same address are not found.
 - The quotient is cut toward zero, and the remainder keeps the sign of `b`.
 - The quotient has `b`’s type. The remainder has the smaller of the two types.
 - `rax` and `rdx` are destroyed, unless they are where the answers go. So is `r11` when it is needed.

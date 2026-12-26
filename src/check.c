@@ -2845,15 +2845,28 @@ static void check_op_types(Ctx *ctx, Stmt *s)
     }
 }
 
-/* Are two places the same place?  Registers by register, memory by the
- * place as written. */
+/* Are two places the same place?  Registers by register, memory by its
+ * address: where it starts, the bytes added, and the variable index with the
+ * size it counts.  So cells[2 + 1] is cells[3], however they are written.  Two
+ * pointers may still hold one address: that is not known here. */
 static int same_place(const Place *a, const Place *b)
 {
-    if (a->kind == P_REG && b->kind == P_REG)
+    const Addr *x = &a->addr, *y = &b->addr;
+
+    if (a->kind != b->kind || a->kind == P_CONST)
+        return 0;
+    if (a->kind == P_REG)
         return a->reg == b->reg;
-    if (a->kind == P_MEM && b->kind == P_MEM)
-        return strcmp(a->name, b->name) == 0;
-    return 0;
+    if (x->base != y->base || x->disp != y->disp)
+        return 0;
+    if ((x->base == AB_SYM && strcmp(x->sym, y->sym) != 0)
+        || (x->base == AB_REG && x->reg != y->reg)
+        || (x->base == AB_STACK && x->stack != y->stack)
+        || (x->base == AB_LOAD && !same_place(x->load, y->load)))
+        return 0;
+    if (x->index == NULL || y->index == NULL)
+        return x->index == y->index;
+    return x->scale == y->scale && same_place(x->index, y->index);
 }
 
 static int place_is_decimal(const Place *p);
@@ -4843,19 +4856,9 @@ static int chain_test(const Cond *c, const Place **reg)
     return v->reg == (*reg)->reg;
 }
 
-/* Do two places written with the same words lie in one place?  Their names say
- * so, but for the sums in them, which a name has as [...]. */
-static int same_sums(const Place *a, const Place *b)
-{
-    if (a == NULL || b == NULL)
-        return a == b;
-    return a->kind != P_MEM || (a->addr.disp == b->addr.disp
-                                && same_sums(a->addr.load, b->addr.load)
-                                && same_sums(a->addr.index, b->addr.index));
-}
-
 /* Is this block one mov of a constant, to the place that all the others set?
- * That is *TO, which the first one sets (NULL before it). */
+ * That is *TO, which the first one sets (NULL before it).  A place in memory
+ * has to be written the same way too (docs/papers/else-if.md). */
 static int chain_block(const Block *b, const Place **to)
 {
     const Stmt *s = b->stmts;
@@ -4864,7 +4867,9 @@ static int chain_block(const Block *b, const Place **to)
         return 0;
     if (*to == NULL)
         *to = &s->places[1];
-    return same_place(*to, &s->places[1]) && same_sums(*to, &s->places[1]);
+    if (s->places[1].kind == P_MEM && strcmp((*to)->name, s->places[1].name) != 0)
+        return 0;
+    return same_place(*to, &s->places[1]);
 }
 
 /* A chain of 5 branches or more that only turns one value into another gets a

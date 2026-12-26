@@ -1,0 +1,21 @@
+program bad
+
+data    cells : i64[8] = { 0, 0, 0, 0, 0, 0, 0, 0 }
+        at    : *i64 = 0
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+          r12 i : i64
+          r13 p : *i64
+
+    mov 7, n
+    mov 1, i
+    lea cells, p
+    mov p, at
+    idiv 5, n -> cells[i], cells[i + 0]
+    call exit(0)
+}

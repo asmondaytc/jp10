@@ -4,12 +4,15 @@
 program divvia
 use print
 
+struct  Row { v : i64[2] }
+
 data    k    : i32 = 1
         j    : i32 = 2
         five : i32 = 5
         at   : *i64 = 0
 buffers vals : i64[4]
-        outs : i64[4]
+        outs : i64[8]
+        rows : Row[2]
 
 functions
     start()
@@ -57,5 +60,22 @@ function start {
     mov 4000000000, u
     div 7, u -> u, _ via r10
     call print(u, "\n")
+
+    # both answers in memory, in two places that only a sum, the variable's
+    # own sum, a field's index or a pointer in memory tells apart
+    mov 47, n
+    lea outs, p
+    mov p, at
+    mov 1, k
+    idiv 5, n -> outs[2 + 1], outs[2 + 2]
+    call print(outs[3], " ", outs[4], "\n")
+    idiv 6, n -> p[2 + 1], p[2 + 2]
+    call print(outs[3], " ", outs[4], "\n")
+    idiv 7, n -> outs[k + 4], outs[k + 5] via rcx
+    call print(outs[5], " ", outs[6], "\n")
+    idiv 8, n -> at[2 + 1], at[2 + 2]
+    call print(outs[3], " ", outs[4], "\n")
+    idiv 9, n -> rows[k].v[0], rows[0].v[k] via rcx
+    call print(rows[1].v[0], " ", rows[0].v[1], "\n")
     call exit(0)
 }

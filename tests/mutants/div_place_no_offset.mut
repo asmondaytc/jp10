@@ -1,0 +1,7 @@
+# The bytes added to an address are not compared.
+file check.c
+old
+    if (x->base != y->base || x->disp != y->disp)
+new
+    if (x->base != y->base)
+end
