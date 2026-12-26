@@ -18,6 +18,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r11
         changes seen, pit
         uses    words, depth
+        asks    write
     public total(rdi n: i64)
         returns rax i64
         changes rdi
@@ -25,6 +26,7 @@ functions
     public lonely()
         returns rax i64
         changes rcx, rdx, rsi, rdi, r11
+        asks    write
     half(rdi n: i64)
         returns rax i64
         changes rdi
@@ -36,8 +38,8 @@ function shout {
     add times, seen
     mov dig(depth), pit[1]
     mov words[1], w
-    call write(1, w, 2)
-    call write(1, floor)
+    mov ask write(1, w, 2), _
+    mov ask write(1, floor), _
 }
 
 function total {
@@ -47,7 +49,7 @@ function total {
 }
 
 function lonely {
-    call write(1, "never\n")
+    mov ask write(1, "never\n"), _
     return fill_in(4)
 }
 

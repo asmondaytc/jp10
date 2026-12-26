@@ -85,6 +85,7 @@ functions
         uses    work_s, work_o
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
         changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        asks    fork, rt_sigaction, rt_sigprocmask, wait4
     uses_library(rdi f: *File, rsi unit: reads *u8, rdx lib: *File)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
@@ -94,7 +95,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8, r9
     uses_in(rdi f: *File, rsi name: reads *u8, rdx np: *i64)
         returns rax lines: *i64
-        uses    sections, askcall_on
+        uses    sections
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
     show_line(rdi s: *u8, rsi n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
@@ -113,11 +114,13 @@ functions
         uses    work_check
         changes named, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6
         changes xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        asks    fork, rt_sigaction, rt_sigprocmask, wait4
     one_library(rdi lib: *File, rsi fs: *Found, rdx name: reads *u8, rcx check: i64, r8 me: reads *u8)
         returns rax yes: i64
-        uses    sections, kinds, work_check, askcall_on
+        uses    sections, kinds, work_check
         changes named, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
         changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        asks    fork, rt_sigaction, rt_sigprocmask, wait4
     uses_it(rdi f: *File, rsi lib: *File)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
@@ -692,9 +695,11 @@ function uses_in {
           rax y    : i64
           rcx k    : i64
           rcx outp : *i64
+          rdi ch   : u8
     stack nm   : reads *u8
           np0  : *i64
           in_data : i64                 # in the data section
+          at   : i64                    # the line of the word
 
     preserve rbx, rbp, r12-r15 {
         mov f, f0
@@ -741,15 +746,38 @@ function uses_in {
             if w.before = '.' || w.after = ':' { continue }
             # NAME = in data is a field, but : TYPE = and *TYPE = are not.
             if in_data = 1 && w.after = '=' && w.before != ':' && w.before != '*' { continue }
+            mov is_name(f0, w, nm), y
+            if y = 0 { continue }
             # ask NAME(...) is the kernel's, whatever else has the name.
-            if askcall_on = 1 && w.after = '(' && i > 0 {
+            if w.before = 'a' && w.after = '(' && i > 0 {
                 sub sizeof(Word), w
                 mov is_name(f0, w, "ask"), y
                 add sizeof(Word), w
                 if y != 0 { continue }
             }
-            mov is_name(f0, w, nm), y
-            if y = 0 { continue }
+            # So is a name after asks, in the same line.
+            mov w.line, at
+            mov i, k
+            mov 0, y
+            loop {
+                if k = 0 { break }
+                dec k
+                sub sizeof(Word), w
+                cmp at, w.line
+                jne break
+                preserve rcx { mov is_name(f0, w, "asks"), y }
+                if y = 0 { continue }
+                fit w.after, ch
+                je { trap }
+                preserve rcx { mov letter_kind(ch), y }
+                if y = 1 { break }
+                mov 0, y
+            }
+            mov f0.words, w
+            mov i, k
+            imul sizeof(Word), k
+            add k, w
+            if y != 0 { continue }
             mov w.line, k
             if n > 0 && list[n - 1] = k { continue }
             mov k, list[n]

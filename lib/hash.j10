@@ -54,6 +54,7 @@ functions
                                        # noticed only if it took more than one read
         changes rcx, rdx, rsi, rdi, r8-r11
         changes chunk, state, info
+        asks    close, open
 
     # ---- the library's own ----
     stripes(rdi h: *Hash, rsi p: reads *u8, rdx n: i64)    # n a multiple of 32
@@ -372,7 +373,7 @@ function hash_file {
         mov path, where
         mov limit, lim
         mov limit, left
-        mov open(path, O_RDONLY), fd
+        mov ask open(path, O_RDONLY), fd
         cmp 0, fd
         jge {                          # opened: skip
             mov fd, status
@@ -393,7 +394,7 @@ function hash_file {
                 mov file_info_follow(where, ip), s
                 if s < 0 {
                     mov s, got         # kept across close
-                    call close(fd)
+                    mov ask close(fd), _
                     mov got, status
                     return
                 }
@@ -403,7 +404,7 @@ function hash_file {
             mov file_read_full(fd, q, ask), got
             cmp 0, got
             jge {                      # read: skip
-                call close(fd)
+                mov ask close(fd), _
                 mov got, status
                 return
             }
@@ -416,11 +417,11 @@ function hash_file {
             jl break                   # the end of the file
         }
         if looked = 0 {                # one read: taken as it came
-            call close(fd)
+            mov ask close(fd), _
         } else {
             lea info, ip
             mov file_same(fd, ip), got
-            call close(fd)
+            mov ask close(fd), _
             cmp 0, got
             je {                       # the same: skip
                 mov got, status

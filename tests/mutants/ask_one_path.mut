@@ -1,0 +1,7 @@
+# Where two paths meet, only the results of the first are kept.
+file regcheck.c
+old
+    out.asks = all_asks(a.asks, b.asks);
+new
+    out.asks = a.asks;
+end

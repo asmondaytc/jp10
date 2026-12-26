@@ -1,0 +1,2 @@
+tests/errors/parse_drop_as.j10:13: error: a result that is dropped has no type
+    Write: mov ask close(...), _

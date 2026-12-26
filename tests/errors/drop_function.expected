@@ -1,0 +1,2 @@
+tests/errors/drop_function.j10:16: error: _ is only for the result of an ask
+    Write: call f(...)

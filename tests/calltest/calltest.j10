@@ -224,7 +224,7 @@ function start {
 
     # the kernel, and print
     mov 0, yes
-    if close(-1) = -9 { mov 1, yes }
+    if ask close(-1) = -9 { mov 1, yes }
     call said("a system call", yes)
     mov 0, yes
     if print("n is ", n, "\n") = 0 && eprint("") = 0 { mov 1, yes }

@@ -1,0 +1,2 @@
+tests/errors/parse_ask_print.j10:13: error: print is a function, not a system call
+    Write: call print(...)

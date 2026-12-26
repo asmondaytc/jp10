@@ -1,0 +1,2 @@
+tests/errors/asks_missing_two.j10:16: error: f calls h, which asks for close, but close is not in the asks of f
+    Add a line to f: asks close

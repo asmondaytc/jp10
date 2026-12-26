@@ -1,0 +1,2 @@
+tests/errors/parse_asks_twice_lines.j10:8: error: read is listed twice in the asks of f
+    Remove one of them.

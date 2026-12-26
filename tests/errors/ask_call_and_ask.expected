@@ -1,0 +1,2 @@
+tests/errors/ask_call_and_ask.j10:16: error: a test can have a call on one side only, not f(...) and ask getpid(...)
+    The first result would need a hidden place to wait.  Keep it: mov f(...), x

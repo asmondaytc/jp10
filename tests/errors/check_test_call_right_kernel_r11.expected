@@ -1,2 +1,2 @@
-tests/errors/check_test_call_right_kernel_r11.j10:38: error: zi is in r11, which getppid on line 38 destroys
+tests/errors/check_test_call_right_kernel_r11.j10:39: error: zi is in r11, which getppid on line 39 destroys
     Put it in a register getppid keeps, such as rbx, or preserve it first.

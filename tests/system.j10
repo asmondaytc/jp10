@@ -14,22 +14,23 @@ function start {
           r13 ppid  : i32
           r14 uid   : u32
 
-    mov getpid(), pid
+    mov ask getpid(), pid
     cmp 0, pid
     jg { call exit(1) }            # a process id is above 0
-    mov getppid(), ppid
+    mov ask getppid(), ppid
     cmp pid, ppid
     jne { call exit(2) }           # the parent is another process
-    mov getuid(), uid              # any value is a user id
+    mov ask getuid(), uid
+    if ask getuid() != uid { call exit(6) }    # the same user, asked again
 
     mov 1, fd                      # standard output
-    mov dup(fd), copy
+    mov ask dup(fd), copy
     cmp 2, copy
     jg { call exit(3) }            # a new file number, above 2
-    mov close(copy), fd
+    mov ask close(copy), fd
     cmp 0, fd
     je { call exit(4) }            # closed without an error
-    mov close(copy), fd
+    mov ask close(copy), fd
     cmp 0, fd
     jl { call exit(5) }            # closing it again is an error
     call exit(0)

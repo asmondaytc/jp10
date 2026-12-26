@@ -1,0 +1,16 @@
+program bad
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs rbx a : i64
+         rcx c : i64
+
+    mov 1, c
+    mov ask getpid(), _
+    mov c, a
+    call exit(0)
+}

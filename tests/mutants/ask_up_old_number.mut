@@ -1,0 +1,7 @@
+# jp10 upgrade prints the line numbers of the old file.
+file asks.c
+old
+            snprintf(where, sizeof where, ":%d: new line: ", line++);
+new
+            snprintf(where, sizeof where, ":%d: new line: ", line);
+end

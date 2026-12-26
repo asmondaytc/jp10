@@ -7,6 +7,6 @@ functions
 code
 function start {
     loop {
-        call write(1, "y\n")
+        mov ask write(1, "y\n"), _
     }
 }

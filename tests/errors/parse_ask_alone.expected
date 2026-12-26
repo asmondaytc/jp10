@@ -1,0 +1,2 @@
+tests/errors/parse_ask_alone.j10:13: error: expected a system call after ask, found the end of the line
+    Write it as: ask write(1, text, length)

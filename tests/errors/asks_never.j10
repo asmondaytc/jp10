@@ -1,0 +1,11 @@
+program bad
+
+functions
+    start()
+    gone()
+        returns never
+        asks    read
+
+code
+function gone { call exit(1) }
+function start { call exit(0) }

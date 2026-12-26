@@ -651,7 +651,7 @@ for name in none.j10 p.c .; do
 done
 on "$tr" notes --check p.j10 > "$t/out" 2> "$t/err"
 is "--check: status" 1 $?
-is "--check" "jp10: error: --check works with build, run and asm, not notes
+is "--check" "jp10: error: --check works with build, run, asm and asks, not notes
     Write it as: jp10 build --check FILE" "$(cat "$t/err")"
 for words in "" "p.j10 p.j10"; do
     on "$tr" notes $words > "$t/out" 2> "$t/err"

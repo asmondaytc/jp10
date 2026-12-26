@@ -1,0 +1,7 @@
+# jp10 asks leaves out call exit.
+file asks.c
+old
+        if (s->kind == S_CALL && s->decl->is_syscall && (s->is_ask || !any_c(c)))
+new
+        if (s->kind == S_CALL && s->decl->is_syscall && (s->is_ask || any_c(c)))
+end

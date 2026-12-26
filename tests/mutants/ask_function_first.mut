@@ -1,0 +1,7 @@
+# ask connect(...) with a function connect is that function.
+file check.c
+old
+        d = sys;
+new
+        d = d != NULL ? d : sys;
+end

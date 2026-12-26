@@ -21,6 +21,8 @@ return function(J)
     "callback", "offsetof", "trap",
     "cvttsd2si", "cvttss2si", "cvtsd2si", "cvtss2si", "ud2",
   }
+  -- Words that are the language's only where they stand: names elsewhere.
+  local statements = { "ask", "asks" }
   local instructions = {
     "inc", "dec", "neg", "not",
     "mov", "add", "sub", "and", "or", "xor", "cmp", "test",
@@ -45,6 +47,7 @@ return function(J)
 
   local symbols = {}
   for _, w in ipairs(keywords) do symbols[w] = "keyword" end
+  for _, w in ipairs(statements) do symbols[w] = "keyword" end
   for _, w in ipairs(instructions) do symbols[w] = "function" end
   for _, w in ipairs(jumps) do symbols[w] = "operator" end
   for _, w in ipairs(types) do symbols[w] = "keyword2" end

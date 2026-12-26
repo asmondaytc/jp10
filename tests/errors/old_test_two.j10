@@ -1,0 +1,18 @@
+program bad
+use print
+
+functions
+    start()
+    f(rdi n: i64)
+        returns rax i64
+
+code
+function f { return n }
+function start {
+    regs rbx a : i64
+         r12 b : i32
+
+    mov 1, a
+    if getpid() = f(a) { inc a }
+    call exit(0)
+}

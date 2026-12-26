@@ -252,7 +252,7 @@ static void dump_side(const Arg *a, const Stmt *call, int d)
         return;
     }
     indent(d);
-    printf("call %d %s\n", call->line, call->callee);
+    printf("%s %d %s\n", call->is_ask ? "ask" : "call", call->line, call->callee);
     dump_given(call, d + 1);
 }
 
@@ -338,6 +338,10 @@ static void dump_decl_body(const Decl *decl, int d)
         indent(d);
         printf("reads %s\n", reg_word(decl->reads[i]));
     }
+    for (i = 0; i < decl->nasks; i++) {
+        indent(d);
+        printf("asks %s %d\n", decl->asks[i].name, decl->asks[i].line);
+    }
 }
 
 static void dump_decl(const char *kind, const Decl *decl, int with_number)
@@ -368,12 +372,18 @@ static void dump_stmt(const Stmt *s, int d)
     indent(d);
     printf("stmt %d ", s->line);
     if (s->kind == S_CALL) {
-        printf("call %s\n", s->callee);
+        printf("%s %s\n", s->is_ask ? "ask" : "call", s->callee);
         dump_given(s, d + 1);
         if (s->has_dest) {
             indent(d + 1);
             printf("dest\n");
             dump_arg(&s->dest, d + 2);
+        }
+        if (s->dropped) {
+            indent(d + 1);
+            printf("dest\n");
+            indent(d + 2);
+            printf("drop\n");
         }
     } else if (s->kind == S_OP) {
         printf("op %s", s->op);

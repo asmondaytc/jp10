@@ -1,9 +1,9 @@
 # What a call in a test changes is not looked at.
 file regcheck.c
 old
-        if (c->call[i] != NULL)
+        if (c->call[i] != NULL) {
             walk_block(w, c->call[i], st);
 new
-        if (c->call[i] != NULL)
+        if (c->call[i] != NULL) {
             (void)w;
 end

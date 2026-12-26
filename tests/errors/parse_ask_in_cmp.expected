@@ -1,0 +1,2 @@
+tests/errors/parse_ask_in_cmp.j10:13: error: only mov can keep the result of an ask
+    Write: mov ask getpid(...), x, and then use x.

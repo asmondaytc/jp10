@@ -18,10 +18,10 @@
 # u64, char i8, const char * reads *u8, void * *u8, a function pointer
 # callback.  "reads" is a promise JP10 cannot check for C (chapter 2).
 #
-# Left out: exit, which a program that uses C reaches through the
-# system call's own name, and C's other functions with system call
-# names (write, read, open, close ...), whose system calls are already
-# there.  div is an instruction name; ldiv likewise needs a struct
+# Left out: exit, as call exit(...) is C's exit already, and C's other
+# functions with system call names (write, read, open, close ...), which
+# ask gives without C: ask write(...).  A program that wants C's own can
+# declare it, in a library of its own.  div is an instruction name; ldiv likewise needs a struct
 # passed whole (stage 10).  FILE * functions such as fprintf need
 # stdout and stderr, which are C variables, not functions: use print
 # and eprint, or printf for standard output.

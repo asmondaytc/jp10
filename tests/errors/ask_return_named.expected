@@ -1,0 +1,2 @@
+tests/errors/ask_return_named.j10:12: error: g has a named result, r, so return takes no value
+    Write: mov ask getpid(...), r, and then return.

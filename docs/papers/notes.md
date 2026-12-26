@@ -104,7 +104,7 @@ It comes with `ask`, and not before. A system call in the `asks` of a function t
 
 The rules are those of the warning in the paper on `ask`, `NAME is in the asks of F, but F never asks for it`, to the letter. The warning stays, and the note is counted as well, as for `uses` and `changes`.
 
-**Functions that call each other** follow the rule for groups above. A name in `asks` counts where the function asks for it itself, or calls a function outside the group that lists it. A call inside the group counts only where the called function was found to ask for it. So when `even` and `odd` call each other, both list `close` and nobody asks for it, both are listed, and each warning names both lists: `Remove it from the lists of even and odd together, as they call each other.`
+**Functions that call each other** follow the rule for groups above. A name in `asks` counts where the function asks for it itself, or calls a function outside the group that lists it. A call inside the group counts only where the called function was found to ask for it. So when `even` and `odd` call each other, both list `close` and nobody asks for it, both are listed, and each warning names both lists. Its second line is that of the paper on `ask`: `Remove it from the lists of even and odd together, as they call each other.  What JP10's own libraries ask for is not listed.`
 
 ### data never read
 

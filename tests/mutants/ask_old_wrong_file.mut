@@ -1,0 +1,7 @@
+# The message about an old call names the program for jp10 upgrade.
+file check.c
+old
+             s->callee, before, s->callee, after, ctx->path);
+new
+             s->callee, before, s->callee, after, "p.j10");
+end

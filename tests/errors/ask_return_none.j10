@@ -1,0 +1,19 @@
+program bad
+use print
+
+functions
+    start()
+    g()
+        changes rax, rcx, r11
+        asks    getpid
+
+code
+function g { return ask getpid() }
+function start {
+    regs rbx a : i64
+         r12 b : i32
+
+    mov 1, a
+    call g()
+    call exit(0)
+}

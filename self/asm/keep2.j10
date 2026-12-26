@@ -6,6 +6,7 @@ functions
     twice(rdi n: i64)
         returns rax i64
         changes seen
+        asks    write
     start()
 
 code

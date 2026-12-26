@@ -1,0 +1,8 @@
+program bad
+
+functions
+    asks read
+    start()
+
+code
+function start { call exit(0) }

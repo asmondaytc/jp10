@@ -1,0 +1,2 @@
+tests/errors/ask_two_asks.j10:13: error: a test can have a call on one side only, not ask getpid(...) and ask getppid(...)
+    The first result would need a hidden place to wait.  Keep it: mov ask getpid(...), x

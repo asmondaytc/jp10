@@ -58,44 +58,62 @@ buffers out : Out                       # standard output
 functions
     public print_text(rdi s: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+        asks    write
     public print_i64(rdi n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+        asks    write
     public print_u64(rdi n: u64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+        asks    write
     public print_char(rdi c: u64)                    # prints the low byte
         changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+        asks    write
     public print_hex(rdi n: u64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+        asks    write
     public print_i64_width(rdi n: i64, rsi cols: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+        asks    write
     public print_u64_width(rdi n: u64, rsi cols: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+        asks    write
     public print_end()
         returns rax status: i64                      # 0, or the first -errno
         changes rcx, rdx, rsi, rdi, r8-r11, out
+        asks    write
     public print_bytes(rdi p: reads *u8, rsi n: i64) # n bytes, zero bytes included;
                                                      # n of 0 or less: nothing
         changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+        asks    write
 
     public eprint_text(rdi s: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, err
+        asks    write
     public eprint_i64(rdi n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, err
+        asks    write
     public eprint_u64(rdi n: u64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, err
+        asks    write
     public eprint_char(rdi c: u64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, err
+        asks    write
     public eprint_hex(rdi n: u64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, err
+        asks    write
     public eprint_i64_width(rdi n: i64, rsi cols: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, err
+        asks    write
     public eprint_u64_width(rdi n: u64, rsi cols: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, err
+        asks    write
     public eprint_end()
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11, err
+        asks    write
     public eprint_bytes(rdi p: reads *u8, rsi n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, err
+        asks    write
 
 
     # Decimals (stage 8).  Plain: the shortest digits that read back as
@@ -103,35 +121,45 @@ functions
     public print_f64(xmm0 x: f64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes out, nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dl, dh, dc, du
+        asks    write
     public print_f64_places(xmm0 x: f64, rdi places: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes out, nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dc
+        asks    write
     public print_f32(xmm0 x: f32)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes out, nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dl, dh, dc, du
+        asks    write
     public print_f32_places(xmm0 x: f32, rdi places: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes out, nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dc
+        asks    write
     public eprint_f64(xmm0 x: f64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes err, nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dl, dh, dc, du
+        asks    write
     public eprint_f64_places(xmm0 x: f64, rdi places: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes err, nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dc
+        asks    write
     public eprint_f32(xmm0 x: f32)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes err, nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dl, dh, dc, du
+        asks    write
     public eprint_f32_places(xmm0 x: f32, rdi places: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes err, nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dc
+        asks    write
 
     # The work for decimals, for either output.
     put_shortest(rdi bits: u64, rsi size: i64, r9 o: *Out)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dl, dh, dc, du
+        asks    write
     put_places(rdi bits: u64, rsi size: i64, rdx places: i64, r9 o: *Out)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dc
+        asks    write
     # Take a decimal of SIZE bits apart into dsign, dmant, dexp and dedge:
     # 0 a number, 1 zero, 2 infinity, 3 not a number.
     decode(rdi bits: u64, rsi size: i64)
@@ -155,22 +183,30 @@ functions
     # power of ten of the first digit.
     put_number(rdi s: reads *u8, rsi n: i64, rdx e10: i64, r9 o: *Out)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        asks    write
 
     # The work, for either output.
     put_text(rdi s: reads *u8, r9 o: *Out)
         changes rax, rcx, rdx, rsi, rdi, r8, r11
+        asks    write
     put_byte(rdi c: u8, r9 o: *Out)
         changes rax, rcx, rdx, rsi, rdi, r8, r11
+        asks    write
     put_bytes(rdi p: reads *u8, rsi n: i64, r9 o: *Out)
         changes rax, rcx, rdx, rsi, rdi, r8, r11
+        asks    write
     put_signed(rdi n: i64, r8 cols: i64, r9 o: *Out)
         changes rax, rcx, rdx, rsi, rdi, r8, r10, r11
+        asks    write
     put_digits(rdi n: u64, rsi sign: u8, r8 cols: i64, r10 base: u8, r9 o: *Out)
         changes rax, rcx, rdx, rsi, rdi, r8, r11
+        asks    write
     put_low_byte(rdi c: u64, r9 o: *Out)
         changes rax, rcx, rdx, rsi, rdi, r8, r11
+        asks    write
     flush(r9 o: *Out)
         changes rax, rcx, rdx, rsi, rdi, r8, r11
+        asks    write
     c fflush(stream: *u8) returns i32   # C's own: empties its buffers
 
 code
@@ -533,7 +569,7 @@ function flush {
     loop {
         cmp 0, left
         jle break                       # all written
-        mov write(o.fd, at, left), sent
+        mov ask write(o.fd, at, left), sent
         cmp 0, sent
         jg {                            # wrote some: skip the error
             cmp 0, sent

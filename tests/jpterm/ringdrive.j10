@@ -39,6 +39,7 @@ buffers ring  : Ring
 functions
     give(rdi p: reads *u8, rsi n: i64)             # to standard output, all of it
         changes rax, rcx, rdx, rsi, rdi, r11
+        asks    write
     take(rdi p: *u8, rsi n: i64)       # from standard input; it ends when that does
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     start(r14 argc: i64, r15 argv: **u8)
@@ -55,7 +56,7 @@ function give {
         loop {
             cmp 0, left
             jle break
-            mov write(1, from, left), r
+            mov ask write(1, from, left), r
             if r <= 0 { call exit(1) }
             add r, from
             sub r, left

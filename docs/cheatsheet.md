@@ -143,6 +143,18 @@ preserve rcx, rdx { ... }            # put back at every way out
 - `r11` is the scratch register for memory to memory, so a function that uses it lists it in `changes`.
 - Lists of registers may use ranges: `changes rax, r8-r11, xmm0-xmm3`.
 
+## Asking the kernel
+
+```
+mov ask open(path, O_RDONLY), fd     # keep the result
+if ask close(fd) < 0 { ... }         # only test it
+mov ask close(fd), _                 # drop it on purpose
+ask close(fd)                        # drop it, with a warning
+```
+
+- The function lists what it asks for, after `changes`: `asks    open, close`. What JP10's own libraries ask for is not listed, nor `exit`.
+- To end the program, `call exit(0)`. `jp10 upgrade FILE` writes `ask` into an older file.
+
 ## Printing and text
 
 ```
@@ -229,4 +241,4 @@ use gtk3                                 # windows, buttons, text: docs/gtk.md
 | `jp10 learn FILE.c` | C as gcc compiled it, in JP10 |
 | `jp10 header NAME HEADER [PKG]` | A description file for a C library |
 | `jp10 header --again FILE` | That description file again, for the version installed |
-| `jp10 --version` | `JP10 1.4`. From 1.0 on, nothing already written breaks, but for two things: a new reserved name may clash with yours, and what only a bug let through may be refused |
+| `jp10 --version` | `JP10 1.4`. Code you have written keeps building; `jp10 upgrade` handles the rare change that affects it |

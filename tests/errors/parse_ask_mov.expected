@@ -1,0 +1,2 @@
+tests/errors/parse_ask_mov.j10:13: error: mov comes before ask
+    Write: mov ask read(...), n

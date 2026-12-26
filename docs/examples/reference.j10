@@ -10,6 +10,8 @@ data    options : Option[2] = {
         origin  : Corner = { }
         big : i64 = 300
 
+buffers buf : u8[4096]
+
 text    help_name = "help"
 
 functions
@@ -17,6 +19,10 @@ functions
         changes rax
     days_in(rdi month: i64)
         returns rax days: i64
+    pass_on(r12 fd: i32)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r11, rbx, buf
+        asks    close, read, write
 
     start()
 
@@ -41,6 +47,16 @@ function days_in {
     }
 }
 
+function pass_on {
+    regs  rbx n : i64
+
+    mov ask read(fd, buf, 4096), n
+    if n < 0 { return n }
+    if ask write(1, buf, n) != n { return -1 }
+    mov ask close(fd), _
+    return n
+}
+
 function start {
     regs  rbx small : i32
           rdi bits  : u64
@@ -60,5 +76,6 @@ function start {
     if days_in(4) = 30 && big > days_in(2) {
         call f()
     }
+    if pass_on(-1) != -9 { call exit(3) }        # no such file
     call exit(0)
 }

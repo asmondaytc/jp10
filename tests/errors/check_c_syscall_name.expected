@@ -1,2 +1,2 @@
-tests/errors/check_c_syscall_name.j10:5: error: write is the name of a system call
-    The system call is there already: leave this line out.  (In a program that uses C, exit is C's exit.)
+tests/errors/check_c_syscall_name.j10:5: error: exit is C's exit already
+    Leave this line out, and write: call exit(...)

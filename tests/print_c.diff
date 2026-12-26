@@ -10,9 +10,9 @@
 > # failed write is still noticed.  The contract of every function is the
 > # same as print's: flush keeps the registers fflush would destroy.
 > #
-166a174
+202a210
 >     c fflush(stream: *u8) returns i32   # C's own: empties its buffers
-519a528,530
+555a564,566
 >     preserve r9, r10, xmm0-xmm15 {
 >         call fflush(0)                  # C's buffers first: every stream
 >     }

@@ -7,6 +7,6 @@ functions
 code
 function start {
     loop {
-        call getpid()
+        mov ask getpid(), _
     }
 }

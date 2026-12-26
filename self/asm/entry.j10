@@ -13,6 +13,6 @@ function start {
     mov count, room
     mov list[0], p
     if room > 1 { mov list[1], p }
-    call write(1, p, 1)
+    mov ask write(1, p, 1), _
     call exit(0)
 }

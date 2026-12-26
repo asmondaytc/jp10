@@ -1,0 +1,2 @@
+tests/errors/ask_exit_group_keep.j10:13: error: exit_group never returns, so it has no result to keep
+    Write: ask exit_group(...)

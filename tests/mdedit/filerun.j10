@@ -109,7 +109,7 @@ function start {
     mov str_compare(cmd, "changed"), t
     if t = 0 {
         lea one, p1
-        call read(0, p1, 1)
+        mov ask read(0, p1, 1), _
         mov doc_changed(), s
         call print(s, "\n")
     }

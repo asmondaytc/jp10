@@ -1,6 +1,6 @@
 # Getting started with JP10
 
-This guide builds eleven programs, each adding a few ideas. It assumes you have seen some assembly language before, but not JP10. It goes with the version of JP10 it comes with (`jp10 --version`); older ones refuse some of it, such as a call in a test. From 1.0 on, nothing already written breaks, with two exceptions that the [reference](reference.md) gives, so what you write here keeps building with later versions.
+This guide builds eleven programs, each adding a few ideas. It assumes you have seen some assembly language before, but not JP10. It goes with the version of JP10 it comes with (`jp10 --version`); older ones refuse some of it, such as `ask` and a call in a test. What you write here keeps building with later versions; the [reference](reference.md) says what happens when a change does affect it.
 
 ## 1. Hello
 
@@ -16,7 +16,7 @@ functions
 
 code
 function start {
-    call write(1, "Hello World\n")
+    mov ask write(1, "Hello World\n"), _
     call exit(0)
 }
 ```
@@ -26,7 +26,9 @@ Run it with `jp10 run hello.j10`.
 - **`program hello`** is always the first line.
 - **`functions`** lists every function in the file. `start` is where a program begins.
 - **`code`** holds the functions themselves.
-- **`write` and `exit`** are Linux system calls. The 1 means standard output. `write` also needs a length, and JP10 fills it in from the string.
+- **`ask`** is how a program asks Linux for something: a system call. `write` is one. The 1 means standard output. It also needs a length, and JP10 fills it in from the string.
+- **`mov ask ..., _`** says that you do not want the answer, which is how many bytes were written. A plain `ask write(...)` does the same, with a warning that nothing checks the result. Program 5 does check it.
+- **`call exit(0)`** ends the program. `call` is for functions, and `exit` goes with them.
 - **`start` must end the program itself.** Leave out `call exit(0)` and you get an error instead of a crash.
 
 Now run `jp10 asm hello.j10`. You see each of your lines with the real assembly under it. Nothing else is in this program.
@@ -257,12 +259,12 @@ function copy {
           rax sent : i64
 
     loop {
-        mov read(fd, buf, BUFSIZE), left
+        mov ask read(fd, buf, BUFSIZE), left
         cmp 0, left
         jg { return left }         # got data: skip the return
         lea buf, at
         loop {
-            mov write(1, at, left), sent
+            mov ask write(1, at, left), sent
             cmp 0, sent
             jge { return sent }    # no error: skip the return
             add sent, at
@@ -272,9 +274,11 @@ function copy {
 }
 ```
 
-**`read` fills `buf`** and says how many bytes it got. Zero is the end of the file, and a negative number is an error. Both leave through the same `return`.
+**`mov ask read(...), left`** keeps the answer. `read` fills `buf` and says how many bytes it got. Zero is the end of the file, and a negative number is an error. Both leave through the same `return`.
 
 **`write` may not take everything.** A pipe can accept part of it. So the inner loop moves `at` forward by what was sent, takes that off `left`, and goes back if any remains. `sub` sets the flags, so the jump needs no `cmp`.
+
+**`copy` says what it asks for.** Its declaration has a line `asks read, write`, beside `changes`. Leave a name out and `jp10` tells you which.
 
 **An array’s name is its address** when a function expects a pointer. That is why `read` can be given `buf` directly.
 

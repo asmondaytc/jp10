@@ -8,9 +8,9 @@ functions
 
 code
 function start {
-    call write(1, greeting)                 # the length comes from greeting
-    call write(1, short, 4)                 # a written length is used as it is
-    call write(1, "\n", 1)
-    call write(1, greeting, greeting.len)   # the same, with .len
+    mov ask write(1, greeting), _          # the length comes from greeting
+    mov ask write(1, short, 4), _          # a written length is used as it is
+    mov ask write(1, "\n", 1), _
+    mov ask write(1, greeting, greeting.len), _   # the same, with .len
     call exit(7)
 }

@@ -1,0 +1,8 @@
+# A callback handed to C asks for nothing.
+file check.c
+old
+                    vw->handed_to = s->decl;
+                    ask_through(vw, s->values[j].func, s->line);
+new
+                    vw->handed_to = s->decl;
+end

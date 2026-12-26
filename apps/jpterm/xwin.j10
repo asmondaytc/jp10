@@ -130,35 +130,43 @@ functions
     public win_open(rdi env: reads *reads *u8, rsi title: reads *u8, rdx wide: i32, rcx high: i32, r8 back_color: u32)
         returns rax status: i64        # 0, or below 0: win_why says why
         changes rcx, rdx, rsi, rdi, r8-r11, fore, back, arrows, now_wide, now_high, x_screen, window, gc, protocols, delete, net_name, utf8
+        asks    close, connect, fcntl, poll, read, sendto, socket, uname
     public win_close()                 # and the connection; safe twice
         changes rax, rcx, rdi, r11
+        asks    close
     public win_why()
         returns rax reads *u8
     public win_title(rdi title: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    x_screen, window, net_name, utf8
+        asks    poll, read, sendto
     public win_fill(rdi x: i32, rsi y: i32, rdx wide: i32, rcx high: i32, r8 color: u32)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, fore, back
         uses    x_screen, gc, window
+        asks    poll, read, sendto
     # n characters, each FONT_WIDE by FONT_HIGH, the first with its top left
     # corner at x and y.
     public win_chars(rdi x: i32, rsi y: i32, rdx chars: reads *u32, rcx n: i64, r8 color: u32, r9 behind: u32, r10 style: i32)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, fore, back
         uses    x_screen, gc, window, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows
+        asks    poll, read, sendto
     # The same for a text in UTF-8.  What is not UTF-8 is shown as U+FFFD.
     public win_text(rdi x: i32, rsi y: i32, rdx s: reads *u8, r8 color: u32, r9 behind: u32, r10 style: i32)
         returns rax n: i64             # how many characters
         changes rcx, rdx, rsi, rdi, r8-r11, letters, fore, back
         uses    x_screen, gc, window, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows
+        asks    poll, read, sendto
     public win_show()                  # all that was drawn goes out now
         returns rax i64                # 0, or below 0: the server has gone
         changes rcx, rdx, rsi, rdi, r8-r11
+        asks    poll, read, sendto
     # The next thing that happened.  Waits timeout ms for it: 0 not at all,
     # -1 for ever.
     public win_event(rdi ev: *WinEvent, rsi timeout: i32)
         returns rax kind: i64          # below 0: win_why says why, and it is over
         changes rcx, rdx, rsi, rdi, r8-r11, now_wide, now_high
         uses    keysym_from, keysym_char, arrows, protocols, delete, x_screen, window
+        asks    poll, read, sendto
     # The window's number, for xclip, and which events come for it.
     public win_id()
         returns rax u32
@@ -180,22 +188,27 @@ functions
     set_colors(rdi color: u32, rsi behind: u32)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, fore, back
         uses    x_screen, gc
+        asks    poll, read, sendto
     public win_atom(rdi name: reads *u8, rsi out: *u32)      # the server's number for a name
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         uses    x_screen
+        asks    poll, read, sendto
     put_bytes(rdi to: *u8, rsi from: reads *u8, rdx n: i64)
         changes rax, rdx, rsi, rdi
     property(rdi name: u32, rsi kind: u32, rdx bits: u8, rcx from: reads *u8, r8 n: i64, r9 how: u8)     # n bytes
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    x_screen, window
+        asks    poll, read, sendto
     read_keys()                        # the server's table of keys
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         uses    x_screen
+        asks    poll, read, sendto
     draw(rdi x: i32, rsi y: i32, rdx chars: reads *u32, rcx n: i64, r8 style: i32)   # up to MOST_CHARS
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    x_screen, window, gc, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows
+        asks    poll, read, sendto
     from_i64(rdi v: i64)               # for a place in the window; far outside: 32767 at most
         returns rax i16
         changes rdi, r11

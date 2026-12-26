@@ -1,0 +1,2 @@
+tests/errors/ask_drops_rax.j10:14: error: c is in rcx, which getpid on line 13 destroys
+    Put it in a register getpid keeps, such as rbx, or preserve it first.

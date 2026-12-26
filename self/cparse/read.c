@@ -497,6 +497,7 @@ TokenList read_tokens(const Source *src)
             while (is_word_char((unsigned char)*p))
                 p++;
             t.text = xstrndup(start, (size_t)(p - start));
+            t.at = (size_t)(start - src->text);
             add_token(&list, t);
         } else if (isdigit(c)) {
             add_token(&list, read_number(src->path, &p, line));

@@ -297,10 +297,10 @@ int main(int argc, char **argv)
             snprintf(jpath, sizeof jpath, "v%d[1]", k);
             set_numbers(j, c, k, jpath);
             fprintf(j, "    lea v%d, p%d\n", k, k);
-            fprintf(j, "    call write(1, p%d as *u8, sizeof(S%d) * 2)\n", k, k);
+            fprintf(j, "    mov ask write(1, p%d as *u8, sizeof(S%d) * 2), _\n", k, k);
             fprintf(j, "    mov sizeof(S%d), size\n", k);
             fprintf(j, "    lea size, size_at\n");
-            fprintf(j, "    call write(1, size_at as *u8, 8)\n");
+            fprintf(j, "    mov ask write(1, size_at as *u8, 8), _\n");
             fprintf(c, "    fwrite(v%d, sizeof v%d, 1, stdout);\n", k, k);
             fprintf(c, "    size = sizeof(struct S%d);\n", k);
             fprintf(c, "    fwrite(&size, 8, 1, stdout);\n");
@@ -309,7 +309,7 @@ int main(int argc, char **argv)
                     continue;           /* named padN in C */
                 fprintf(j, "    mov offsetof(S%d, f%d), size\n", k, i);
                 fprintf(j, "    lea size, size_at\n");
-                fprintf(j, "    call write(1, size_at as *u8, 8)\n");
+                fprintf(j, "    mov ask write(1, size_at as *u8, 8), _\n");
                 fprintf(c, "    size = offsetof(struct S%d, f%d);\n", k, i);
                 fprintf(c, "    fwrite(&size, 8, 1, stdout);\n");
             }

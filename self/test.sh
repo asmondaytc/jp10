@@ -152,7 +152,9 @@ echo "else if"
 report etest 1
 echo "a call in a test"
 report qtest 1
+echo "jp10 notes"
 report ntest 1
+echo "ask and asks"
 report ktest 1
 echo "loops in loops, 5,000 deep, and div with decimals"
 report xtest 1

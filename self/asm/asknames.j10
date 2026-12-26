@@ -1,0 +1,39 @@
+# ask and asks as the names of functions, which they may be
+program asknames
+use print
+
+data    total : i64 = 0
+
+functions
+    ask(rdi n: i64)
+        returns rax i64
+    asks()
+        returns rax i64
+        changes rcx, r11, rdi, total
+        asks    getpid
+    start()
+
+code
+function ask { return n }
+
+function asks {
+    regs rax seen : i64
+         rdi n   : i64
+
+    mov ask getpid(), seen
+    if seen = 0 { return 0 }
+    mov 5, n
+    mov n, seen
+    add seen, total
+    if seen = 5 { return ask(n) }
+    return seen
+}
+
+function start {
+    regs rbx a : i64
+
+    mov asks(), a
+    if ask(3) = 3 { inc a }
+    call print(a, " ", total, "\n")
+    call exit(0)
+}

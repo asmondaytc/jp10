@@ -1,0 +1,7 @@
+# A library that lacks a line does not stop jp10 upgrade: its list grows, unwritten.
+file check.c
+old
+    if (vw->ctx->prog == upgrading) {
+new
+    if (upgrading != NULL) {
+end

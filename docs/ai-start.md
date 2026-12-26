@@ -120,7 +120,7 @@ mov 2, k                    # how far it is, as a number
 mov primes[k], x
 ```
 
-**7. Only `mov` and a test keep a call's result.** Calls do not nest, either.
+**7. Only `mov` and a test keep a result,** of a `call` or of an `ask`. They do not nest. A system call goes by `ask`, and the function that asks lists it: `asks getpid`.
 
 ```j10 wrong results
 add twice(4), total
@@ -130,6 +130,7 @@ add twice(4), total
 mov twice(4), x
 add x, sum
 if twice(4) > 7 { inc sum }
+mov ask getpid(), pid
 ```
 
 **8. A named result is filled; an unnamed one is returned.** `returns rax r: i64` wants `mov VALUE, r` and a bare `return`. `returns rax i64` wants `return VALUE`.
@@ -193,8 +194,6 @@ call print_end()
 ```j10 wrong chain
 if month = 0 { mov 31, long }
 if month = 1 { mov 28, long }
-if month = 2 { mov 31, long }
-if month = 3 { mov 30, long }
 ```
 
 ```j10

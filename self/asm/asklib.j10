@@ -1,0 +1,19 @@
+library asklib
+
+functions
+    # A function with the name of a system call: only ask calls the kernel
+    public getpid(rdi n: i64)
+        returns rax i64
+    public parent()
+        returns rax i64
+        changes rcx, r11
+        asks    getppid
+    public quit(rdi n: i32)
+        returns never
+
+code
+function getpid { return 7 }
+
+function parent { return ask getppid() }
+
+function quit { ask exit(n) }

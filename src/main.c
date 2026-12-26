@@ -13,6 +13,9 @@
  *                         it is used on LINE (for the editor's jump key)
  *   jp10 header NAME HEADER [PKG]   a description file for a C library,
  *                         to standard output (stage 8, header.c)
+ *   jp10 notes FILE   what the program has and does not need (notes.c)
+ *   jp10 upgrade FILE   ask for its system calls, written into FILE (asks.c)
+ *   jp10 asks FILE    all the program may ask the kernel for (asks.c)
  *
  * regs and asm take --text before FILE: the text comes from standard
  * input instead of the file, so the editor can ask about unsaved text.
@@ -26,7 +29,7 @@
  *                         is checked in a process of its own (fork), as
  *                         the check stops at its first error.
  *
- * build, run and asm also take --check before the file: array limits,
+ * build, run, asm and asks also take --check before the file: array limits,
  * signed overflow and shift counts are then tested while the program
  * runs (chapter 6).
  *
@@ -334,9 +337,6 @@ static void load_libraries(Program *prog, const char *path, const char *decl_pat
     }
 }
 
-/* Steps 1 and 2, with the declarations file and the libraries. */
-static Program *read_program(const char *path, Source **src_out);
-
 /* jp10 regs reads a library file too (stage 6): the debugger stops in
  * libraries. */
 static int allow_library = 0;
@@ -350,7 +350,7 @@ static Lowered *translate(const char *path, Source **src_out)
     return lower_program(prog);         /* step 4 */
 }
 
-static Program *read_program(const char *path, Source **src_out)
+Program *read_program(const char *path, Source **src_out)
 {
     const char *decl_path = getenv("JP10_SYSCALLS");
     Source *src, *decl_src;
@@ -1021,6 +1021,8 @@ static void usage(void)
           "       jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used\n"
           "       jp10 public LIBRARY                      a library's public declarations\n"
           "       jp10 notes FILE                         what the program has and does not need\n"
+          "       jp10 upgrade FILE                       write ask for the system calls in it\n"
+          "       jp10 asks [--check] FILE                all a program may ask the kernel for\n"
           "       jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled\n"
           "                         it, in JP10; OPTIONS go to gcc\n"
           "       jp10 --version    which JP10 this is\n"
@@ -1035,7 +1037,7 @@ int main(int argc, char **argv)
 
     int first_arg;      /* run: where the program's own arguments start */
 
-    /* From 1.0 on, nothing already written may break (chapter 11). */
+    /* What a new version may change: the promise, in chapter 11. */
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
         puts("JP10 1.4");
         return 0;
@@ -1195,8 +1197,9 @@ int main(int argc, char **argv)
         cmd = argv[1];
         path = argv[3];
         first_arg = 4;
-        if (strcmp(cmd, "build") != 0 && strcmp(cmd, "run") != 0 && strcmp(cmd, "asm") != 0)
-            error_plain("--check works with build, run and asm, not %s\n"
+        if (strcmp(cmd, "build") != 0 && strcmp(cmd, "run") != 0 && strcmp(cmd, "asm") != 0
+            && strcmp(cmd, "asks") != 0)
+            error_plain("--check works with build, run, asm and asks, not %s\n"
                         "Write it as: jp10 build --check FILE", cmd);
         lower_set_check(1);
         check_build = 1;
@@ -1229,6 +1232,24 @@ int main(int argc, char **argv)
         check_program(prog);
         lower_program(prog);
         notes_report(prog, stdout);
+        return 0;
+    }
+
+    if (strcmp(cmd, "upgrade") == 0) {
+        allow_library = 1;
+        upgrade_file(path);
+        return 0;
+    }
+
+    /* All a program may ask the kernel for, as it is built with these words */
+    if (strcmp(cmd, "asks") == 0) {
+        Program *prog;
+
+        allow_library = 1;
+        prog = read_program(path, NULL);
+        quiet_warnings();
+        check_program(prog);
+        asks_report(prog, lower_program(prog), stdout);
         return 0;
     }
 

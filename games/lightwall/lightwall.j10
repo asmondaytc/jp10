@@ -47,6 +47,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         changes grid, riders, scores, crashes, round_no, frame, paused, winner
         changes doing, steps, speed, began, waits, event
+        asks    close, write
     send_keys()                        # --keys: this frame's go into SDL's queue
         returns rax status: i64        # 0, or -1
         uses    frame, syms
@@ -55,10 +56,12 @@ functions
         returns rax i64                # 1: the game is to end; -1: it cannot go on
         uses    syms, riders, doing, frame, winner, scores, round_no, grid
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, event, paused
+        asks    close, write
     key_down(rdi key: i64)             # pressed: noted, and given to the game
         returns rax i64
         uses    riders, doing, frame
         changes rcx, rdx, rsi, rdi, r8-r11, paused
+        asks    close, write
     wait_frame()                       # until the next frame is due
         uses    speed
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, began, waits

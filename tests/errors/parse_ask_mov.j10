@@ -1,0 +1,15 @@
+program bad
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs rbx a : i64
+         r12 b : i32
+
+    mov 1, a
+    ask mov read(0, 0, 0), a
+    call exit(0)
+}

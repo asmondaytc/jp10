@@ -124,6 +124,22 @@ static int is_word(const Token *t, const char *word)
 
 /* A one-character sign such as ( or =.  (Two-character signs such as
  * <= are not matched by their first character.) */
+static int is_punct(const Token *t, char c);
+
+/* ask NAME, and not something named ask, which is no word of the language.  A
+ * word JP10 keeps, such as as or via, is no NAME. */
+static int at_ask(Parser *p)
+{
+    return is_word(peek(p), "ask") && peek_at(p, 1)->kind == T_WORD
+           && !is_reserved_word(peek_at(p, 1)->text);
+}
+
+/* An asks line, and not a function named asks */
+static int at_asks(Parser *p)
+{
+    return is_word(peek(p), "asks") && !is_punct(peek_at(p, 1), '(');
+}
+
 static int is_punct(const Token *t, char c)
 {
     return t->kind == T_PUNCT && t->text[0] == c && t->text[1] == '\0';
@@ -545,6 +561,15 @@ static void parse_operand(Parser *p, Arg *a, const char *what)
     if (t->kind == T_WORD && !is_word(t, "sizeof") && !is_word(t, "offsetof")) {
         Token *after = peek_at(p, 1);
 
+        if (at_ask(p) && is_punct(peek_at(p, 2), '(')) {
+            const char *name = after->text;
+
+            if (in_call)
+                error_at(p->path, t->line, "ask %s(...) cannot be used inside a call\n"
+                         "Keep its result first: mov ask %s(...), x", name, name);
+            error_at(p->path, t->line, "only mov can keep the result of an ask\n"
+                     "Write: mov ask %s(...), x, and then use x.", name);
+        }
         if (is_punct(after, '(') && in_call)
             error_at(p->path, t->line, "%s(...) cannot be used inside another call\n"
                      "Functions cannot be nested, because the inner result would need "
@@ -1030,7 +1055,35 @@ static void parse_text_entry(Parser *p, Program *prog)
 /* rdi price: i64 -- one parameter of a function or system call. */
 static void parse_param(Parser *p, Decl *d, int number, const char *order_hint);
 
-/* returns, uses and changes lines, for a function or a system call. */
+/* The system calls after asks, in a contract or in an asm block, whose list D
+ * has: OWNER, for a message. */
+static void parse_asks(Parser *p, Decl *d, const char *owner)
+{
+    int i;
+
+    for (;;) {
+        Token *w = next(p);
+        Listed v;
+
+        if (w->kind != T_WORD || is_reserved_word(w->text))
+            error_at(p->path, w->line, "expected a system call in asks, found %s\n"
+                     "List what the function asks the kernel for, such as: asks read, write",
+                     describe(w));
+        for (i = 0; i < d->nasks; i++)
+            if (strcmp(d->asks[i].name, w->text) == 0)
+                error_at(p->path, w->line, "%s is listed twice in the asks of %s\n"
+                         "Remove one of them.", w->text, owner);
+        v.name = w->text;
+        v.line = w->line;
+        d->asks = xrealloc(d->asks, (size_t)(d->nasks + 1) * sizeof *d->asks);
+        d->asks[d->nasks++] = v;
+        if (!is_punct(peek(p), ','))
+            return;
+        next(p);
+    }
+}
+
+/* returns, uses, changes and asks lines, for a function or a system call. */
 static void parse_contract_lines(Parser *p, Decl *d)
 {
     for (;;) {
@@ -1039,6 +1092,10 @@ static void parse_contract_lines(Parser *p, Decl *d)
 
         skip_newlines(p);
         t = peek(p);
+        if (is_word(t, "returns") || is_word(t, "changes") || is_word(t, "uses") || at_asks(p)) {
+            d->last_line = t->line;
+            d->nlines++;
+        }
 
         if (is_word(t, "returns")) {
             next(p);
@@ -1154,6 +1211,11 @@ static void parse_contract_lines(Parser *p, Decl *d)
             }
             expect_line_end(p, "the list", "Separate the variables with commas, as in: "
                             "uses rate, total");
+        } else if (at_asks(p) && !d->is_syscall) {
+            next(p);
+            d->asks_line = t->line;
+            parse_asks(p, d, d->name);
+            expect_line_end(p, "the list", "Separate them with commas, as in: asks read, write");
         } else {
             break;
         }
@@ -1325,6 +1387,9 @@ static void parse_c_line(Parser *p, Program *prog, Token *c, int is_public)
                  "%s", t->text, is_word(t, "returns")
                  ? "Put the result on the c line itself: c abs(n: i32) returns i32"
                  : "C fixes what a C function changes (chapter 9).  Remove the line.");
+    if (at_asks(p))
+        error_at(p->path, t->line, "a c line has no asks line below it\n"
+                 "JP10 cannot see what C asks the kernel for.  Remove the line.");
 
     prog->decls = xrealloc(prog->decls, (prog->ndecls + 1) * sizeof *prog->decls);
     prog->decls[prog->ndecls++] = d;
@@ -1346,6 +1411,9 @@ static void parse_functions_section(Parser *p, Program *prog)
             || (at_c_part(p) && is_word(peek(p), "link")))
             break;
 
+        if (at_asks(p))
+            error_at(p->path, peek(p)->line, "an asks line must follow a function's declaration\n"
+                     "Write the declaration first, as in: add_tax(rdi price: i64)");
         name = next(p);
         is_public = 0;
         if (is_word(name, "public")) {
@@ -1384,7 +1452,7 @@ static void parse_functions_section(Parser *p, Program *prog)
                          "for C to call.");
         }
         d.name = name->text;
-        d.line = name->line;
+        d.line = d.last_line = name->line;
 
         t = next(p);
         if (!is_punct(t, '('))
@@ -1422,6 +1490,9 @@ static void parse_functions_section(Parser *p, Program *prog)
                 error_at(p->path, t->line, "start has no %s line\n"
                          "start never returns, and may read and write any variable.  "
                          "Remove the line.", t->text);
+            if (at_asks(p))
+                error_at(p->path, t->line, "start has no asks line\n"
+                         "start never returns, and may ask for anything.  Remove the line.");
         } else {
             if (!is_punct(peek(p), ')')) {
                 for (;;) {
@@ -1542,6 +1613,9 @@ static void parse_call(Parser *p, Stmt *s)
     Token *name = next(p);
     Token *t;
 
+    if (!s->is_ask && is_word(name, "ask") && peek(p)->kind == T_WORD)
+        error_at(p->path, name->line, "ask stands in the place of call\n"
+                 "Write: ask %s(...)", peek(p)->text);
     if (name->kind != T_WORD)
         error_at(p->path, name->line, "expected a function name after call, found %s\n"
                  "Write it as: call exit(0)", describe(name));
@@ -1549,12 +1623,13 @@ static void parse_call(Parser *p, Stmt *s)
         error_at(p->path, name->line, "%s is not a function\n"
                  "Write it as: call exit(0)", name->text);
     s->callee = name->text;
+    s->callee_at = name->at;
 
     t = next(p);
     if (!is_punct(t, '('))
         error_at(p->path, t->line, "expected ( after %s, found %s\n"
-                 "Write it as: call %s(...), even with no arguments.",
-                 name->text, describe(t), name->text);
+                 "Write it as: %s %s(...), even with no arguments.",
+                 name->text, describe(t), s->is_ask ? "ask" : "call", name->text);
 
     s->nargs = 0;
     if (is_punct(peek(p), ')')) {
@@ -1625,6 +1700,52 @@ static void parse_call(Parser *p, Stmt *s)
     }
 }
 
+/* ask NAME(...), a system call (docs/papers/ask.md) */
+static void parse_ask(Parser *p, Stmt *s)
+{
+    Token *t;
+
+    next(p);        /* ask */
+    t = peek(p);
+    if (is_punct(t, '('))
+        error_at(p->path, t->line, "expected a system call after ask, found '('\n"
+                 "Write it as: ask write(1, text, length), or for a function named ask: "
+                 "call ask(...)");
+    if (is_word(t, "mov") && peek_at(p, 1)->kind == T_WORD)
+        error_at(p->path, t->line, "mov comes before ask\n"
+                 "Write: mov ask %s(...), n", peek_at(p, 1)->text);
+    if (t->kind != T_WORD || is_reserved_word(t->text))
+        error_at(p->path, t->line, "expected a system call after ask, found %s\n"
+                 "Write it as: ask write(1, text, length)", describe(t));
+    if (is_word(t, "print") || is_word(t, "eprint"))
+        error_at(p->path, t->line, "%s is a function, not a system call\n"
+                 "Write: call %s(...)", t->text, t->text);
+    s->is_ask = 1;
+    parse_call(p, s);
+}
+
+/* Is there a call here, f(...) or ask f(...), whose result is wanted? */
+static int at_result(Parser *p)
+{
+    const Token *t = peek(p);
+
+    return at_ask(p) || (t->kind == T_WORD && !is_word(t, "sizeof") && !is_word(t, "offsetof")
+                         && is_punct(peek_at(p, 1), '('));
+}
+
+/* That call, and the as T after it */
+static void parse_result(Parser *p, Stmt *s)
+{
+    if (at_ask(p))
+        parse_ask(p, s);
+    else
+        parse_call(p, s);
+    if (is_word(peek(p), "as")) {
+        next(p);
+        s->result_as = parse_type(p, 1);
+    }
+}
+
 /* An instruction: op a, b [via reg]   or   op a [via reg] */
 static void parse_op(Parser *p, Stmt *s)
 {
@@ -1636,25 +1757,31 @@ static void parse_op(Parser *p, Stmt *s)
     s->nops = 0;
 
     /* mov f(...), place keeps the result of a call. */
-    if (strcmp(op->text, "mov") == 0 && peek(p)->kind == T_WORD
-        && !is_word(peek(p), "sizeof") && !is_word(peek(p), "offsetof")
-        && is_punct(peek_at(p, 1), '(')) {
+    if (strcmp(op->text, "mov") == 0 && at_result(p)) {
+        const char *ask;
         Token *t;
 
         s->kind = S_CALL;
-        parse_call(p, s);
-        if (is_word(peek(p), "as")) {
-            next(p);
-            s->result_as = parse_type(p, 1);
-        }
+        parse_result(p, s);
+        ask = s->is_ask ? "ask " : "";
         t = next(p);
         if (!is_punct(t, ','))
-            error_at(p->path, t->line, "expected , after the call, found %s\n"
-                     "Write it as: mov %s(...), x", describe(t), s->callee);
+            error_at(p->path, t->line, "expected , after the %s, found %s\n"
+                     "Write it as: mov %s%s(...), x", s->is_ask ? "ask" : "call", describe(t),
+                     ask, s->callee);
+        if (is_word(peek(p), "_")) {
+            t = next(p);
+            if (s->is_ask && s->result_as != NULL)
+                error_at(p->path, t->line, "a result that is dropped has no type\n"
+                         "Write: mov ask %s(...), _", s->callee);
+            s->dropped = 1;     /* (for an ask only: check.c) */
+            expect_stmt_end(p, "the call");
+            return;
+        }
         parse_operand(p, &s->dest, "where the result goes");
         if (s->dest.kind == A_STRING)
             error_at(p->path, s->dest.line, "a result cannot go into a string\n"
-                     "Write it as: mov %s(...), x", s->callee);
+                     "Write it as: mov %s%s(...), x", ask, s->callee);
         s->has_dest = 1;
         expect_stmt_end(p, "the call");
         return;
@@ -1806,8 +1933,6 @@ static void parse_jump(Parser *p, Stmt *s)
     expect_stmt_end(p, "}");
 }
 
-static void parse_call(Parser *p, Stmt *s);
-
 /* One side of a test: a value, or a call, whose result is compared.  The call
  * becomes a block of one statement in *CALL. */
 static void parse_side(Parser *p, Arg *a, Block **call)
@@ -1815,8 +1940,7 @@ static void parse_side(Parser *p, Arg *a, Block **call)
     Token *t = peek(p);
     Stmt *s;
 
-    if (t->kind != T_WORD || is_word(t, "sizeof") || is_word(t, "offsetof")
-        || !is_punct(peek_at(p, 1), '(')) {
+    if (!at_result(p)) {
         parse_operand(p, a, "a value to compare");
         return;
     }
@@ -1824,11 +1948,7 @@ static void parse_side(Parser *p, Arg *a, Block **call)
     a->kind = A_CALL;
     a->line = t->line;
     s = new_stmt(S_CALL, t->line);
-    parse_call(p, s);
-    if (is_word(peek(p), "as")) {
-        next(p);
-        s->result_as = parse_type(p, 1);
-    }
+    parse_result(p, s);
     *call = xmalloc(sizeof **call);
     memset(*call, 0, sizeof **call);
     add_stmt(*call, s);
@@ -1922,20 +2042,12 @@ static Cond *parse_cond(Parser *p)
  * into B here, and S returns what it left. */
 static void parse_return(Parser *p, Block *b, Stmt *s)
 {
-    Token *t;
-
     next(p);    /* return */
-    t = peek(p);
     s->kind = S_RETURN;
-    if (t->kind == T_WORD && !is_word(t, "sizeof") && !is_word(t, "offsetof")
-        && is_punct(peek_at(p, 1), '(')) {
+    if (at_result(p)) {
         Stmt *call = new_stmt(S_CALL, s->line);
 
-        parse_call(p, call);
-        if (is_word(peek(p), "as")) {
-            next(p);
-            call->result_as = parse_type(p, 1);
-        }
+        parse_result(p, call);
         call->has_dest = 1;
         call->dest.kind = A_RESULT;
         call->dest.line = s->line;
@@ -2105,7 +2217,7 @@ static void asm_vars(Parser *p, Listed **list, int *n, Decl *d, int allow_regs)
 /* asm reads rdi returns rax uses rate changes rcx, total { raw lines } */
 static void parse_asm(Parser *p, Stmt *s)
 {
-    static const char *const order[4] = { "reads", "returns", "uses", "changes" };
+    static const char *const order[5] = { "reads", "returns", "uses", "changes", "asks" };
     Decl *d = xmalloc(sizeof *d);
     int last = -1, i;
     Token *t;
@@ -2123,14 +2235,14 @@ static void parse_asm(Parser *p, Stmt *s)
         int which = -1;
 
         t = peek(p);
-        for (i = 0; i < 4; i++)
+        for (i = 0; i < 5; i++)
             if (is_word(t, order[i]))
                 which = i;
         if (which < 0)
             break;
         if (which <= last)
             error_at(p->path, t->line, "%s is out of place in this asm block\n"
-                     "Write the parts in this order, each once: reads, returns, uses, changes.",
+                     "Write the parts in this order, each once: reads, returns, uses, changes, asks.",
                      t->text);
         last = which;
         next(p);
@@ -2153,6 +2265,8 @@ static void parse_asm(Parser *p, Stmt *s)
             d->result_line = t->line;
         } else if (which == 2) {
             asm_vars(p, &d->uses, &d->nuses, d, 0);
+        } else if (which == 4) {
+            parse_asks(p, d, "this asm block");
         } else {
             asm_vars(p, &d->change_vars, &d->nchange_vars, d, 1);
         }
@@ -2160,7 +2274,7 @@ static void parse_asm(Parser *p, Stmt *s)
 
     t = next(p);
     if (!is_punct(t, '{'))
-        error_at(p->path, t->line, "expected {, or reads, returns, uses or changes, found %s\n"
+        error_at(p->path, t->line, "expected {, or reads, returns, uses, changes or asks, found %s\n"
                  "Write it as: asm reads rdi returns rax changes rcx {", describe(t));
     if (!at_line_end(p))
         error_at(p->path, peek(p)->line, "the lines of an asm block start on the line after {\n"
@@ -2206,6 +2320,9 @@ static void parse_statement(Parser *p, Block *b)
         next(p);
         parse_call(p, s);
         expect_stmt_end(p, "the call");
+    } else if (is_word(t, "ask")) {
+        parse_ask(p, s);
+        expect_stmt_end(p, "the ask");
     } else if (t->kind == T_WORD && (in_list(one_operand_ops, t->text)
                                      || in_list(two_operand_ops, t->text))) {
         s->kind = S_OP;

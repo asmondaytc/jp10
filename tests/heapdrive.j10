@@ -52,12 +52,14 @@ functions
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8, r9, r11
         changes nreq, reqs
+        asks    read
 
     # Write every answer; 0, or -1.
     write_all()
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8, r11
         uses    nreq, res
+        asks    write
 
     # Fill n bytes of piece id.
     fill(rdi p: *u8, rsi n: i64, rdx id: i64)
@@ -96,7 +98,7 @@ function read_all {
     mov MAXREQ * sizeof(Req), left
     mov 0, n
     loop {
-        mov read(0, at, left), got
+        mov ask read(0, at, left), got
         cmp 0, got
         jge { return -1 }              # read: skip the failure
         je break                       # the end
@@ -122,7 +124,7 @@ function write_all {
     imul sizeof(Res), left
     cmp 0, left
     jle loop {                         # nothing to write: skip
-        mov write(1, at, left), sent
+        mov ask write(1, at, left), sent
         cmp 0, sent
         jg { return -1 }               # wrote some: skip the failure
         add sent, at

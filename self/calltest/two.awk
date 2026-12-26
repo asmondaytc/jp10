@@ -25,7 +25,7 @@ function call(   k) {
     else if (k == 7) { C = "fs(n)"; V = "rs"; O = pick("0.5|small") }
     else if (k == 8) { C = "fp(n)"; V = "rp"; O = pick("0|s"); R = pick("=|!=") }
     else if (k == 9) { C = "ft(\"text " r(3) "\")"; V = "ri"; O = pick(W) }
-    else if (k == 10) { C = "getpid()"; V = "rg"; O = pick("n|7|wide|w") }
+    else if (k == 10) { C = "ask getpid()"; V = "rg"; O = pick("n|7|wide|w") }
     else if (k == 11) { C = pick("print|eprint") "(\"n is \", " pick("n|k|half|width(n, 5)") ", \"\\n\")"; V = "ri"; O = pick("0|n|total") }
     else { C = pick(alone ? "fi(n, k)|fr(n)" : "fi(n, k)"); V = C ~ /fr/ ? "rr" : "ri"; C = C (V == "ri" ? " as u64" : ""); O = "7"; if (V == "ri") V = "ru" }
 }

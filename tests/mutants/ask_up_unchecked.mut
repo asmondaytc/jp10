@@ -1,0 +1,7 @@
+# A new text that does not pass is written all the same.
+file asks.c
+old
+    return done == t->n && status == 0;
+new
+    return done == t->n || status == 0;
+end

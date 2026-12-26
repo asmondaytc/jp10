@@ -1,0 +1,2 @@
+tests/errors/parse_ask_eprint.j10:13: error: eprint is a function, not a system call
+    Write: call eprint(...)

@@ -17,12 +17,12 @@
 
 /* In the order they have on one line. */
 typedef enum {
-    N_NEVER_CALLED, N_UNREACHED, N_USES, N_CHANGES, N_DATA, N_NAME, N_LIBRARY
+    N_NEVER_CALLED, N_UNREACHED, N_USES, N_CHANGES, N_ASKS, N_DATA, N_NAME, N_LIBRARY
 } NoteKind;
 
 static const char *const kind_words[] = {
     "function never called", "library function unreached", "uses never read",
-    "changes never written", "data never read", "name never used", "library unneeded"
+    "changes never written", "asks never asked", "data never read", "name never used", "library unneeded"
 };
 
 typedef struct {
@@ -235,6 +235,9 @@ static void lists_of(Notes *ns, const Program *p, const FuncDef *f)
     for (i = 0; i < d->nchange_vars; i++)
         if (!f->wrote_changes[i])
             add_note(ns, N_CHANGES, d->change_vars[i].line, d->change_vars[i].name);
+    for (i = 0; i < d->nasks; i++)
+        if (!f->asked[i])
+            add_note(ns, N_ASKS, d->asks[i].line, d->asks[i].name);
 }
 
 /* ------------------------------------------------------------------ */

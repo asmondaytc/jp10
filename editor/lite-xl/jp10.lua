@@ -17,6 +17,7 @@
 --      declare.lua   the declare key (F2) and the jump key (F12)
 --      regpanel.lua  the register panel, from jp10 regs, and the instructions line
 --      debug.lua     debugging through gdb: breakpoints, stepping, values, lights
+--      ask.lua       after ask, the system calls in Lite XL's own completion
 --
 --  The editor never works out JP10's rules itself: names, types and registers
 --  come from jp10.  It never changes your text, except what you type at the
@@ -84,7 +85,7 @@ function J.bind(stroke, name)
 end
 
 for _, name in ipairs { "proc", "panel", "syntax", "build", "marks", "declare", "regpanel",
-                        "debug" } do
+                        "debug", "ask" } do
   local ok, mod = pcall(dofile, base .. PATHSEP .. "jp10" .. PATHSEP .. name .. ".lua")
   if ok then ok, mod = pcall(mod, J) end
   if not ok then core.error("jp10: cannot load %s.lua: %s", name, tostring(mod)) end

@@ -1,0 +1,2 @@
+tests/errors/ask_return_none.j10:11: error: g has no result, so return takes no value
+    Write: ask getpid(...), and then return, or add a returns line to g.

@@ -1,0 +1,7 @@
+# jp10 asks does not say which asm block it cannot see into.
+file asks.c
+old
+            if (s->asm_decl->nasks == 0 && has_syscall(s)) {
+new
+            if (0 && has_syscall(s)) {
+end

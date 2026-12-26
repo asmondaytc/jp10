@@ -1,2 +1,2 @@
-tests/errors/check_public_function_taken.j10:5: error: print_end is also a public name of the print library, in lib/print.j10 on line 66
+tests/errors/check_public_function_taken.j10:5: error: print_end is also a public name of the print library, in lib/print.j10 on line 73
     Give yours another name.

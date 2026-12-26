@@ -29,6 +29,7 @@ functions
     bare(rdi a: i64)
     tail(r8 a: i64)
         changes rax, rcx, rdx, rsi, rdi, r8, r11
+        asks    write
     wide(rdi a: u64, rsi b: i32, rdx c: i16)
         returns rax u32
         changes r11
@@ -116,12 +117,12 @@ function nothing {
 
 function tail {
     loop {
-        if a = 9 { call write(1, "nine\n") } else { call write(1, "other\n") }
+        if a = 9 { mov ask write(1, "nine\n"), _ } else { mov ask write(1, "other\n"), _ }
         dec a
         cmp 0, a
     } jge
     if a = 1 { return }
-    call write(1, "end\n")
+    mov ask write(1, "end\n"), _
     return
 }
 
@@ -147,7 +148,7 @@ function start {
 
     mov 3, k
     loop {
-        call write(1, "go\n")
+        mov ask write(1, "go\n"), _
         if k = 1 { call exit(0) }
         dec k
     }

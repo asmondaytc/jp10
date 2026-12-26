@@ -5,5 +5,5 @@ functions
 
 code
 function start {
-    return getpid()
+    return ask getpid()
 }

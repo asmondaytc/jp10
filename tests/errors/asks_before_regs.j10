@@ -1,0 +1,13 @@
+program bad
+
+functions
+    start()
+    f(rdi n: i32)
+
+code
+function f {
+    ask close(n)
+}
+function start {
+    call exit(0)
+}

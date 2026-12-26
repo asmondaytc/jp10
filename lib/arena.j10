@@ -48,15 +48,18 @@ functions
     public arena_alloc(rdi a: *Arena, rsi size: i64)
         returns rax p: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
+        asks    mmap
 
     # Every piece gone: the first block is kept, the others given back.
     public arena_reset(rdi a: *Arena)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        asks    munmap
 
     # Every block given back.  0, or the first error from munmap.
     public arena_free(rdi a: *Arena)
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11
+        asks    munmap
 
     # The bytes the arena holds from the system.
     public arena_mapped(rdi a: reads *Arena)
@@ -71,6 +74,7 @@ functions
     unmap_from(rdi b: *u8)
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11
+        asks    munmap
 
     # Mark the piece, and write its guard bytes.
     set_head(rdi p: *u8, rsi size: i64)
@@ -82,6 +86,7 @@ functions
 
     say(rdi s: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r11
+        asks    write
 
     stop(rdi who: reads *u8, rsi p: reads *u8, rdx what: reads *u8)
         returns never
@@ -149,7 +154,7 @@ function arena_alloc {
             and -PAGE, most
             cmp most, bytes
             jge { mov most, bytes }     # the usual size holds it: skip
-            mov mmap(0, bytes, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
+            mov ask mmap(0, bytes, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
             cmp 0, got
             jge {                       # mapped: skip the failure
                 mov 0, p
@@ -304,7 +309,7 @@ function unmap_from {
             mov blk as *Top, t
             mov t.bytes, bytes
             mov t.next, after
-            mov munmap(blk, bytes), got
+            mov ask munmap(blk, bytes), got
             cmp 0, got
             jge {                       # given back: skip
                 cmp 0, err
@@ -368,7 +373,7 @@ function say {
         je break                        # the end of the text
         inc n
     }
-    call write(2, s, n)
+    mov ask write(2, s, n), _
 }
 
 function stop {
@@ -406,7 +411,7 @@ function stop {
     } jge                               # more digits: go back
     mov ' ', hex[16]
     lea hex, where
-    call write(2, where, 17)
+    mov ask write(2, where, 17), _
     call say(shown)
     call say("\n")
     asm {

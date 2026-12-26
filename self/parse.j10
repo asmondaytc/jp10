@@ -18,38 +18,15 @@ use scan
 use hash
 
 functions
-    # JP10_ASK=1 may be among the names after the arguments.
-    switches(rdi env: **u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, askcall_on
     start(r14 argc: i64, r15 argv: **u8)
 
 code
 
-function switches {
-    regs rbx at : **u8
-          rax ord : i32
-          rdi one : *u8
-
-    preserve rbx {
-        mov env, at
-        loop {
-            mov at[0], one
-            if one = 0 { break }
-            mov str_compare(one, "JP10_ASK=1"), ord
-            if ord = 0 { mov 1, askcall_on }
-            add sizeof(*u8), at
-        }
-    }
-}
-
 function start {
     regs rax ord : i32
-          rdi env : **u8
           r12 arg : *u8
           r13 yes : i64
 
-    lea argv[argc + 1], env
-    call switches(env)
     mov 0, yes
     if argc = 3 {
         mov argv[1], arg

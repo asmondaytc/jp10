@@ -1,0 +1,2 @@
+tests/errors/parse_ask_call.j10:13: error: ask stands in the place of call
+    Write: ask write(...)

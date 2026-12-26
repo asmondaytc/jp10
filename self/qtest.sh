@@ -508,8 +508,13 @@ lost ''            'f(k)' n 'n is in rdi, which loading the arguments of f'
 lost ''            'f(k)' 'cells[n]' 'n is in rdi, which loading the arguments of f'
 lost '    mov 1, o'  'f(k)' o 'o is in rax, which f'
 lost '    mov 0.5, x' 'fx(k)' x 'x is in xmm7, which fx'
-lost '    mov 1, c'  'getppid()' 'cells[c]' 'c is in rcx, which getppid'
-lost '    mov 1, y'  'getppid()' y 'y is in r11, which getppid'
+USES='uses cells
+        asks getppid'
+line=$((line + 1))
+lost '    mov 1, c'  'ask getppid()' 'cells[c]' 'c is in rcx, which getppid'
+lost '    mov 1, y'  'ask getppid()' y 'y is in r11, which getppid'
+USES=
+line=$((line - 1))
 takes "in a register f keeps" '    if f(n) = k && k = f(3) { }'
 takes "a variable f changes" '    if v = f(k) && f(k) = v { }'
 

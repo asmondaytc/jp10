@@ -1,0 +1,7 @@
+# In a group, what another function of it asks for does not count.
+file check.c
+old
+            if (g->asked[k] && at >= 0 && !f->asked[at])
+new
+            if (0 && g->asked[k] && at >= 0 && !f->asked[at])
+end

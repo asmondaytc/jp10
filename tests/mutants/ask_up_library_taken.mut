@@ -1,0 +1,11 @@
+# jp10 upgrade takes the old form in a library too.
+file check.c
+old
+    if (ctx->prog == upgrading)
+        return;
+    if (in_test) {
+new
+    if (upgrading != NULL)
+        return;
+    if (in_test) {
+end

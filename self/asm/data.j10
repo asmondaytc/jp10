@@ -33,7 +33,7 @@ function start {
     mov length.len, n
     lea taken, p
     mov names[1], p
-    call write(1, called)
-    call write(1, "here\n")
+    mov ask write(1, called), _
+    mov ask write(1, "here\n"), _
     call exit(0)
 }

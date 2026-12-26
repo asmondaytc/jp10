@@ -1,0 +1,2 @@
+tests/errors/asks_missing_through_more.j10:15: error: f calls g, which asks for close, but close is not in the asks of f
+    Add close to the asks of f.

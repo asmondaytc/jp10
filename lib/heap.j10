@@ -65,6 +65,7 @@ functions
         returns rax p: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
         changes table, count, room, index, shift, pieces, mapped, rooms
+        asks    mmap, mremap, munmap
 
     # The piece made size bytes, keeping what was in it up to the smaller
     # size: maybe in a new place.  0 if it cannot, and p is untouched.
@@ -72,12 +73,14 @@ functions
         returns rax q: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
         changes table, count, room, index, shift, pieces, mapped, rooms
+        asks    mmap, mremap, munmap
 
     # Stops the program unless p is a piece in use.
     public heap_free(rdi p: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes table, count, room, index, pieces, mapped, rooms
         uses    shift
+        asks    munmap
 
     # The size p was given.
     public heap_size(rdi p: reads *u8)
@@ -147,6 +150,7 @@ functions
         returns rax b: *Block
         changes rcx, rdx, rsi, rdi, r8-r11
         changes table, count, room, index, shift, mapped
+        asks    mmap, mremap
 
     # Put block i of the table in the index.
     put(rdi b: reads *Block, rsi i: i64)
@@ -158,12 +162,14 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes table, count, room, index, mapped, rooms
         uses    shift
+        asks    munmap
 
     # Free a piece piece_block has checked.
     release(rdi p: *u8, rsi b: *Block)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes table, count, room, index, pieces, mapped, rooms
         uses    shift
+        asks    munmap
 
     # Mark the piece in use, and write its guard bytes.
     set_head(rdi p: *u8, rsi size: i64)
@@ -177,6 +183,7 @@ functions
     # Write a text to standard error.
     say(rdi s: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r11
+        asks    write
 
     # "heap: WHO: 0x... WHAT", then int3: the debugger stops here.
     stop(rdi who: reads *u8, rsi p: reads *u8, rdx what: reads *u8)
@@ -212,7 +219,7 @@ function heap_alloc {
         jle {                           # it fits a slot: skip the large piece
             add PAGE - 1, need
             and -PAGE, need             # whole pages
-            mov mmap(0, need, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
+            mov ask mmap(0, need, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
             cmp 0, got
             jge {                       # mapped: skip the failure
                 mov 0, p
@@ -222,7 +229,7 @@ function heap_alloc {
             mov add_block(piece, need, 0), b
             cmp 0, b
             jne {                       # in the table: skip the failure
-                call munmap(piece, need)
+                mov ask munmap(piece, need), _
                 mov 0, p
                 return
             }
@@ -236,7 +243,7 @@ function heap_alloc {
             dec k
             lea table[k], b via rcx
             if k < 0 {                  # there is none
-                mov mmap(0, BLOCK, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
+                mov ask mmap(0, BLOCK, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
                 cmp 0, got
                 jge {                   # mapped: skip the failure
                     mov 0, p
@@ -246,7 +253,7 @@ function heap_alloc {
                 mov add_block(piece, BLOCK, slot), b
                 cmp 0, b
                 jne {                   # in the table: skip the failure
-                    call munmap(piece, BLOCK)
+                    mov ask munmap(piece, BLOCK), _
                     mov 0, p
                     return
                 }
@@ -324,7 +331,7 @@ function heap_resize {
         jne {                           # in a block: skip
             add PAGE - 1, need
             and -PAGE, need
-            mov mremap(b.start, have, need, MREMAP_MAYMOVE), got
+            mov ask mremap(b.start, have, need, MREMAP_MAYMOVE), got
             cmp 0, got
             jge {                       # it grew: skip the failure
                 mov 0, q
@@ -688,9 +695,9 @@ function add_block {
             imul EACH, more
             cmp 0, table
             jne {                       # there is a table: skip making one
-                mov mmap(0, more, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
+                mov ask mmap(0, more, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
             } else {
-                mov mremap(table as *u8, old, more, MREMAP_MAYMOVE), got
+                mov ask mremap(table as *u8, old, more, MREMAP_MAYMOVE), got
             }
             cmp 0, got
             jge {                       # it grew: skip the failure
@@ -779,7 +786,7 @@ function remove_block {
         mov at.number, n
         mov key_of(gone), x
         call unindex(x)
-        call munmap(start, bytes)
+        mov ask munmap(start, bytes), _
         sub bytes, mapped
 
         # The last one takes its place, in the index and in its list too.
@@ -824,7 +831,7 @@ function remove_block {
         if count = 0 {
             mov room, bytes
             imul EACH, bytes
-            call munmap(table as *u8, bytes)
+            mov ask munmap(table as *u8, bytes), _
             sub bytes, mapped
             mov 0, table
             mov 0, index
@@ -913,7 +920,7 @@ function say {
         inc n
     }
     mov s, at
-    call write(2, at, n)
+    mov ask write(2, at, n), _
 }
 
 function stop {
@@ -951,7 +958,7 @@ function stop {
     } jge                               # more digits: go back
     mov ' ', hex[16]
     lea hex, where
-    call write(2, where, 17)
+    mov ask write(2, where, 17), _
     call say(shown)
     call say("\n")
     asm {

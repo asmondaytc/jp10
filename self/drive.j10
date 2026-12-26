@@ -98,6 +98,7 @@ functions
     public wait_child(rdi pid: i32)
         returns rax status: i32
         changes rcx, rdx, rsi, rdi, r8-r11
+        asks    wait4
     public begins(rdi s: reads *u8, rsi pre: reads *u8)
         returns rax yes: i64
         changes rcx, r11
@@ -119,46 +120,58 @@ functions
     is_folder(rdi path: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
+        asks    close, open, read
     # The program's name: the source path without its .j10.
     public program_name(rdi path: reads *u8)
         returns rax name: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        asks    close, open, read
     public hold_stops(rdi on: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    stop_set
+        asks    rt_sigprocmask
     # Runs a shell command, and gives its status, or 128 and the signal.
     public run_stoppable(rdi command: reads *u8)
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         changes running, act
         uses    stop_set
+        asks    fork, rt_sigaction, rt_sigprocmask, wait4
     stop_tool()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         uses    running
+        asks    poll, wait4
     remove_work()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         uses    half, map, map_new, work, work_s, work_o, work_check, work_files
+        asks    unlink
     callback stopped(rdi sig: i32)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         uses    running, half, map, map_new, work, work_s, work_o, work_check, work_files
+        asks    getpid, poll, unlink, wait4
     callback at_end()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work
         uses    half, map, map_new, work_s, work_o, work_check, work_files
+        asks    unlink
     public clear_work()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work
         uses    half, map, map_new, work_s, work_o, work_check, work_files
+        asks    unlink
     public catch_stops()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, act
         uses    stops, running, half, map, map_new, work, work_s, work_o, work_check, work_files
+        asks    getpid, poll, rt_sigaction, unlink, wait4
     # A folder of its own for a command, in TMPDIR, with the signals held.
     own_folder(rdi kind: reads *u8)
         returns rax path: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         uses    stop_set
+        asks    rt_sigprocmask
     keep_clean(rdi path: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         changes work, act
         uses    stops, stop_set, running, half, map, map_new, work_s, work_o, work_check, work_files
+        asks    getpid, poll, rt_sigaction, rt_sigprocmask, unlink, wait4
     # The folder of jp10 users: work_s, work_o and work_check are list, err
     # and out in it.
     public users_work()
@@ -166,17 +179,20 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         changes work, work_s, work_o, work_check, act
         uses    stops, stop_set, running, half, map, map_new, work_files
+        asks    getpid, poll, rt_sigaction, rt_sigprocmask, unlink, wait4
     public header_work()
         returns rax made: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work_files
         changes work, work_check, act
         uses    stops, stop_set, running, half, map, map_new, work_s, work_o, header_files
+        asks    getpid, poll, rt_sigaction, rt_sigprocmask, unlink, wait4
     public keep_work()                 # it stays, for a person to look at
         changes work
     public make_work(rdi base: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         changes work, work_s, work_o, work_check, act
         uses    stops, stop_set, running, half, map, map_new, work_files
+        asks    getpid, poll, rt_sigaction, rt_sigprocmask, unlink, wait4
     public half_written(rdi path: reads *u8)
         changes half
     # The map that goes with it: from here on, what stops the build removes both.
@@ -187,12 +203,14 @@ functions
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, map_new
         uses    map, stop_set
+        asks    close, fchmod, rename, rt_sigprocmask
     made_by_jp10(rdi path: reads *u8)
         returns rax made: i64
         changes rcx, rdx, rsi, rdi, r8-r11
     # The program may go to base: nothing is there, or a program jp10 made.
     public check_output(rdi base: reads *u8, rsi base_shown: reads *u8, rdx shown: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        asks    close, open, read
     public check_tool(rdi tool: reads *u8, rsi status: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
     # What follows KEY on one of the first lines of a file, or 0.
@@ -203,10 +221,12 @@ functions
         returns rax now: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, running, act
         uses    stop_set, work_check
+        asks    fork, rt_sigaction, rt_sigprocmask, unlink, wait4
     # A warning for a description of another version than is installed.
     public check_version(rdi path: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, running, act
         uses    stop_set, work_check
+        asks    fork, rt_sigaction, rt_sigprocmask, unlink, wait4
     # Runs a program jp10 run built, with the arguments from args[0] on.
     public run_program(rdi built: reads *u8, rsi args: **u8, rdx n: i64)
         returns rax status: i32
@@ -433,12 +453,12 @@ function is_folder {
 
     preserve rbx, r12 {
         mov 0, bad
-        mov open(path, 0), fd
+        mov ask open(path, 0), fd
         if fd >= 0 {
             lea one, p
-            mov read(fd, p, 1), got
+            mov ask read(fd, p, 1), got
             if got = -EISDIR { mov 1, bad }
-            call close(fd)
+            mov ask close(fd), _
         }
         mov bad, yes
     }
@@ -490,7 +510,7 @@ function hold_stops {
     mov 1, how                         # SIG_UNBLOCK
     if on != 0 { mov 0, how }
     lea stop_set, set
-    call rt_sigprocmask(how, set, 0, 8)
+    mov ask rt_sigprocmask(how, set, 0, 8), _
 }
 
 function run_stoppable {
@@ -506,17 +526,17 @@ function run_stoppable {
         mov command, line
         call print_end()
         call hold_stops(1)
-        mov fork(), pid
+        mov ask fork(), pid
         if pid = 0 {
             call setpgid(0, 0)
             mov SIG_IGN, act.handler   # it may write to the terminal
             mov 0, act.flags
             mov 0, act.mask
             lea act, a
-            call rt_sigaction(SIGTTOU, a as reads *u8, 0, 8)
+            mov ask rt_sigaction(SIGTTOU, a as reads *u8, 0, 8), _
             call hold_stops(0)
             call execl("/bin/sh", "sh", "-c", line, 0)
-            call exit_group(127)
+            ask exit_group(127)
         }
         if pid > 0 {
             call setpgid(pid, pid)     # whichever of the two is first
@@ -530,7 +550,7 @@ function run_stoppable {
         mov 0, st
         loop {
             lea st, p
-            mov wait4(pid, p, 0, 0), r
+            mov ask wait4(pid, p, 0, 0), r
             cmp -EINTR, r
         } je
         mov 0, running
@@ -567,7 +587,7 @@ function stop_tool {
         call kill(group, SIGTERM)
         mov 0, waited
         loop {
-            mov wait4(group, 0, WNOHANG, 0), got
+            mov ask wait4(group, 0, WNOHANG, 0), got
             cmp 0, got
             jg continue                # one has ended: the next
             cmp -EINTR, got
@@ -575,7 +595,7 @@ function stop_tool {
             cmp 0, got
             jl break
             if waited = PATIENCE { call kill(group, SIGKILL) }
-            call poll(0, 0, 5)
+            mov ask poll(0, 0, 5), _
             add 5, waited
         }
     }
@@ -589,19 +609,19 @@ function remove_work {
         # A program whose map is not there yet goes too, however the build stops.
         # It goes first: a map alone does no harm.
         if half != 0 && map != 0 {
-            call unlink(half)
-            call unlink(map)
-            if map_new != 0 { call unlink(map_new) }
+            mov ask unlink(half), _
+            mov ask unlink(map), _
+            if map_new != 0 { mov ask unlink(map_new), _ }
         }
-        call unlink(work_s)
-        call unlink(work_o)
-        call unlink(work_check)
+        mov ask unlink(work_s), _
+        mov ask unlink(work_o), _
+        mov ask unlink(work_check), _
         mov 0, k
         loop {
             cmp NFILES, k
             jge break
             mov work_files[k], p
-            if p != 0 { call unlink(p) }
+            if p != 0 { mov ask unlink(p), _ }
             inc k
         }
         call rmdir(work)
@@ -615,10 +635,10 @@ function stopped {
     preserve rbx {
         mov sig, sig0
         call stop_tool()               # first, or it could write there again
-        if half != 0 { call unlink(half) }
+        if half != 0 { mov ask unlink(half), _ }
         if work != 0 { call remove_work() }
         call signal(sig0, 0)
-        mov getpid(), me
+        mov ask getpid(), me
         call kill(me, sig0)            # held back until this returns
     }
 }
@@ -645,15 +665,15 @@ function catch_stops {
         loop {
             mov stops[i], sig
             lea act, old
-            mov rt_sigaction(sig, 0, old as *u8, 8), r
+            mov ask rt_sigaction(sig, 0, old as *u8, 8), r
             if r = 0 && act.handler != SIG_IGN {       # one ignored, as by nohup, stays so
                 call signal(sig, stopped)
                 lea act, old
-                call rt_sigaction(sig, 0, old as *u8, 8)
+                mov ask rt_sigaction(sig, 0, old as *u8, 8), _
                 mov STOP_MASK, act.mask                # one at a time
                 mov SA_RESTORER, act.flags
                 lea act, new
-                call rt_sigaction(sig, new as reads *u8, 0, 8)
+                mov ask rt_sigaction(sig, new as reads *u8, 0, 8), _
             }
             inc i
             cmp NSTOPS, i
@@ -788,11 +808,11 @@ function put_map {
             preserve rsi { call umask(mask) }
             not mode
             and 0x1B6, mode
-            call fchmod(fd, mode as i32)
-            call close(fd)
+            mov ask fchmod(fd, mode as i32), _
+            mov ask close(fd), _
             mov file_write_all(one, p0, n0), st
             if st = 0 {
-                mov rename(one, map), r
+                mov ask rename(one, map), r
                 mov r, st
             }
         }
@@ -988,11 +1008,11 @@ function check_output {
             call eprint("jp10: error: cannot write ", says, "\n    Check that you can write to that folder.\n")
             call exit(1)
         }
-        mov open(base0, 0), fd
+        mov ask open(base0, 0), fd
         if fd = -ENOENT { return }
         mov 0, y
         if fd >= 0 {
-            call close(fd)
+            mov ask close(fd), _
             mov made_by_jp10(base0), y
         }
         if y = 0 {
@@ -1099,7 +1119,7 @@ function library_version {
             mov file_read_all(work_check, op, np), r
             if r = 0 { mov got, whole }
         }
-        call unlink(work_check)
+        mov ask unlink(work_check), _
         if whole = 0 {
             mov 0, now
             return
@@ -1268,7 +1288,7 @@ function wait_child {
         mov 0, st
         loop {
             lea st, p
-            mov wait4(child, p, 0, 0), r
+            mov ask wait4(child, p, 0, 0), r
             cmp -EINTR, r
         } je
         mov st, status

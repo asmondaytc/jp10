@@ -17,7 +17,7 @@ function start {
 
     call shout(3)
     mov total(4), n
-    call write(1, "end\n")
+    mov ask write(1, "end\n"), _
     if n > 9 { call done() } else { mov 1, n }
     call done()
 }

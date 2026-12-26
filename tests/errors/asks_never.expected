@@ -1,0 +1,2 @@
+tests/errors/asks_never.j10:7: error: gone never returns, so it has no asks
+    Like start, it may ask for anything.  Remove the line.

@@ -6,6 +6,7 @@ data    public seen : i64 = 0
 functions
     public note(rdi n: i64)
         changes seen
+        asks    write
     inner(rdi n: i64)
         returns rax i64
         changes seen
@@ -21,7 +22,7 @@ function note {
         mov inner(n), r
         mov r, k
         mov '.', line[1]
-        call write(1, line, 0)
+        mov ask write(1, line, 0), _
         mov k, seen via rax
     }
 }

@@ -1,0 +1,16 @@
+program bad
+
+functions
+    start()
+    f(rdi n: i32)
+        changes rax, rcx, rdi, r11
+
+code
+function f {
+    asm asks close changes rcx {
+        nop
+    }
+}
+function start {
+    call exit(0)
+}

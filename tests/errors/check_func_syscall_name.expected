@@ -1,2 +1,2 @@
-tests/errors/check_func_syscall_name.j10:4: error: write is the name of a system call
+tests/errors/check_func_syscall_name.j10:4: error: exit is the name of a system call
     Give the function another name.

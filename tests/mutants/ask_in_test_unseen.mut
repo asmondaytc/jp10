@@ -1,0 +1,9 @@
+# What a test asks for need not be listed.
+file check.c
+old
+    if (test_call(c) != NULL)
+        ask_block(vw, test_call(c));
+new
+    if (test_call(c) != NULL)
+        (void)vw;
+end

@@ -104,6 +104,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes ends, tell, held, saved, change, chunk, environ, word
         uses    numbers
+        asks    close, fcntl, fork, open, pipe2, read, rt_sigaction, wait4
     public run_wait(rdi args: reads *reads *u8)
         # Runs it on this program's own input and output, and waits.
         # Ctrl+C is the other program's while it runs, not this one's.
@@ -111,6 +112,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes tell, held, saved, change, chunk, environ, word
         uses    numbers
+        asks    close, fcntl, fork, open, pipe2, read, rt_sigaction, wait4
     public run_capture(rdi args: reads *reads *u8, rsi input: reads *u8, rdx length: i64, rcx out: *StrBuf, r8 errors: *StrBuf)
         # Gives it length bytes to read, waits, and adds what it writes to
         # out.  What it writes to standard error is added to errors; the
@@ -122,6 +124,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes ends, tell, held, saved, change, polled, chunk, environ, word
         uses    numbers
+        asks    close, fcntl, fork, open, pipe2, poll, read, rt_sigaction, wait4, write
     public run_error_text(rdi err: i64)
         # The words for what the three above give when it is below 0:
         # error_text's in files, and this library's own for -256.
@@ -136,6 +139,7 @@ functions
         # own setsid, dup2 and the like.
         returns rax status: i32        # -errno: what it could not
         changes rcx, rdx, rsi, rdi, r8-r11, found
+        asks    execve
 
     # ---- the library's own ----
     text_length(rdi s: reads *u8)
@@ -143,28 +147,37 @@ functions
     high(rdi fd: i32)                  # the same file with a number above 2, so that
         returns rax i32                # dup2 onto 0, 1 and 2 cannot lose it; or -errno
         changes rcx, rdx, rsi, rdi, r8-r11
+        asks    close, fcntl
     make_pipe(rdi fds: *i32)           # both ends above 2, closed at execve
         returns rax status: i32        # 0, or -errno, and then both are -1
         changes rcx, rdx, rsi, rdi, r8-r11
+        asks    close, fcntl, pipe2
     close_end(rdi fds: *i32, rsi k: i64)     # if it is open; it is -1 after
         changes rax, rcx, rdi, r11
+        asks    close
     close_ends()
         changes rax, rcx, rdi, rsi, r11, ends
+        asks    close
     hold(rdi k: i64, rsi handler: u64) # numbers[k] is handled so for now
         changes rax, rcx, rdx, rsi, rdi, r8-r11, held, saved, change
         uses    numbers
+        asks    rt_sigaction
     hold_child()                       # SIGCHLD ignored: a status would be lost
         changes rax, rcx, rdx, rsi, rdi, r8-r11, held, saved, change
         uses    numbers
+        asks    rt_sigaction
     put_back()                         # every signal as it was
         changes rax, rcx, rdx, rsi, rdi, r8-r11, held
         uses    numbers, saved
+        asks    rt_sigaction
     wait_for(rdi pid: i32)
         returns rax status: i64        # as run_wait gives it
         changes rcx, rdx, rsi, rdi, r8-r11, word
+        asks    wait4
     read_environ(rdi out: **u8)
         returns rax status: i64        # 0: out[0] is a piece, the texts in environ
         changes rcx, rdx, rsi, rdi, r8-r11, environ, chunk
+        asks    close, open, read
     path_folders(rdi env: reads *reads *u8)
         returns rax value: reads *u8   # what PATH says
         changes rcx, rdx, rdi
@@ -176,9 +189,11 @@ functions
         returns rax status: i32        # the child's process id, or -errno: no child
         changes rcx, rdx, rsi, rdi, r8-r11
         changes tell, chunk, environ, word
+        asks    close, fcntl, fork, open, pipe2, read, wait4
     take(rdi k: i64, rsi b: *StrBuf)   # what there is at ends[k]; closed at its end
         returns rax status: i64        # 0, or -12
         changes rcx, rdx, rsi, rdi, r8-r11, ends, chunk
+        asks    close, read
 
 code
 function run_error_text {
@@ -208,8 +223,8 @@ function high {
     if fd < 0 { return fd }
     if fd > 2 { return fd }
     mov fd, old
-    mov fcntl(old, PUT_FD, 3), new
-    mov close(old), r
+    mov ask fcntl(old, PUT_FD, 3), new
+    mov ask close(old), _
     return new
 }
 
@@ -220,7 +235,7 @@ function make_pipe {
 
     preserve rbx, r12 {
         mov fds, keep
-        mov pipe2(keep, AT_EXEC), r
+        mov ask pipe2(keep, AT_EXEC), r
         if r < 0 {
             mov -1, keep[0]
             mov -1, keep[1]
@@ -252,7 +267,7 @@ function close_end {
     mov at[0], fd
     mov -1, at[0]
     if fd < 0 { return }
-    call close(fd)
+    mov ask close(fd), _
 }
 
 function close_ends {
@@ -285,7 +300,7 @@ function hold {
     mov 0, change.mask
     lea change, new
     lea saved[n], old
-    mov rt_sigaction(sig, new as reads *u8, old as *u8, 8), r
+    mov ask rt_sigaction(sig, new as reads *u8, old as *u8, 8), r
     if r = 0 { mov 1, held[n] }
 }
 
@@ -294,7 +309,7 @@ function hold_child {
           rax r   : i32
 
     lea saved[3], old
-    mov rt_sigaction(SIGCHLD, 0, old as *u8, 8), r
+    mov ask rt_sigaction(SIGCHLD, 0, old as *u8, 8), r
     if r = 0 && saved[3].handler = SIG_IGN { call hold(3, SIG_DFL) }
 }
 
@@ -310,7 +325,7 @@ function put_back {
             mov 0, held[n]
             mov numbers[n], sig
             lea saved[n], was
-            mov rt_sigaction(sig, was as reads *u8, 0, 8), r
+            mov ask rt_sigaction(sig, was as reads *u8, 0, 8), _
         }
         inc n
         cmp NSIGNALS, n
@@ -341,12 +356,12 @@ function read_environ {
         lea environ, b
         mov strbuf_init(b), status
         if status < 0 { return }
-        mov open("/proc/self/environ", AT_EXEC), fd
+        mov ask open("/proc/self/environ", AT_EXEC), fd
         mov fd, err
         if err >= 0 {
             loop {
                 lea chunk, p
-                mov read(fd, p, CHUNK), got
+                mov ask read(fd, p, CHUNK), got
                 cmp -EINTR, got
                 je continue            # interrupted: again
                 mov got, err
@@ -357,7 +372,7 @@ function read_environ {
                 mov got, err
                 cmp 0, got
             } je                       # it fitted: go back
-            call close(fd)
+            mov ask close(fd), _
         }
         if err >= 0 {                  # a pointer for each text, and the 0
             mov environ.p, at
@@ -452,7 +467,7 @@ function run_exec {
             cmp 0, c
             je break
             if c = '/' {
-                mov execve(name, list, envs), r
+                mov ask execve(name, list, envs), r
                 mov r, status
                 return
             }
@@ -492,7 +507,7 @@ function run_exec {
                 lea dir[k], dir
                 if n <= PATH_MAX {
                     lea found, p
-                    mov execve(p, list, envs), r
+                    mov ask execve(p, list, envs), r
                     if r = -EACCES { mov -EACCES, best }
                     if r != -EACCES && r != -ENOENT && r != -ENOTDIR {
                         mov r, status
@@ -526,21 +541,21 @@ function become {
     mov forget, more
     mov 0, r
     if more != 0 {
-        call setsid()
-        mov fork(), r
-        if r > 0 { call exit_group(0) }        # its parent has gone: the system
+        mov ask setsid(), _
+        mov ask fork(), r
+        if r > 0 { ask exit_group(0) }        # its parent has gone: the system
     }                                          # takes the child in, and collects it
-    if r = 0 && inf >= 0 { mov dup2(inf, 0), r }
-    if r >= 0 && outf >= 0 { mov dup2(outf, 1), r }
-    if r >= 0 && errf >= 0 { mov dup2(errf, 2), r }
+    if r = 0 && inf >= 0 { mov ask dup2(inf, 0), r }
+    if r >= 0 && outf >= 0 { mov ask dup2(outf, 1), r }
+    if r >= 0 && errf >= 0 { mov ask dup2(errf, 2), r }
     if r >= 0 {
         call put_back()
         mov run_exec(listp, envp), r
     }
     mov r, word[0]
     lea word, p
-    call write(tell[1], p as reads *u8, 4)
-    call exit_group(127)
+    mov ask write(tell[1], p as reads *u8, 4), _
+    ask exit_group(127)
 }
 
 # ---- starting and waiting ----------------------------------------------------------
@@ -583,7 +598,7 @@ function launch {
         lea tell, tp
         mov make_pipe(tp), got
         if got >= 0 {
-            mov fork(), pid
+            mov ask fork(), pid
             if pid = 0 {
                 mov envs as reads *reads *u8, ev
                 call become(list, ev, inf, outf, errf, more)
@@ -594,7 +609,7 @@ function launch {
             if pid > 0 {               # nothing to read: it was closed by execve
                 loop {
                     lea word, p
-                    mov read(tell[0], p as *u8, 4), n
+                    mov ask read(tell[0], p as *u8, 4), n
                     cmp -EINTR, n
                 } je
                 if n = 4 {
@@ -624,7 +639,7 @@ function wait_for {
     mov pid, id
     loop {
         lea word, p
-        mov wait4(id, p, 0, 0), r
+        mov ask wait4(id, p, 0, 0), r
         cmp -EINTR, r
     } je
     if r < 0 {
@@ -670,7 +685,7 @@ function run_forget {
 
     preserve rbx, r12 {
         mov args, list
-        mov open("/dev/null", NULL_FLAGS), fd
+        mov ask open("/dev/null", NULL_FLAGS), fd
         mov high(fd), f
         mov f, got
         if got >= 0 {
@@ -697,7 +712,7 @@ function take {
         mov k, which
         mov b, to
         lea chunk, p
-        mov read(ends[which], p, CHUNK), n
+        mov ask read(ends[which], p, CHUNK), n
         mov 0, status
         if n = -EINTR { return }
         if n > 0 {
@@ -782,7 +797,7 @@ function run_capture {
                 mov ends[ERR_READ], polled[2].fd
                 mov POLLIN, polled[2].events
                 lea polled, pf
-                mov poll(pf as *u8, 3, -1), r
+                mov ask poll(pf as *u8, 3, -1), r
                 cmp -EINTR, r
                 je continue
                 mov r, bad
@@ -799,7 +814,7 @@ function run_capture {
                 if polled[0].revents != 0 {
                     mov left, m
                     if m > PIPE_CHUNK { mov PIPE_CHUNK, m }
-                    mov write(ends[IN_WRITE], from, m), n
+                    mov ask write(ends[IN_WRITE], from, m), n
                     if n > 0 {
                         add n, from
                         sub n, left

@@ -106,7 +106,6 @@ const   REG_NONE = -1
         N_DATA = 5
         N_NAME = 6
         N_LIBRARY = 7
-        N_CALL = 8
         NAMES_SHOWN = 0
         NAMES_LOCAL = 1
         NAMES_LIBRARY = 2
@@ -498,8 +497,6 @@ struct  Spot {
             mem: *Member
             counts: i64                  # 0: only a list of its own group says so
         }
-        # A call of a system call: main's word for it is ask.
-        OldCall { file: *Prog, by: *Decl, line: i64, name: reads *u8, at: i64 }
         # A change jp10 upgrade makes: ask, for the call whose name is at at, or a new
         # line there.
         Change {
@@ -816,9 +813,6 @@ data    syscall_file : *u8 = 0
         nblind : i64 = 0
         blind_room : i64 = 0
         # The calls of system calls, but for exit where it is no ask.
-        old_list : **u8 = 0
-        nold : i64 = 0
-        old_room : i64 = 0
         exit_list : **u8 = 0
         nexit : i64 = 0
         exit_room : i64 = 0
@@ -834,7 +828,7 @@ data    syscall_file : *u8 = 0
         # What name_used does with a name: jp10 names prints it.
         name_mode : i64 = NAMES_SHOWN
         lib_hits : *i64 = 0
-        note_kinds : reads *u8[9] = { "function never called", "library function unreached", "uses never read", "changes never written", "asks never asked", "data never read", "name never used", "library unneeded", "system call without ask" }
+        note_kinds : reads *u8[8] = { "function never called", "library function unreached", "uses never read", "changes never written", "asks never asked", "data never read", "name never used", "library unneeded" }
         name_prog : *Prog = 0
         name_fn : *FuncDef = 0
         seen_list : **u8 = 0
@@ -977,13 +971,15 @@ text    t_dotj = ".j10"
         t_retv = "the value being returned"
         t_theret = "the return"
         t_never = "this line can never run\n    The lines before it always leave the block: a break, a continue, a return, an exit, a trap or a loop that never ends.\n"
-        t_must_ask = "every path must end in trap, or in a call or an ask declared returns never, such as: "
+        t_must = "every path must end in trap, or in a call declared returns never, such as: "
         t_w_call = "call"
         t_w_ask = "ask"
+        t_if_sp = "if "
+        t_call_sp = "call "
+        t_return_sp = "return "
+        t_mov_sp = "mov "
+        t_comma_x = ", x"
         t_ask_sp = "ask "
-        t_call_a = "a call"
-        t_call_ask = "a call or an ask"
-        t_must = "every path must end in trap, or in a call declared returns never, such as: "
         t_jl = "jl"
         t_jle = "jle"
         t_jg = "jg"
@@ -1081,7 +1077,7 @@ functions
         changes ask_on, ask_mine, ask_name, ask_from, ask_line
         changes hit_lib
         changes test_on
-        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path, askcall_on
+        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path
     named_use(rdi prog: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi
@@ -1115,7 +1111,7 @@ functions
         changes hit_lib
         changes test_on
         uses    word_names, word_kinds, syscall_file, check_on, stdin_path
-        uses    allow_lib, askcall_on
+        uses    allow_lib
     add_char(rdi b: *StrBuf, rsi ch: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     type_add(rdi b: *StrBuf, rsi ty: *Type)
@@ -1326,7 +1322,7 @@ functions
     check_c_decl(rdi p: *Prog, rsi d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on, askcall_on
+        uses    word_names, hold_on
     check_callback(rdi p: *Prog, rsi d: *Decl)
         changes rax, rdi, r11
         uses    word_names, word_kinds
@@ -1338,7 +1334,7 @@ functions
     check_decl(rdi p: *Prog, rsi d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, word_kinds, hold_on, askcall_on
+        uses    word_names, word_kinds, hold_on
     find_body(rdi p: *Prog, rsi nm: reads *u8)
         returns rax f: *FuncDef
         changes rcx, rdx, rsi, rdi, r11
@@ -1348,7 +1344,7 @@ functions
     check_functions(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on, askcall_on
+        uses    word_names, word_kinds, hold_on
     note_local(rdi locs: *Local, rsi at: i64, rdx nm: reads *u8, rcx ln: i64, r8 reg: i64)
         changes r11
     local_taken(rdi locs: *Local, rsi n: i64, rdx nm: reads *u8)
@@ -1469,23 +1465,19 @@ functions
     verb(rdi p: *Prog, rsi s: *Stmt)
         returns rax reads *u8
         changes rcx, rdx, rsi, rdi, r11, hit_lib
-        uses    askcall_on
-    exit_verb(rdi p: *Prog)
-        returns rax w: reads *u8
-        uses    askcall_on
     check_asked(rdi p: *Prog, rsi s: *Stmt, rdx cal: *Decl)
         changes hit_lib
     ask_exit(rdi p: *Prog, rsi d: *Decl, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, nexit, exit_room, exit_list
     two_calls(rdi p: *Prog, rsi c: *Cond)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib
-        uses    askcall_on
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib, nchanged, changed_room, changes_list
+        uses    growing
     place_call(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
+        changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nchanged, changed_room, changes_list
         changes working
-        uses    word_names, word_kinds, hold_on, askcall_on
+        uses    word_names, word_kinds, hold_on, growing
     name_of(rdi pl: *Place)
         returns rax nm: reads *u8
     indent_pair(rdi s: *u8)
@@ -1583,16 +1575,16 @@ functions
     wrong_count(rdi p: *Prog, rsi s: *Stmt, rdx d: *Decl)
         returns never
     place_test_call(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nchanged, changed_room, changes_list
         changes working
-        uses    word_names, word_kinds, hold_on, askcall_on
+        uses    word_names, word_kinds, hold_on, growing
     result_clash(rdi path: *u8, rsi c: *Cond, rdx a: *Place, rcx b: *Place, r8 reg: i64)
     check_test(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
+        changes hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nchanged, changed_room, changes_list
         changes working
-        uses    word_names, word_kinds, hold_on, askcall_on
+        uses    word_names, word_kinds, hold_on, growing
     check_test_xclash(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
@@ -1603,9 +1595,9 @@ functions
         uses    word_names, word_kinds, hold_on
     check_cond(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
+        changes hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nchanged, changed_room, changes_list
         changes working
-        uses    word_names, word_kinds, hold_on, askcall_on
+        uses    word_names, word_kinds, hold_on, growing
     left_out(rdi p: *Prog, rsi s: *Stmt, rdx d: *Decl, rcx i: i64, r8 from: *Arg)
         changes rax, rcx, rdx, rsi, rdi, r9, r11
     check_value(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 cal: *Decl, r9 a: *Arg, r10 pack: i64)
@@ -1615,7 +1607,7 @@ functions
     check_dest(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 cal: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, shown_call, hold_on, askcall_on
+        uses    word_names, word_kinds, shown_call, hold_on
     chain_place(rdi ch: *Chain, rsi a: *Arg, rdx line: i64, rcx out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib
         changes working
@@ -1640,15 +1632,15 @@ functions
     place_stmt(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
+        changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nchanged, changed_room, changes_list
         changes working
-        uses    word_names, word_kinds, hold_on, askcall_on
+        uses    word_names, word_kinds, hold_on, growing
     place_block(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx stmts: **Stmt, r8 n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
+        changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nchanged, changed_room, changes_list
         changes working
-        uses    word_names, word_kinds, hold_on, askcall_on
+        uses    word_names, word_kinds, hold_on, growing
     place_funcs(rdi p: *Prog, rsi hold: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1656,9 +1648,9 @@ functions
         changes hold_on, hold_buf
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
-        changes noted, nnoted, nnotes, note_room, note_list, nexit, exit_room, exit_list, nold, old_room, old_list, grown
+        changes noted, nnoted, nnotes, note_room, note_list, nexit, exit_room, exit_list, nchanged, changed_room, changes_list, grown
         changes working
-        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, askcall_on, growing
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, growing
     place_libs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1666,12 +1658,12 @@ functions
         changes hold_on, hold_buf
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
-        changes noted, nnoted, nnotes, note_room, note_list, nexit, exit_room, exit_list, nold, old_room, old_list, grown
+        changes noted, nnoted, nnotes, note_room, note_list, nexit, exit_room, exit_list, nchanged, changed_room, changes_list, grown
         changes working
-        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, askcall_on, growing
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, growing
     check_asm_decl(rdi p: *Prog, rsi fn: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r11, hold_buf, r10
-        uses    word_names, word_kinds, askcall_on, hold_on
+        uses    word_names, word_kinds, hold_on
     unsigned_type(rdi bits: i64)
         returns rax ty: *Type
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1700,9 +1692,9 @@ functions
     check_print(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
+        changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nchanged, changed_room, changes_list
         changes working
-        uses    word_names, word_kinds, hold_on, askcall_on
+        uses    word_names, word_kinds, hold_on, growing
     c_assign(rdi cal: *Decl)
         changes rax, rdi, r11
     c_note_change(rdi d: *Decl, rsi r: i64, rdx notreg: i64)
@@ -1735,11 +1727,10 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8, r11
     check_return_form(rdi p: *Prog, rsi d: *Decl, rdx s: *Stmt, rcx has: i64)
         changes rax, rcx, rdx, rsi, rdi, r11
-        uses    askcall_on
     check_return(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on, askcall_on
+        uses    word_names, word_kinds, hold_on
     check_preserve(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes r11
     reg_owner(rdi d: *Decl, rsi f: *FuncDef, rdx reg: i64, rcx n: i64)
@@ -1757,15 +1748,14 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     check_fit(rdi p: *Prog, rsi stmts: **Stmt, rdx n: i64, rcx i: i64, r8 s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r11
-        uses    askcall_on
     check_piece(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, syscall_file, hold_on, askcall_on
+        uses    word_names, word_kinds, syscall_file, hold_on
     check_tree(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, syscall_file, hold_on, askcall_on
+        uses    word_names, word_kinds, syscall_file, hold_on
     buf_add_i64(rdi b: *StrBuf, rsi n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     buf_add_u64(rdi b: *StrBuf, rsi n: u64)
@@ -1883,7 +1873,7 @@ functions
         uses    word_names, word_kinds, hold_on
     check_ask_list(rdi p: *Prog, rsi d: *Decl, rdx in_asm: i64)
         changes rax, rcx, rdx, rsi, rdi, r11
-    ask_for(rdi w: *UsesWalk, rsi nm: reads *u8, rdx line: i64, rcx need: i64)
+    ask_for(rdi w: *UsesWalk, rsi nm: reads *u8, rdx line: i64)
         changes rax, rcx, rdx, rsi, rdi, r11, grown, r8, r9, r10
         uses    growing
     ask_apply(rdi w: *UsesWalk, rsi cal: *Decl, rdx line: i64, rcx home: *Prog)
@@ -1928,14 +1918,9 @@ functions
     check_results(rdi p: *Prog, rsi b: *Block)
         uses    hold_on
         changes hold_buf, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
-    old_call(rdi p: *Prog, rsi d: *Decl, rdx s: *Stmt)
-        changes nnotes, note_room, note_list, nold, old_room, old_list, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
-    is_both(rdi p: *Prog, rsi s: *Stmt, rdx cal: *Decl)
-        uses    hold_on
-        changes hold_buf, rax, rcx, rdx, rsi, rdi, r11, r8, r9, r10
-    old_calls(rdi p: *Prog)
-        uses    nold, old_list, reach_list, nreach
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    old_call(rdi p: *Prog, rsi s: *Stmt, rdx in_test: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib, nchanged, changed_room, changes_list
+        uses    growing
     asm_asks(rdi s: *Stmt)
         returns rax i64
         changes rcx, rsi, rdi, r11
@@ -1964,15 +1949,20 @@ functions
         returns rax i64
         uses    nchanged, changes_list
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
-    said_change(rdi b: *StrBuf, rsi path: *u8, rdx line: i64, rcx name: reads *u8, r8 word: reads *u8)
+    word_of(rdi src: *u8, rsi end: i64)
+        returns rax reads *u8
+        changes rcx, rdx, rsi, rdi, r8, r9, r10
+    said_change(rdi b: *StrBuf, rsi path: *u8, rdx line: i64, rcx name: reads *u8, r8 word: reads *u8, r9 stays: i64)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     pipe_text(rdi fd: i32, rsi p: *u8, rdx n: i64)
         changes rax, rcx, rdx, rsi, rdi, r11
+        asks    write
     upgrade_stuck()
         returns never
     start_checker(rdi path: *u8, rsi pid: *i32)
         returns rax fd: i32
         changes rcx, rsi, rdi, r11, stdin_path
+        asks    close, dup2, fork, open, pipe2, read
     upgrade_report(rdi path: *u8)
         returns never
     ask_file_list(rdi p: *Prog)
@@ -1983,12 +1973,12 @@ functions
         uses    naskfiles
     count_call(rdi p: *Prog, rsi s: *Stmt, rdx nth: i64)
         changes hit_lib, ncounts, count_room, count_list, rax, rcx, rdx, rsi, rdi, r11, r8, r9, r10
-        uses    naskfiles
+        uses    naskfiles, ask_files
     count_cond(rdi p: *Prog, rsi c: *Cond, rdx nth: i64)
-        uses    naskfiles
+        uses    naskfiles, ask_files
         changes hit_lib, ncounts, count_room, count_list, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     count_block(rdi p: *Prog, rsi b: *Block, rdx nth: i64)
-        uses    naskfiles
+        uses    naskfiles, ask_files
         changes hit_lib, ncounts, count_room, count_list, nblind, blind_room, blind_list, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     put_file(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
@@ -2062,7 +2052,7 @@ functions
         uses    hold_on, word_names, word_kinds
     warn_group(rdi p: *Prog, rsi first: *Member, rdx now: *Member)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, hold_buf, nnotes, note_room, note_list
-        uses    hold_on, word_names, word_kinds, askcall_on
+        uses    hold_on, word_names, word_kinds
     check_vars(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx m: *Member)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -2115,6 +2105,9 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
         uses    name_prog, name_fn, word_names, name_mode, lib_hits
+    name_missing(rdi nm: reads *u8, rsi line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, seen_list, nseen, seen_room
+        uses    name_prog
     names_in_expr(rdi e: *Expr, rsi line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
@@ -2514,7 +2507,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted, working
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, askcall_on
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
     jump_name(rdi i: i64)
         returns rax nm: reads *u8
     noted_at(rdi base: *Noted, rsi i: i64)
@@ -2675,6 +2668,7 @@ functions
     probe(rdi path: *u8, rsi src: *u8, rdx size: i64, rcx line: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, stdin_path, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
         changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15, ask_on
+        asks    close, dup2, fork, pipe2, read, wait4
     probes_run(rdi path: *u8)
         returns never
     unreachable()
@@ -2751,6 +2745,7 @@ functions
     check_links(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         uses    work_check
+        asks    fork, rt_sigaction, rt_sigprocmask, unlink, wait4
     no_link(rdi p: *Prog, rsi at: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     add_links(rdi b: *StrBuf, rsi lo: *Low)
@@ -2802,7 +2797,7 @@ functions
         changes ask_line
         changes link_lines
         changes test_on
-        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path, askcall_on
+        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path
     swap_child(rdi p: *Prog, rsi old: *Prog, rdx neu: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
@@ -3598,10 +3593,13 @@ functions
     map_build(rdi lo: *Low, rsi prog: *Prog, rdx base: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         uses    work_o
+        asks    close, fchmod, rename, rt_sigprocmask
     gas_build(rdi p: *Prog, rsi base: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work_s, work_o, work_check
         changes gasb, gas_on, hit_lib, low_now, working
         uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, check_code, hold_on
+        asks    close, fchmod, fork, getpid, poll, rename, rt_sigaction, rt_sigprocmask, unlink
+        asks    wait4
     usage()
         returns never
     # What this JP10 does not do yet.
@@ -8147,7 +8145,6 @@ function check_c_decl {
           rr : i64
           k : i64
           regn : i64
-          sc : *Decl
 
     preserve rbx, rbp, r12-r15 {
         mov p, prog
@@ -8156,18 +8153,9 @@ function check_c_decl {
         mov d0.line, line
         mov d0.name, nm
         call keep_reserved(path0, line, nm)
-        mov find_syscall(prog, nm), sc
-        if askcall_on = 1 {
-            # Their names are their own.  But call exit is C's exit already.
-            mov 0, sc
-            mov eq(nm, "exit"), y
-            if y != 0 {
-                call eprint(path0, ":", line, ": error: exit is C's exit already\n    Leave this line out, and write: call exit(...)\n")
-                call exit(1)
-            }
-        }
-        if sc != 0 {
-            call eprint(path0, ":", line, ": error: ", nm, " is the name of a system call\n    The system call is there already: leave this line out.  (In a program that uses C, exit is C's exit.)\n")
+        mov eq(nm, "exit"), y
+        if y != 0 {
+            call eprint(path0, ":", line, ": error: exit is C's exit already\n    Leave this line out, and write: call exit(...)\n")
             call exit(1)
         }
         mov d0.nparams, n
@@ -8481,8 +8469,10 @@ function check_decl {
         }
         mov d0.line, line
         call keep_reserved(path0, line, dname)
-        mov find_syscall(prog, dname), sc
-        if sc != 0 && askcall_on = 0 {
+        # Functions and system calls have names of their own, but call exit(...) is the
+        # end of the program everywhere.
+        mov eq(dname, "exit"), y
+        if y != 0 {
             call eprint(path0, ":", line, ": error: ", dname, " is the name of a system call\n    Give the function another name.\n")
             call exit(1)
         }
@@ -8808,8 +8798,7 @@ function check_functions {
           r14 i : i64
           r15 j : i64
           rbp dc : *Decl
-    stack exit_word : reads *u8
-          n : i64
+    stack n : i64
           line : i64
           y : i64
           nm : reads *u8
@@ -8850,8 +8839,7 @@ function check_functions {
             mov prog.is_lib, y
             if y = 0 {
                 mov prog.unit_line, line
-                mov exit_verb(prog), exit_word
-                call eprint(path0, ":", line, ": error: the program has no code section\n    Add one at the end:\n    code\n    function start {\n        ", exit_word, " exit(0)\n    }\n")
+                call eprint(path0, ":", line, ": error: the program has no code section\n    Add one at the end:\n    code\n    function start {\n        call exit(0)\n    }\n")
                 call exit(1)
             }
         }
@@ -8933,8 +8921,7 @@ function check_functions {
             mov dc.line, line
             mov eq(nm, "start"), y
             if y = 1 {
-                mov exit_verb(prog), exit_word
-                call eprint(path0, ":", line, ": error: start has no body\n    Add it to the code section:\n    function start {\n        ", exit_word, " exit(0)\n    }\n")
+                call eprint(path0, ":", line, ": error: start has no body\n    Add it to the code section:\n    function start {\n        call exit(0)\n    }\n")
                 call exit(1)
             }
             call eprint(path0, ":", line, ": error: ", nm, " has no body\n    Add it to the code section:\n    function ", nm, " {\n        ...\n    }\n")
@@ -13229,9 +13216,7 @@ function check_return_form {
     regs rbx prog : *Prog
           r12 d0 : *Decl
           r13 s0 : *Stmt
-    stack exit_word : reads *u8
-          ended : reads *u8
-          has0 : i64
+    stack has0 : i64
           is_call : i64
           y : i64
           k : i64
@@ -13240,6 +13225,8 @@ function check_return_form {
           who : reads *u8
           rnm : reads *u8
           callee : reads *u8
+          word : reads *u8
+          asks : reads *u8
 
     preserve rbx, r12, r13 {
         mov p, prog
@@ -13251,19 +13238,16 @@ function check_return_form {
         mov d0.name, who
         if who = 0 { lea t_empty, who }
         mov 0, is_call
-        mov exit_verb(prog), exit_word
-        lea t_call_a, ended via rax
-        if askcall_on = 1 { lea t_call_ask, ended via rax }
         mov s0.kind, k
         if k = S_CALL { mov 1, is_call }
         mov eq(who, "start"), y
         if y = 1 {
-            call eprint(path0, ":", line0, ": error: start cannot return\n    start never returns: end the program with ", exit_word, " exit(...).\n")
+            call eprint(path0, ":", line0, ": error: start cannot return\n    start never returns: end the program with call exit(...).\n")
             call exit(1)
         }
         mov d0.never_returns, y
         if y != 0 {
-            call eprint(path0, ":", line0, ": error: ", who, " cannot return\n    It is declared returns never: end it with ", ended, " that never returns, such as ", exit_word, " exit(1).\n")
+            call eprint(path0, ":", line0, ": error: ", who, " cannot return\n    It is declared returns never: end it with a call that never returns, such as call exit(1).\n")
             call exit(1)
         }
         mov d0.has_result, y
@@ -13271,7 +13255,9 @@ function check_return_form {
             if is_call != 0 {
                 mov s0.callee, callee
                 if callee = 0 { lea t_empty, callee }
-                call eprint(path0, ":", line0, ": error: ", who, " has no result, so return takes no value\n    Write: call ", callee, "(...), and then return, or add a returns line to ", who, ".\n")
+                lea t_w_call, word
+                if s0.is_ask != 0 { lea t_w_ask, word }
+                call eprint(path0, ":", line0, ": error: ", who, " has no result, so return takes no value\n    Write: ", word, " ", callee, "(...), and then return, or add a returns line to ", who, ".\n")
                 call exit(1)
             }
         }
@@ -13282,7 +13268,9 @@ function check_return_form {
                 if is_call != 0 {
                     mov s0.callee, callee
                     if callee = 0 { lea t_empty, callee }
-                    call eprint(path0, ":", line0, ": error: ", who, " has a named result, ", rnm, ", so return takes no value\n    Write: mov ", callee, "(...), ", rnm, ", and then return.\n")
+                    lea t_empty, asks
+                    if s0.is_ask != 0 { lea t_ask_sp, asks }
+                    call eprint(path0, ":", line0, ": error: ", who, " has a named result, ", rnm, ", so return takes no value\n    Write: mov ", asks, callee, "(...), ", rnm, ", and then return.\n")
                     call exit(1)
                 }
             }
@@ -13732,8 +13720,7 @@ function check_fit {
           r13 n0 : i64
           r14 i0 : i64
           r15 s0 : *Stmt
-    stack exit_word : reads *u8
-          y : i64
+    stack y : i64
           path0 : *u8
           line0 : i64
           nline : i64
@@ -13773,14 +13760,13 @@ function check_fit {
         mov eq(jump0, t_jne), y
         if y = 1 { return }
         mov s0.line, line0
-        mov exit_verb(prog), exit_word
-        call eprint(path0, ":", line0, ": error: fit must be followed by je or jne\n    The jump decides what happens when the value does not fit, as in: je { ", exit_word, " exit(1) }\n")
+        call eprint(path0, ":", line0, ": error: fit must be followed by je or jne\n    The jump decides what happens when the value does not fit, as in: je { call exit(1) }\n")
         call exit(1)
     }
 }
 
-# What stands before NAME(...) in a hint: ask for a system call, once there is ask.
-# exit stays call exit where C may have it.
+# What stands before NAME(...) in a hint: ask for a system call, but call for exit,
+# which ends every program.
 function verb {
     regs rbx p0 : *Prog
           r12 s0 : *Stmt
@@ -13791,16 +13777,11 @@ function verb {
     preserve rbx, r12 {
         mov p, p0
         mov s, s0
-        if askcall_on = 1 {
-            if s0.is_ask != 0 {
-                lea t_w_ask, w
-                return w
-            }
-            mov callee_of(p0, s0), d
-            if d != 0 {
-                if d.is_syscall != 0 {
-                    mov eq(s0.callee, "exit"), y
-                    if y != 0 { return exit_verb(p0) }
+        mov callee_of(p0, s0), d
+        if d != 0 {
+            if d.is_syscall != 0 {
+                mov eq(s0.callee, "exit"), y
+                if y = 0 {
                     lea t_w_ask, w
                     return w
                 }
@@ -13809,11 +13790,6 @@ function verb {
         lea t_w_call, w
         return w
     }
-}
-
-function exit_verb {
-    lea t_w_call, w
-    if askcall_on = 1 && p.is_lib = 0 && p.any_c = 0 { lea t_w_ask, w }
 }
 
 # An ask that is for no system call, or a _ after a call
@@ -13829,12 +13805,6 @@ function check_asked {
         mov s, s0
         mov cal, cal0
         if s0.is_ask = 0 {
-            if cal0 != 0 {
-                if cal0.is_syscall != 0 {
-                    call eprint(p0.path, ":", s0.line, ": error: _ is only for the result of an ask\n    Write: mov ask ", s0.callee, "(...), _\n")
-                    call exit(1)
-                }
-            }
             call eprint(p0.path, ":", s0.line, ": error: _ is only for the result of an ask\n    Write: call ", s0.callee, "(...)\n")
             call exit(1)
         }
@@ -13898,9 +13868,6 @@ function two_calls {
           r13 b : *Stmt
           r14 one : reads *u8
           r15 two : reads *u8
-          r8 keep : reads *u8
-          rax w : reads *u8
-          rax y : i64
           rax c0 : *Cond
 
     preserve rbx, r12-r15 {
@@ -13912,11 +13879,9 @@ function two_calls {
         lea t_empty, two
         if a.is_ask != 0 { lea t_ask_sp, one }
         if b.is_ask != 0 { lea t_ask_sp, two }
-        mov verb(p0, a), w
-        mov eq(w, "ask"), y
-        lea t_empty, keep
-        if y != 0 { lea t_ask_sp, keep }
-        call eprint(p0.path, ":", a.line, ": error: a test can have a call on one side only, not ", one, a.callee, "(...) and ", two, b.callee, "(...)\n    The first result would need a hidden place to wait.  Keep it: mov ", keep, a.callee, "(...), x\n")
+        call old_call(p0, a, 1)
+        call old_call(p0, b, 1)
+        call eprint(p0.path, ":", a.line, ": error: a test can have a call on one side only, not ", one, a.callee, "(...) and ", two, b.callee, "(...)\n    The first result would need a hidden place to wait.  Keep it: mov ", one, a.callee, "(...), x\n")
         call exit(1)
     }
 }
@@ -13977,34 +13942,34 @@ function place_call {
             call check_print(prog, d0, f0, s0)
             return
         }
-        mov callee_of(prog, s0), cal
-        if s0.is_ask != 0 || s0.dropped != 0 { call check_asked(prog, s0, cal) }
+        mov find_decl(prog, who), cal
         mov 0, y
-        if cal != 0 && s0.is_ask = 0 {
-            mov cal.name, nm
-            if nm = 0 { lea t_empty, nm }
-            mov eq(nm, "start"), y
-        }
+        if cal != 0 { mov eq(who, "start"), y }
         if y != 0 {
             call eprint(path0, ":", line0, ": error: start cannot be called\n    start is where the program begins.  Put the work in a function of its own.\n")
             call exit(1)
         }
         if s0.is_ask != 0 {
+            mov callee_of(prog, s0), cal
+            if cal = 0 { call check_asked(prog, s0, cal) }
             mov eq(who, "exit"), y
             if y != 0 { call ask_exit(prog, d0, s0) }
+        } else {
+            call old_call(prog, s0, 0)
         }
-        if s0.dropped != 0 && cal.never_returns != 0 {
-            call eprint(path0, ":", line0, ": error: ", who, " never returns, so it has no result to keep\n    Write: ask ", who, "(...)\n")
-            call exit(1)
-        }
-        if cal = 0 && askcall_on = 1 {
+        mov callee_of(prog, s0), cal
+        if cal = 0 {
             call eprint(path0, ":", line0, ": error: ", who, " is not declared\n    Check the spelling, or declare it in the functions section.\n")
             call exit(1)
         }
-        if cal = 0 {
-            mov syscall_list(prog), list
-            call eprint(path0, ":", line0, ": error: ", who, " is not declared\n    Check the spelling, or declare it in the functions section.  The system calls are: ", list, ".\n")
-            call exit(1)
+        if s0.dropped != 0 {
+            mov eq(who, "exit"), y
+            if y = 0 && s0.is_ask = 0 { call check_asked(prog, s0, cal) }
+            if cal.never_returns != 0 {
+                mov verb(prog, s0), list
+                call eprint(path0, ":", line0, ": error: ", who, " never returns, so it has no result to keep\n    Write: ", list, " ", who, "(...)\n")
+                call exit(1)
+            }
         }
         mov cal.varargs, y
         if y != 0 {
@@ -14013,9 +13978,6 @@ function place_call {
         if y = 0 {
             mov cal.is_c, y
             if y != 0 { mov copy_c_decl(cal), cal }
-        }
-        if askcall_on = 1 && s0.is_ask = 0 {
-            if cal.is_syscall != 0 { call old_call(prog, d0, s0) } else { call is_both(prog, s0, cal) }
         }
         mov cal.nparams, np
         mov count_lens(cal), lens
@@ -17187,6 +17149,7 @@ function place_test_call {
     preserve rbx, r12-r14 {
         mov p, prog
         mov s, s0
+        preserve rdi, rsi, rdx, rcx { call old_call(p, s, 1) }
         call place_call(p, d, f, s)
         mov test_callee(prog, s0), cal
         if cal.never_returns != 0 {
@@ -17208,8 +17171,9 @@ function result_clash {
           r12 reg0 : i64
           r13 path0 : *u8
           r14 st : *Stmt
+          r15 asks : reads *u8
 
-    preserve rbx, r12-r14 {
+    preserve rbx, r12-r15 {
         mov c, c0
         mov reg, reg0
         mov path, path0
@@ -17220,10 +17184,12 @@ function result_clash {
             if c0.right.kind != A_CALL || b.reg != reg0 { return }
             mov c0.right.called, st
         }
+        lea t_empty, asks
+        if st.is_ask != 0 { lea t_ask_sp, asks }
         if reg0 = R11 {
-            call eprint(path0, ":", c0.line, ": error: this if needs r11 as its scratch register, but the result of ", st.callee, " is in r11\n    Keep the result in another register first: mov ", st.callee, "(...), x\n")
+            call eprint(path0, ":", c0.line, ": error: this if needs r11 as its scratch register, but the result of ", st.callee, " is in r11\n    Keep the result in another register first: mov ", asks, st.callee, "(...), x\n")
         } else {
-            call eprint(path0, ":", c0.line, ": error: this if uses xmm15 as its scratch register, but the result of ", st.callee, " is in xmm15\n    Keep the result in another register first: mov ", st.callee, "(...), x\n")
+            call eprint(path0, ":", c0.line, ": error: this if uses xmm15 as its scratch register, but the result of ", st.callee, " is in xmm15\n    Keep the result in another register first: mov ", asks, st.callee, "(...), x\n")
         }
         call exit(1)
     }
@@ -18257,6 +18223,7 @@ function check_dest {
           outp : *Place
           slot : Place
           got : Place
+          asks : reads *u8
 
     preserve rbx, rbp, r12-r15 {
         mov p, prog
@@ -18306,7 +18273,9 @@ function check_dest {
         call resolve(prog, d0, f0, ap, line0, 0, dst)
         mov dst.kind, k
         if k = P_CONST {
-            call eprint(path0, ":", line0, ": error: the result of ", who, " must go into a variable, not a constant\n    Write it as: mov ", who, "(...), x\n")
+            lea t_empty, asks
+            if s0.is_ask != 0 { lea t_ask_sp, asks }
+            call eprint(path0, ":", line0, ": error: the result of ", who, " must go into a variable, not a constant\n    Write it as: mov ", asks, who, "(...), x\n")
             call exit(1)
         }
         lea got, res
@@ -18887,11 +18856,9 @@ function place_funcs {
                 mov at.group, first via rcx
                 mov first, at
                 if at.next = 0 { call warn_vars(prog, m) }      # alone: its lists are done
-                if askcall_on = 1 {
-                    call check_asks(prog, dc, fn, m)
-                    mov first, at
-                    if at.next = 0 { call warn_asks(prog, m) }
-                }
+                call check_asks(prog, dc, fn, m)
+                mov first, at
+                if at.next = 0 { call warn_asks(prog, m) }
                 call regcheck_function(prog, fn, dc, m)
                 mov first, at
                 if at.next = 0 {
@@ -18900,10 +18867,8 @@ function place_funcs {
                     dec at.left
                     if at.left = 0 { call warn_group(prog, first, m) }
                 }
-                if askcall_on = 1 {
-                    lea fn.body, body via rax
-                    call check_results(prog, body)
-                }
+                lea fn.body, body via rax
+                call check_results(prog, body)
                 mov m, at
                 mov hold_buf, at.msg via rcx
             }
@@ -19043,7 +19008,7 @@ function check_asm_decl {
         mov ad.ch_vars, ulist via rax
         call check_use_list(prog, ad, ulist, n, "changes")
         call check_ask_list(prog, ad, 1)
-        if askcall_on = 1 && ad.nasked = 0 && fn0.never_returns = 0 {
+        if ad.nasked = 0 && fn0.never_returns = 0 {
             mov eq(fn0.name, "start"), y
             if y = 0 { mov asm_asks(s0), y } else { mov 0, y }
             if y != 0 { call note_warn(prog.path, sline, "this asm block has a syscall, but no asks\n    Say what it asks for, after changes: asks write\n") }
@@ -21071,13 +21036,11 @@ function ask_for {
           rax flags : *i64
           rcx one : *Listed
           rcx hand : *Decl
-    stack must0 : i64
-          line0 : i64
+    stack line0 : i64
 
     preserve rbx, r12-r15 {
         mov w, w0
         mov nm, name
-        mov need, must0
         mov line, line0
         mov w0.dcl, d0
         mov 0, i
@@ -21099,22 +21062,26 @@ function ask_for {
             call grow_asks(d0, name)
             return
         }
-        if must0 = 0 { return }
         mov w0.by, by0
         mov w0.handed, hand
         if hand != 0 {
-            call eprint(w0.path, ":", line0, ": error: ", d0.name, " hands ", by0.name, " to ", hand.name, ", which may call it, and ", by0.name, " asks for ", name, ", but ", name, " is not in the asks of ", d0.name, "\n    Add ", name, " to the asks of ", d0.name, ": a callback counts as called where it is handed to C.\n")
-            call exit(1)
-        }
-        if by0 != 0 {
+            call eprint(w0.path, ":", line0, ": error: ", d0.name, " hands ", by0.name, " to ", hand.name, ", which may call it, and ", by0.name, " asks for ", name, ", but ", name, " is not in the asks of ", d0.name, "\n")
+        } else if by0 != 0 {
             call eprint(w0.path, ":", line0, ": error: ", d0.name, " calls ", by0.name, ", which asks for ", name, ", but ", name, " is not in the asks of ", d0.name, "\n")
         } else {
             call eprint(w0.path, ":", line0, ": error: ", d0.name, " asks for ", name, ", which is not in its asks\n")
         }
-        if d0.nasked = 0 {
-            call eprint("    Add a line to ", d0.name, ": asks ", name, "\n")
+        mov w0.handed, hand
+        if growing != 0 {
+            # The lists of its own file grow: this one is a library's.
+            call eprint("    Upgrade the library first: jp10 upgrade ", w0.path, "\n")
+        } else if d0.nasked = 0 {
+            call eprint("    Add a line to ", d0.name, ": asks ", name)
+            if w0.handed != 0 { call eprint(".  A callback counts as called where it is handed to C.") }
+            call eprint("\n")
         } else {
-            call eprint("    Add ", name, " to the asks of ", d0.name, ".\n")
+            call eprint("    Add ", name, " to the asks of ", d0.name)
+            if w0.handed != 0 { call eprint(": a callback counts as called where it is handed to C.\n") } else { call eprint(".\n") }
         }
         call exit(1)
     }
@@ -21161,7 +21128,7 @@ function ask_apply {
             jge break
             mov cal0.asked, rows
             lea rows[i], one
-            call ask_for(w0, one.name, line0, 1)
+            call ask_for(w0, one.name, line0)
             inc i
         }
         mov 0, w0.by
@@ -21188,7 +21155,7 @@ function ask_call {
         mov callee_of(w0.prog, s0), cal
         if cal = 0 { return }
         if cal.is_syscall != 0 {
-            if cal.never_returns = 0 { call ask_for(w0, s0.callee, s0.line, s0.is_ask) }
+            if cal.never_returns = 0 { call ask_for(w0, s0.callee, s0.line) }
             return
         }
         mov home_named(w0.prog, hit_lib), home
@@ -21271,7 +21238,7 @@ function ask_block {
                     mov ad.asked, rows
                     lea rows[j], one
                     mov find_syscall(w0.prog, one.name), sc
-                    if sc.never_returns = 0 { call ask_for(w0, sc.name, s0.line, 1) }
+                    if sc.never_returns = 0 { call ask_for(w0, sc.name, s0.line) }
                     inc j
                 }
             }
@@ -21409,141 +21376,57 @@ function check_results {
     }
 }
 
-# A system call by call is kept, for the one warning about the file and for jp10
-# notes.  In a library, and in a program that uses C, call exit is right.
+# A system call without ask is an error, and jp10 upgrade changes it: only in the file
+# it was asked about.  There a function's call stays, and is told when a system call has
+# its name.  call exit(...) is right in every program.
 function old_call {
     regs rbx p0 : *Prog
-          r12 d0 : *Decl
-          r13 s0 : *Stmt
-          r14 i : i64
-          rax y : i64
-          rax list : **u8
-          rax one : *OldCall
-          rcx raw : *u8
-          rsi np : *i64
-          rdx rp : *i64
-
-    preserve rbx, r12-r14 {
-        mov p, p0
-        mov d, d0
-        mov s, s0
-        if p0.is_lib != 0 || p0.any_c != 0 {
-            mov eq(s0.callee, "exit"), y
-            if y != 0 { return }
-        }
-        # Twice on a line is one note.
-        mov nold, i
-        loop {
-            dec i
-            jl break
-            mov old_list, list
-            mov list[i] as *OldCall, one
-            if one.file != p0 || one.line != s0.line { break }
-            mov eq(one.name, s0.callee), y
-            if y != 0 { break }
-        }
-        mov 0, y
-        if i >= 0 {
-            mov old_list, list
-            mov list[i] as *OldCall, one
-            if one.file = p0 && one.line = s0.line { mov 1, y } else { mov 0, y }
-        }
-        if y = 0 { call add_note(p0, s0.line, N_CALL, nold, s0.callee, d0) }
-        mov heap_alloc(sizeof(OldCall)) as *OldCall, one
-        if one = 0 { call stop() }
-        mov p0, one.file
-        mov d0, one.by
-        mov s0.line, one.line via rcx
-        mov s0.callee, one.name via rcx
-        mov s0.at, one.at via rcx
-        mov one as *u8, raw
-        lea nold, np
-        lea old_room, rp
-        mov push_ptr(old_list, np, rp, raw), old_list
-    }
-}
-
-# A function that has a system call's name: call is the function.
-function is_both {
-    regs rbx p0 : *Prog
           r12 s0 : *Stmt
-          r15 bs : *StrBuf
+          r13 before : reads *u8
+          r14 after : reads *u8
+          r15 test0 : i64
           rax sc : *Decl
+          rax d : *Decl
           rax y : i64
-    stack sb : StrBuf
 
-    preserve rbx, r12, r15 {
+    preserve rbx, r12-r15 {
         mov p, p0
         mov s, s0
+        mov in_test, test0
+        if s0.is_ask != 0 { return }
         mov find_syscall(p0, s0.callee), sc
         if sc = 0 { return }
-        if p0.any_c != 0 {
-            mov eq(s0.callee, "exit"), y
-            if y != 0 {
-                call note_warn(p0.path, s0.line, "exit is a function here and C's exit too, and this calls the function\n    To reach C's exit, give the function another name.\n")
-                return
+        mov find_decl(p0, s0.callee), d
+        if d != 0 {
+            # (a call in a test comes here twice)
+            if p0 = growing && test0 = 0 { call add_change(s0.at, s0.callee, 0, 1) }
+            return
+        }
+        mov eq(s0.callee, "exit"), y
+        if y != 0 { return }
+        if s0.dropped != 0 {
+            call eprint(p0.path, ":", s0.line, ": error: _ is only for the result of an ask\n    Write: mov ask ", s0.callee, "(...), _\n")
+            call exit(1)
+        }
+        if p0 = growing {
+            call add_change(s0.at, s0.callee, 0, 0)
+            mov 1, s0.is_ask
+            return
+        }
+        lea t_empty, before
+        lea t_empty, after
+        if test0 != 0 {
+            lea t_if_sp, before
+        } else if s0.has_dest != 0 {
+            if s0.dest.kind = A_RESULT {
+                lea t_return_sp, before
+            } else {
+                lea t_mov_sp, before
+                lea t_comma_x, after
             }
         }
-        lea sb, bs
-        mov strbuf_init(bs), y
-        if y != 0 { call stop() }
-        call buf_add(bs, s0.callee)
-        call buf_add(bs, " is a function and a system call, and this calls the function\n    For the system call write: ask ")
-        call buf_add(bs, s0.callee)
-        call buf_add(bs, "(...).  For the function, give it a name of its own.\n")
-        call note_warn(p0.path, s0.line, sb.p)
-    }
-}
-
-# One warning for each file with calls of system calls: the program, then its
-# libraries.  In a library only what the program reaches counts, and one that came
-# with JP10 is not looked at.
-function old_calls {
-    regs rbx p0 : *Prog
-          r12 i : i64
-          r13 j : i64
-          r14 one : *OldCall
-          r15 count : i64
-          rbp at : *OldCall
-          rax list : **u8
-          rax y : i64
-          rcx pf : *Prog
-    stack path0 : *u8
-
-    preserve rbx, rbp, r12-r15 {
-        mov p, p0
-        mov 0, i
-        loop {
-            cmp nold, i
-            jge break
-            mov old_list, list
-            mov list[i] as *OldCall, one
-            mov 0, count
-            mov i, j
-            # those of one file stand together
-            loop {
-                cmp nold, i
-                jge break
-                mov old_list, list
-                mov list[i] as *OldCall, at
-                if at.file != one.file { break }
-                inc i
-                mov 1, y
-                if at.file != p0 {
-                    mov at.file, pf
-                    mov begins(pf.path, lib_dir), y
-                    if y = 0 { mov saw_reach(at.by), y } else { mov 0, y }
-                }
-                if y != 0 {
-                    if count = 0 { mov at, one }
-                    inc count
-                }
-            }
-            mov one.file, pf
-            mov pf.path, path0 via rax
-            if count = 1 { call eprint(path0, ":", one.line, ": warning: ", one.name, " is a system call, and call is for functions\n    Write: ask ", one.name, "(...).  jp10 upgrade ", path0, " changes it for you.\n") }
-            if count > 1 { call eprint(path0, ":", one.line, ": warning: ", one.name, " is a system call, and call is for functions\n    Write: ask ", one.name, "(...).  jp10 upgrade ", path0, " changes the ", count, " in this file, and jp10 notes ", path0, " lists them.\n") }
-        }
+        call eprint(p0.path, ":", s0.line, ": error: ", s0.callee, " is a system call, and call is for functions\n    Write: ", before, "ask ", s0.callee, "(...)", after, ".  jp10 upgrade ", p0.path, " changes every one in this file.\n")
+        call exit(1)
     }
 }
 
@@ -22594,7 +22477,7 @@ function warn_group {
             je break
             mov g.msg, hold_buf via rax
             call warn_vars(prog, g)
-            if askcall_on = 1 { call warn_asks(prog, g) }
+            call warn_asks(prog, g)
             call warn_regs(prog, g)
             mov hold_buf, g.msg via rax
             mov g.next, g
@@ -23230,6 +23113,30 @@ function is_global_name {
 function name_used {
     regs rbx nm0 : reads *u8
           r12 line0 : i64
+          rax y : i64
+
+    preserve rbx, r12 {
+        mov nm, nm0
+        mov line, line0
+        if nm0 = 0 { return }
+        if name_mode != NAMES_SHOWN {
+            call name_marked(nm0, 0)
+            return
+        }
+        mov is_reserved(nm0), y
+        if y != 0 { return }
+        mov is_local_name(nm0), y
+        if y != 0 { return }
+        mov is_global_name(nm0), y
+        if y != 0 { return }
+        call name_missing(nm0, line0)
+    }
+}
+
+# A name that nothing has: once for each line
+function name_missing {
+    regs rbx nm0 : reads *u8
+          r12 line0 : i64
           r13 i : i64
           r14 n : i64
           r15 y : i64
@@ -23247,17 +23154,6 @@ function name_used {
     preserve rbx, rbp, r12-r15 {
         mov nm, nm0
         mov line, line0
-        if nm0 = 0 { return }
-        if name_mode != NAMES_SHOWN {
-            call name_marked(nm0, 0)
-            return
-        }
-        mov is_reserved(nm0), y
-        if y != 0 { return }
-        mov is_local_name(nm0), y
-        if y != 0 { return }
-        mov is_global_name(nm0), y
-        if y != 0 { return }
         mov nseen, n
         mov seen_list, arr
         mov 0, i
@@ -23594,7 +23490,7 @@ function names_in_call {
         if s0.is_ask != 0 {
             mov 1, skip
             mov find_syscall(name_prog, nm), dc
-            if dc = 0 { mov 0, skip }
+            if dc = 0 { call name_missing(nm, line0) }
         }
         if skip = 0 { call name_used(nm, line0) }
         mov s0.nargs, m via rax
@@ -32181,8 +32077,7 @@ function regcheck_function {
           r14 rbase : *RegEntry
           r15 i : i64
           rbp ri : *RegInfo
-    stack exit_word : reads *u8
-          prog0 : *Prog
+    stack prog0 : *Prog
           f0 : *FuncDef
           d0 : *Decl
           st0 : *State
@@ -32390,17 +32285,15 @@ function regcheck_function {
         mov w0.path, path0 via rax
         mov st0.reachable, reach via rax
         lea t_must, need_end via rax
-        if askcall_on = 1 { lea t_must_ask, need_end via rax }
-        mov exit_verb(prog0), exit_word
         if reach != 0 {
             if is_start != 0 {
-                call eprint(path0, ":", endln, ": error: start can reach its closing }\n    start never returns: ", need_end, exit_word, " exit(0)\n")
+                call eprint(path0, ":", endln, ": error: start can reach its closing }\n    start never returns: ", need_end, "call exit(0)\n")
                 call exit(1)
             }
             mov d0.name, dnm via rax
             if dnm = 0 { lea t_empty, dnm }
             if no_ret != 0 {
-                call eprint(path0, ":", endln, ": error: ", dnm, " can reach its closing }\n    ", dnm, " is declared returns never: ", need_end, exit_word, " exit(1)\n")
+                call eprint(path0, ":", endln, ": error: ", dnm, " can reach its closing }\n    ", dnm, " is declared returns never: ", need_end, "call exit(1)\n")
                 call exit(1)
             }
             mov d0.has_result, has via rax
@@ -33253,7 +33146,6 @@ function check_file {
     call place_funcs(prog, 0)
     call place_libs(prog)
     call reach_from(prog)
-    if askcall_on = 1 { call old_calls(prog) }
     call exit(0)
 }
 
@@ -33356,30 +33248,30 @@ function probe {
         if y != 0 { call stop() }
         call print_end()
         lea fd, f
-        mov pipe2(f, 0), r
+        mov ask pipe2(f, 0), r
         if r < 0 {
             call eprint("jp10: error: jp10 regs --probes: cannot make a pipe for a copy\n")
             call exit(1)
         }
-        mov fork(), pid
+        mov ask fork(), pid
         if pid < 0 {
             call eprint("jp10: error: jp10 regs --probes: cannot start a process for a copy\n")
             call exit(1)
         }
         if pid = 0 {
-            call close(fd[0])
-            call dup2(fd[1], 2)
+            mov ask close(fd[0]), _
+            mov ask dup2(fd[1], 2), _
             call use_text(path0, copy.p, copy.length)
             mov 0, ask_on              # the file asked about, not a library of it
             call check_file(path0)
         }
-        call close(fd[1])
+        mov ask close(fd[1]), _
         mov 0, n
         loop {
             mov 8191, left
             sub n, left
             lea out[n], p
-            mov read(fd[0], p, left), w
+            mov ask read(fd[0], p, left), w
             cmp 0, w
             jle break
             add w, n
@@ -33387,10 +33279,10 @@ function probe {
         mov 0, out[n]
         loop {                         # the rest, unread
             lea more, p
-            mov read(fd[0], p, 1200), w
+            mov ask read(fd[0], p, 1200), w
             cmp 0, w
         } jg
-        call close(fd[0])
+        mov ask close(fd[0]), _
         call wait_child(pid)
         lea want, b
         mov strbuf_init(b), y
@@ -33444,7 +33336,6 @@ function probes_run {
     call place_funcs(prog, 0)
     call place_libs(prog)
     call reach_from(prog)
-    if askcall_on = 1 { call old_calls(prog) }
     lea src, op
     lea size, np
     mov file_read_all(path0, op, np), st
@@ -33533,7 +33424,6 @@ function regs_run {
         # After the use lines: ./jp10 prints those before it lowers.
         call stack_limit(prog)
         call libs_limit(prog)
-        if askcall_on = 1 { call old_calls(prog) }
         call regs_places(prog)
         call regs_report(prog)
         call exit(0)
@@ -39816,6 +39706,7 @@ function changed_text {
           rcx c : u8
           rsi p : *u8
           rcx k : i64
+          r8 word : reads *u8
     stack size : i64
           path0 : *u8
           pos : i64                      # what is before it is done
@@ -39860,7 +39751,6 @@ function changed_text {
                 inc line
                 continue
             }
-            inc calls
             mov one.at, k
             loop {
                 if k = 0 { break }
@@ -39868,6 +39758,16 @@ function changed_text {
                 dec k
             }
             mov k, end
+            if one.tail != 0 {
+                # a call of a function, which stays
+                mov copy_part(bs, src0, pos, one.at), y
+                add y, line
+                mov one.at, pos via rax
+                mov word_of(src0, end), word
+                call said_change(out, path0, line, one.name, word, 1)
+                continue
+            }
+            inc calls
             mov word_before(src0, end, "call"), y
             if y != 0 {
                 # the word itself is another one
@@ -39878,22 +39778,13 @@ function changed_text {
                 call buf_add(bs, "ask")
                 mov end, pos via rax
                 mov copy_part(bs, src0, pos, one.at), y
-                call said_change(out, path0, line, one.name, "")
+                call said_change(out, path0, line, one.name, "call ", 0)
             } else {
                 mov copy_part(bs, src0, pos, one.at), y
                 add y, line
                 call buf_add(bs, "ask ")
-                mov word_before(src0, end, "mov"), y
-                if y != 0 {
-                    call said_change(out, path0, line, one.name, "mov ")
-                } else {
-                    mov word_before(src0, end, "return"), y
-                    if y != 0 {
-                        call said_change(out, path0, line, one.name, "return ")
-                    } else {
-                        call said_change(out, path0, line, one.name, "if ")
-                    }
-                }
+                mov word_of(src0, end), word
+                call said_change(out, path0, line, one.name, word, 0)
             }
             mov one.at, pos via rax
         }
@@ -39902,26 +39793,65 @@ function changed_text {
     }
 }
 
-# One line of what was done: word is what stands before both, or "" for call and ask.
+# What stands before a call, for the lines that say what was done
+function word_of {
+    regs rbx src0 : *u8
+          r12 end0 : i64
+          rax y : i64
+          rax w : reads *u8
+
+    preserve rbx, r12 {
+        mov src, src0
+        mov end, end0
+        mov word_before(src0, end0, "call"), y
+        if y != 0 {
+            lea t_call_sp, w
+            return w
+        }
+        mov word_before(src0, end0, "mov"), y
+        if y != 0 {
+            lea t_mov_sp, w
+            return w
+        }
+        mov word_before(src0, end0, "return"), y
+        if y != 0 {
+            lea t_return_sp, w
+            return w
+        }
+        lea t_if_sp, w
+        return w
+    }
+}
+
+# One line of what was done: word is what stands before both.  A call that stays is one
+# of a function.
 function said_change {
     regs rbx bs : *StrBuf
           r12 nm : reads *u8
           r13 word0 : reads *u8
           r14 line0 : i64
+          r15 stays0 : i64
 
-    preserve rbx, r12-r14 {
+    preserve rbx, r12-r15 {
         mov b, bs
         mov name, nm
         mov word, word0
         mov line, line0
+        mov stays, stays0
         call buf_add(bs, path)
         call buf_add(bs, ":")
         call buf_add_i64(bs, line0)
         call buf_add(bs, ": ")
-        if word0[0] = 0 { call buf_add(bs, "call ") } else { call buf_add(bs, word0) }
-        call buf_add(bs, nm)
-        call buf_add(bs, "(...) is now ")
         call buf_add(bs, word0)
+        call buf_add(bs, nm)
+        if stays0 != 0 {
+            call buf_add(bs, "(...) stays: ")
+            call buf_add(bs, nm)
+            call buf_add(bs, " is a function here\n")
+            return
+        }
+        call buf_add(bs, "(...) is now ")
+        if word0[0] != 'c' { call buf_add(bs, word0) }
         call buf_add(bs, "ask ")
         call buf_add(bs, nm)
         call buf_add(bs, "(...)\n")
@@ -39948,24 +39878,24 @@ function start_checker {
         mov path, path0
         mov pid, out
         lea ends, f
-        mov pipe2(f, 0), r
+        mov ask pipe2(f, 0), r
         if r < 0 { call upgrade_stuck() }
-        mov fork(), r
+        mov ask fork(), r
         if r < 0 { call upgrade_stuck() }
         if r > 0 {
             mov out, pidp
             mov r, pidp[0]
-            call close(ends[0])
+            mov ask close(ends[0]), _
             mov ends[1], fd
             return
         }
-        call close(ends[1])
+        mov ask close(ends[1]), _
         lea fresh, b
         mov strbuf_init(b), w
         if w != 0 { call stop() }
         loop {
             lea room, at
-            mov read(ends[0], at, 4096), w
+            mov ask read(ends[0], at, 4096), w
             cmp 0, w
             jle break
             lea fresh, b
@@ -39975,11 +39905,8 @@ function start_checker {
         }
         if fresh.length = 0 { call exit(0) }
         # What it says is about lines that no file has.
-        mov open("/dev/null", 1), fd0
-        if fd0 >= 0 {
-            call dup2(fd0, 1)
-            call dup2(fd0, 2)
-        }
+        mov ask open("/dev/null", 1), fd0
+        if fd0 < 0 || ask dup2(fd0, 1) < 0 || ask dup2(fd0, 2) < 0 { call exit(1) }
         call use_text(path0, fresh.p, fresh.length)
         call check_file(path0)
     }
@@ -39998,7 +39925,7 @@ function pipe_text {
         loop {
             cmp 0, left
             jle break
-            mov write(to, at, left), w
+            mov ask write(to, at, left), w
             if w = -4 { continue }                 # EINTR
             if w <= 0 { call upgrade_stuck() }
             add w, at
@@ -40016,7 +39943,6 @@ function upgrade_report {
     regs rbx path0 : *u8
           r12 p0 : *Prog
           r13 i : i64
-          r14 one : *OldCall
           r15 d : *Decl
           rax list : **u8
           rax bodies : **FuncDef
@@ -40051,8 +39977,8 @@ function upgrade_report {
         if y = 0 { call use_text(path0, src, size) }
         mov HOLD_NONE, hold_on
         mov read_one(path0), p0
-        call check_tree(p0)
         mov p0, growing
+        call check_tree(p0)
         call place_funcs(p0, 0)
         # A list that got longer may make a caller's longer.
         loop {
@@ -40071,20 +39997,11 @@ function upgrade_report {
             }
             cmp 0, grown
         } jne
-        mov 0, growing
         call place_libs(p0)
         call reach_from(p0)
+        mov 0, growing
         call stack_limit(p0)
         call libs_limit(p0)
-        mov 0, i
-        loop {
-            cmp nold, i
-            jge break
-            mov old_list, list
-            mov list[i] as *OldCall, one
-            inc i
-            if one.file = p0 { call add_change(one.at, one.name, 0, 0) }
-        }
         mov 0, lines
         mov 0, told
         mov 0, i
@@ -40101,11 +40018,6 @@ function upgrade_report {
                 if p0.is_lib != 0 && d.is_public != 0 { mov 1, told }
             }
         }
-        if nchanged = 0 {
-            call close(pipe)
-            call print(path0, ": nothing to change\n")
-            call exit(0)
-        }
         lea fresh, b
         mov strbuf_init(b), y
         if y != 0 { call stop() }
@@ -40115,8 +40027,13 @@ function upgrade_report {
         lea fresh, b
         lea said, b2
         mov changed_text(b, b2, src, size, path0), calls
+        if calls = 0 && lines = 0 {
+            mov ask close(pipe), _
+            call print(said.p, path0, ": nothing to change\n")
+            call exit(0)
+        }
         call pipe_text(pipe, fresh.p, fresh.length)
-        call close(pipe)
+        mov ask close(pipe), _
         mov wait_child(pid), y32
         if y32 != 0 {
             call eprint("jp10: error: ", path0, " would not pass the check any more, so it was not changed\n    This is a bug in jp10.\n")
@@ -40264,6 +40181,8 @@ function count_call {
           r13 file0 : i64
           rax y : i64
           rax cal : *Decl
+          rcx files : **u8
+          rcx first : *Prog
 
     preserve rbx, r12, r13 {
         mov p, p0
@@ -40274,8 +40193,10 @@ function count_call {
         mov callee_of(p0, s0), cal
         if cal = 0 { return }
         if cal.is_syscall = 0 { return }
-        # call exit is C's own where C is.
-        if p0.is_c != 0 && s0.is_ask = 0 && cal.never_returns != 0 {
+        # call exit is C's own where C is, in any of the files.
+        mov ask_files, files
+        mov files[0] as *Prog, first
+        if first.any_c != 0 && s0.is_ask = 0 && cal.never_returns != 0 {
             mov eq(s0.callee, "exit"), y
             if y != 0 { return }
         }
@@ -41475,7 +41396,7 @@ function check_links {
                     call eprint("the C library ", link, " is not installed\n    Install its development package (usually named after it, with -dev on Debian and Ubuntu, -devel on Fedora).\n")
                     call exit(1)
                 }
-                call unlink(work_check)
+                mov ask unlink(work_check), _
                 call strbuf_free(b)
                 inc j
             }
@@ -42166,7 +42087,7 @@ function asm_list {
 
 function usage {
     call eprint(t_cmd_usage)
-    if askcall_on = 1 { call eprint(t_usage_asks) }
+    call eprint(t_usage_asks)
     call eprint(t_usage_rest)
     call exit(2)
 }
@@ -42223,11 +42144,6 @@ function start {
           built : i64
           shown0 : reads *u8
 
-    mov env_text("JP10_ASK"), spell
-    if spell != 0 {
-        mov eq(spell, "1"), y
-        if y != 0 { mov 1, askcall_on }
-    }
     mov env_text("JP10_TEST_BUILD"), spell
     if spell != 0 {
         mov eq(spell, "1"), y
@@ -42283,7 +42199,6 @@ function start {
         call place_funcs(prog, 0)
         call place_libs(prog)
         call reach_from(prog)
-        if askcall_on = 1 { call old_calls(prog) }
         call public_report(prog)
         call change_notes(path0, 0)
         call exit(0)
@@ -42314,20 +42229,18 @@ function start {
         call notes_report(prog)
         call exit(0)
     }
-    if askcall_on = 1 {
-        mov eq(cmd, "upgrade"), y
-        if y != 0 && argc = 3 { call upgrade_report(argv[2]) }
-        mov eq(cmd, "asks"), y
-        if y != 0 && argc != 3 && argc != 4 { call usage() }
-        if y != 0 && argc = 3 { call asks_report(argv[2]) }
-        if y != 0 && argc = 4 {
-            mov eq(argv[2], "--check"), y
-            if y != 0 {
-                mov 1, check_on
-                call asks_report(argv[3])
-            }
-            call usage()
+    mov eq(cmd, "upgrade"), y
+    if y != 0 && argc = 3 { call upgrade_report(argv[2]) }
+    mov eq(cmd, "asks"), y
+    if y != 0 && argc != 3 && argc != 4 { call usage() }
+    if y != 0 && argc = 3 { call asks_report(argv[2]) }
+    if y != 0 && argc = 4 {
+        mov eq(argv[2], "--check"), y
+        if y != 0 {
+            mov 1, check_on
+            call asks_report(argv[3])
         }
+        call usage()
     }
     mov eq(cmd, "where"), y
     if y != 0 {
@@ -42360,12 +42273,8 @@ function start {
             mov eq(cmd, "build"), y
             if y = 0 { mov eq(cmd, "run"), y }
             if y = 0 { mov eq(cmd, "asm"), y }
-            if y = 0 && askcall_on = 1 {
-                call eprint("jp10: error: --check works with build, run, asm and asks, not ", cmd, "\n    Write it as: jp10 build --check FILE\n")
-                call exit(1)
-            }
             if y = 0 {
-                call eprint("jp10: error: --check works with build, run and asm, not ", cmd, "\n    Write it as: jp10 build --check FILE\n")
+                call eprint("jp10: error: --check works with build, run, asm and asks, not ", cmd, "\n    Write it as: jp10 build --check FILE\n")
                 call exit(1)
             }
             mov 1, check_on
@@ -42414,7 +42323,6 @@ function start {
     }
     call stack_limit(prog)
     call libs_limit(prog)
-    if askcall_on = 1 { call old_calls(prog) }
     if built = 0 {
         mov eq(cmd, "asm"), y
         if y != 0 {

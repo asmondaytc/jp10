@@ -1,0 +1,2 @@
+tests/errors/old_after_mistake.j10:13: error: nope is not declared
+    Check the spelling, or declare it in regs, data, buffers, stack or const.

@@ -1,0 +1,2 @@
+tests/errors/parse_asks_end.j10:7: error: expected a system call in asks, found the end of the line
+    List what the function asks the kernel for, such as: asks read, write

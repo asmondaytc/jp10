@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 #include <math.h>
 #include "jp10.h"
@@ -594,6 +595,25 @@ static void check_listed_var(Program *prog, const Decl *d, const Listed *v, cons
              v->name, list, d->name, list);
 }
 
+/* The names in an asks line are system calls that return; in the clause of an
+ * asm block exit may stand too. */
+static void check_asked_names(Program *prog, const Decl *d, int in_asm)
+{
+    const char *path = prog->src->path;
+    int i;
+
+    for (i = 0; i < d->nasks; i++) {
+        const Decl *sys = find_syscall(prog, d->asks[i].name);
+
+        if (sys == NULL)
+            error_at(path, d->asks[i].line, "%s is not a system call JP10 knows\n"
+                     "The system calls are: %s.", d->asks[i].name, syscall_list(prog));
+        if (sys->never_returns && !in_asm)
+            error_at(path, d->asks[i].line, "%s never returns, so it is not listed in asks\n"
+                     "Remove it.", d->asks[i].name);
+    }
+}
+
 /* A register and the type it is declared with (stage 8): xmm registers
  * hold decimals, and decimals live only in xmm registers. */
 static void reg_fits_type(const char *path, int line, Reg r, const Type *t, const char *name)
@@ -622,7 +642,9 @@ static void check_decl(Program *prog, Decl *d)
         return;
     }
     check_not_reserved(prog, d->name, d->line);
-    if (find_syscall(prog, d->name) != NULL)
+    /* Functions and system calls have names of their own, but call exit(...)
+     * is the end of the program everywhere (docs/papers/ask.md). */
+    if (strcmp(d->name, "exit") == 0)
         error_at(path, d->line, "%s is the name of a system call\n"
                  "Give the function another name.", d->name);
 
@@ -651,6 +673,9 @@ static void check_decl(Program *prog, Decl *d)
         error_at(path, d->line, "%s never returns, so it has no uses or changes\n"
                  "Like start, it may read and write any register and variable.  Remove the "
                  "lines.", d->name);
+    if (d->never_returns && d->nasks > 0)
+        error_at(path, d->asks[0].line, "%s never returns, so it has no asks\n"
+                 "Like start, it may ask for anything.  Remove the line.", d->name);
 
     /* Program arguments: the count, an i64, and the list, a **u8. */
     if (strcmp(d->name, "start") == 0) {
@@ -718,6 +743,7 @@ static void check_decl(Program *prog, Decl *d)
         check_listed_var(prog, d, &d->uses[i], "uses");
     for (i = 0; i < d->nchange_vars; i++)
         check_listed_var(prog, d, &d->change_vars[i], "changes");
+    check_asked_names(prog, d, 0);
     for (i = 0; i < d->nuses; i++)
         for (j = 0; j < d->nchange_vars; j++)
             if (strcmp(d->uses[i].name, d->change_vars[j].name) == 0)
@@ -797,10 +823,9 @@ static void check_c_decl(Program *prog, Decl *d)
     int i, j;
 
     check_not_reserved(prog, d->name, d->line);
-    if (find_syscall(prog, d->name) != NULL)
-        error_at(path, d->line, "%s is the name of a system call\n"
-                 "The system call is there already: leave this line out.  (In a program "
-                 "that uses C, exit is C's exit.)", d->name);
+    if (strcmp(d->name, "exit") == 0)
+        error_at(path, d->line, "exit is C's exit already\n"
+                 "Leave this line out, and write: call exit(...)");
     for (i = 0; i < d->nparams; i++) {
         Param *pa = &d->params[i];
         char what[64];
@@ -3461,6 +3486,50 @@ static Block *test_call(const Cond *c)
     return c->call[0] != NULL ? c->call[0] : c->call[1];
 }
 
+/* How a message writes a call: with ask in front, when it is one. */
+static const char *asked(const Stmt *s)
+{
+    return s->is_ask ? "ask " : "";
+}
+
+/* What comes before a call that keeps nothing.  Of what never returns, exit
+ * is written with call in every program. */
+static const char *call_word(const Decl *d)
+{
+    return d->is_syscall && strcmp(d->name, "exit") != 0 ? "ask" : "call";
+}
+
+/* Does this call have the name of a system call, and no function's?  In 1.x
+ * that was how a system call was written. */
+static int is_old_call(Program *prog, const Stmt *s)
+{
+    return !s->is_ask && find_func(prog, s->callee) == NULL
+           && find_syscall(prog, s->callee) != NULL;
+}
+
+/* jp10 upgrade reads the old form in the file it changes, and only there. */
+static Program *upgrading;
+
+/* A system call without ask (docs/papers/ask.md).  IN_TEST: it stands in one. */
+static void refuse_old_call(Ctx *ctx, const Stmt *s, int in_test)
+{
+    const char *before = "", *after = "";
+
+    if (ctx->prog == upgrading)
+        return;
+    if (in_test) {
+        before = "if ";
+    } else if (s->has_dest && s->dest.kind == A_RESULT) {
+        before = "return ";
+    } else if (s->has_dest) {
+        before = "mov ";
+        after = ", x";
+    }
+    error_at(ctx->path, s->line, "%s is a system call, and call is for functions\n"
+             "Write: %sask %s(...)%s.  jp10 upgrade %s changes every one in this file.",
+             s->callee, before, s->callee, after, ctx->path);
+}
+
 /* The call of a test: its arguments, and that it has a result.  Its place is
  * the register it comes back in. */
 static Place check_test_call(Ctx *ctx, Block *b)
@@ -3471,12 +3540,15 @@ static Place check_test_call(Ctx *ctx, Block *b)
     char *name = xmalloc(strlen(shown) + sizeof "the result of ");
     Place p;
 
+    if (is_old_call(ctx->prog, s) && strcmp(shown, "exit") != 0)
+        refuse_old_call(ctx, s, 1);
+    s->in_test = 1;
     check_stmt(ctx, s);
     /* print's result is that of the print_end it ends with */
     d = s->kind == S_PRINT ? s->body.stmts[s->body.n - 1].decl : s->decl;
     if (d->never_returns)
         error_at(ctx->path, s->line, "%s never returns, so it has no result to compare\n"
-                 "Write: call %s(...)", shown, shown);
+                 "Write: %s %s(...)", shown, call_word(d), shown);
     if (!d->has_result)
         error_at(ctx->path, s->line, "%s has no result to compare\n"
                  "Write: call %s(...)", shown, shown);
@@ -3503,12 +3575,16 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch, int *xscratch)
 
     /* The call comes first, on whichever side it stands. */
     if (c->call[0] != NULL && c->call[1] != NULL) {
-        const char *one = c->call[0]->stmts[0].callee;
+        const Stmt *a = &c->call[0]->stmts[0], *b = &c->call[1]->stmts[0];
 
-        error_at(ctx->path, c->line, "a test can have a call on one side only, not %s(...) "
-                 "and %s(...)\n"
-                 "The first result would need a hidden place to wait.  Keep it: mov %s(...), x",
-                 one, c->call[1]->stmts[0].callee, one);
+        if (is_old_call(ctx->prog, a) && strcmp(a->callee, "exit") != 0)
+            refuse_old_call(ctx, a, 1);
+        if (is_old_call(ctx->prog, b) && strcmp(b->callee, "exit") != 0)
+            refuse_old_call(ctx, b, 1);
+        error_at(ctx->path, c->line, "a test can have a call on one side only, not %s%s(...) "
+                 "and %s%s(...)\n"
+                 "The first result would need a hidden place to wait.  Keep it: mov %s%s(...), x",
+                 asked(a), a->callee, asked(b), b->callee, asked(a), a->callee);
     }
     if (c->call[0] != NULL)
         *l = check_test_call(ctx, c->call[0]);
@@ -3629,9 +3705,9 @@ static void result_clash(Ctx *ctx, const Cond *c, Reg reg)
     if (b != NULL && p->reg == reg)
         error_at(ctx->path, c->line, "this if %s %s as its scratch register, but the result "
                  "of %s is in %s\n"
-                 "Keep the result in another register first: mov %s(...), x",
+                 "Keep the result in another register first: mov %s%s(...), x",
                  reg == R11 ? "needs" : "uses", reg_names[reg], b->stmts[0].callee,
-                 reg_names[reg], b->stmts[0].callee);
+                 reg_names[reg], asked(&b->stmts[0]), b->stmts[0].callee);
 }
 
 /* No test of an if that uses xmm15 may compare a value in xmm15. */
@@ -3713,15 +3789,15 @@ static void wrong_count(Program *prog, const Stmt *s, const Decl *d)
         if (d->params[i].length_of >= 0)
             error_at(path, s->line, "%s takes %s, but %d argument%s given\n"
                      "Give all %d, or leave out %s when %s is a string, "
-                     "as in: call %s(1, \"Hello\\n\")",
+                     "as in: ask %s(1, \"Hello\\n\")",
                      d->name, param_list(d), s->nargs, s->nargs == 1 ? " was" : "s were",
                      d->nparams, d->params[i].name,
                      d->params[d->params[i].length_of].name, d->name);
 
     if (d->nparams == 0)
         error_at(path, s->line, "%s takes no arguments, but %d %s given\n"
-                 "Write it as: call %s()", d->name, s->nargs,
-                 s->nargs == 1 ? "was" : "were", d->name);
+                 "Write it as: %s %s()", d->name, s->nargs,
+                 s->nargs == 1 ? "was" : "were", call_word(d), d->name);
     error_at(path, s->line, "%s takes %d argument%s (%s), but %d %s given\n"
              "Give exactly %d.", d->name, d->nparams, d->nparams == 1 ? "" : "s",
              param_list(d), s->nargs, s->nargs == 1 ? "was" : "were", d->nparams);
@@ -3942,13 +4018,13 @@ static void check_dest(Ctx *ctx, Stmt *s)
 
     if (s->dest.kind == A_RESULT && d->never_returns)
         error_at(ctx->path, s->line, "%s never returns, so it has no result to return\n"
-                 "Write: call %s(...)", shown, shown);
+                 "Write: %s %s(...)", shown, call_word(d), shown);
     if (s->dest.kind == A_RESULT && !d->has_result)
         error_at(ctx->path, s->line, "%s has no result to return\n"
                  "Write: call %s(...), and then return VALUE.", shown, shown);
     if (d->never_returns)
         error_at(ctx->path, s->line, "%s never returns, so it has no result to keep\n"
-                 "Write: call %s(...)", shown, shown);
+                 "Write: %s %s(...)", shown, call_word(d), shown);
     if (!d->has_result)
         error_at(ctx->path, s->line, "%s has no result to keep\n"
                  "Write: call %s(...)", shown, shown);
@@ -3956,7 +4032,7 @@ static void check_dest(Ctx *ctx, Stmt *s)
     *dst = resolve(ctx, &s->dest, s->line);
     if (dst->kind == P_CONST)
         error_at(ctx->path, s->line, "the result of %s must go into a variable, not a constant\n"
-                 "Write it as: mov %s(...), x", shown, shown);
+                 "Write it as: mov %s%s(...), x", shown, asked(s), shown);
 
     memset(res, 0, sizeof *res);
     res->kind = P_REG;
@@ -4557,6 +4633,29 @@ static void check_carry(Ctx *ctx, Stmt *s)
     }
 }
 
+/* Does the file itself use C: a c line of its own, or a library that has one?
+ * The program knows from main.c.  print is not looked at in a library: it has c
+ * lines only when the program uses C (print_c.j10). */
+static int file_uses_c(const Program *prog)
+{
+    int i;
+
+    if (prog->uses_c)
+        return 1;
+    for (i = 0; i < prog->nuses && prog->is_library; i++)
+        if (!(strcmp(prog->uses[i], "print") == 0 && is_builtin(prog->used[i]->src->path))
+            && file_uses_c(prog->used[i]))
+            return 1;
+    return 0;
+}
+
+static void refuse_ask_exit(const char *path, int line)
+{
+    error_at(path, line, "ask exit would lose what C has not written out yet\n"
+             "This program uses C.  Write: call exit(...), which is C's exit and flushes C's "
+             "output first.");
+}
+
 static void check_call(Ctx *ctx, Stmt *s)
 {
     Program *prog = ctx->prog;
@@ -4566,6 +4665,9 @@ static void check_call(Ctx *ctx, Stmt *s)
     int leave_out = 0, i, argno;
 
     if (strcmp(s->callee, "print") == 0 || strcmp(s->callee, "eprint") == 0) {
+        if (s->dropped)
+            error_at(path, s->line, "_ is only for the result of an ask\n"
+                     "Write: call %s(...)", s->callee);
         check_print(ctx, s);
         return;
     }
@@ -4574,12 +4676,43 @@ static void check_call(Ctx *ctx, Stmt *s)
     if (d != NULL && strcmp(d->name, "start") == 0)
         error_at(path, s->line, "start cannot be called\n"
                  "start is where the program begins.  Put the work in a function of its own.");
-    if (d == NULL)
-        d = find_syscall(prog, s->callee);
+    if (s->is_ask) {
+        Decl *sys = find_syscall(prog, s->callee);
+
+        if (sys == NULL && d != NULL)
+            error_at(path, s->line, "%s is a function, not a system call\n"
+                     "Write: call %s(...)", s->callee, s->callee);
+        if (sys == NULL)
+            error_at(path, s->line, "%s is not a system call JP10 knows\n"
+                     "Check the spelling, or declare it in lib/syscalls.j10.  "
+                     "The system calls are: %s.", s->callee, syscall_list(prog));
+        d = sys;
+        if (strcmp(d->name, "exit") == 0 && file_uses_c(prog))
+            refuse_ask_exit(path, s->line);
+    } else if (d == NULL && (d = find_syscall(prog, s->callee)) != NULL) {
+        /* call exit(...) ends the program, whichever it is */
+        if (strcmp(s->callee, "exit") != 0) {
+            if (s->dropped)
+                error_at(path, s->line, "_ is only for the result of an ask\n"
+                         "Write: mov ask %s(...), _", s->callee);
+            refuse_old_call(ctx, s, s->in_test);
+            s->is_ask = s->was_call = 1;        /* jp10 upgrade */
+        } else if (s->dropped) {
+            error_at(path, s->line, "exit never returns, so it has no result to keep\n"
+                     "Write: call exit(...)");
+        }
+    } else if (d != NULL) {
+        s->took_over = prog == upgrading && find_syscall(prog, s->callee) != NULL;
+    }
     if (d == NULL)
         error_at(path, s->line, "%s is not declared\n"
-                 "Check the spelling, or declare it in the functions section.  "
-                 "The system calls are: %s.", s->callee, syscall_list(prog));
+                 "Check the spelling, or declare it in the functions section.", s->callee);
+    if (s->dropped && !s->is_ask)
+        error_at(path, s->line, "_ is only for the result of an ask\n"
+                 "Write: call %s(...)", s->callee);
+    if (s->dropped && d->never_returns)
+        error_at(path, s->line, "%s never returns, so it has no result to keep\n"
+                 "Write: %s %s(...)", d->name, call_word(d), d->name);
     s->decl = d;
     if (d->varargs)
         d = s->decl = varargs_decl(ctx, s, d);
@@ -4658,12 +4791,12 @@ static void check_return_form(Ctx *ctx, const Stmt *s, int has_value)
                  "as call exit(1).", d->name);
     if (!d->has_result && is_call)
         error_at(ctx->path, s->line, "%s has no result, so return takes no value\n"
-                 "Write: call %s(...), and then return, or add a returns line to %s.",
-                 d->name, s->callee, d->name);
+                 "Write: %s %s(...), and then return, or add a returns line to %s.",
+                 d->name, s->is_ask ? "ask" : "call", s->callee, d->name);
     if (d->has_result && d->result_name != NULL && is_call)
         error_at(ctx->path, s->line, "%s has a named result, %s, so return takes no value\n"
-                 "Write: mov %s(...), %s, and then return.", d->name, d->result_name,
-                 s->callee, d->result_name);
+                 "Write: mov %s%s(...), %s, and then return.", d->name, d->result_name,
+                 asked(s), s->callee, d->result_name);
     if (!d->has_result && has_value)
         error_at(ctx->path, s->line, "%s has no result, so return takes no value\n"
                  "Write return on its own, or add a returns line to %s.", d->name, d->name);
@@ -4834,6 +4967,74 @@ static void check_loop_name(Ctx *ctx, const Stmt *s, const Block *b)
     }
 }
 
+static int asm_word_char(int c)
+{
+    return isalnum(c) || c == '_' || c == '.' || c == '$';
+}
+
+/* Is there an instruction in the block that asks the kernel: syscall, sysenter
+ * or int $0x80?  Not in a string or a comment, nor as a label. */
+int has_syscall(const Stmt *s)
+{
+    int in_comment = 0, i;
+
+    for (i = 0; i < s->nraw; i++) {
+        const char *p = s->raw[i];
+        int first = 1;              /* a word here is an instruction */
+
+        while (*p != '\0') {
+            const char *word = p;
+            size_t n;
+
+            if (in_comment) {
+                if (p[0] == '*' && p[1] == '/') {
+                    in_comment = 0;
+                    p++;
+                }
+                p++;
+                continue;
+            }
+            if (p[0] == '/' && p[1] == '*') {
+                in_comment = 1;
+                p += 2;
+                continue;
+            }
+            if (*p == '#')
+                break;
+            if (*p == '"') {
+                for (p++; *p != '\0' && *p != '"'; p++)
+                    if (*p == '\\' && p[1] != '\0')
+                        p++;
+                if (*p != '\0')
+                    p++;
+                continue;
+            }
+            if (!asm_word_char((unsigned char)*p)) {
+                if (*p == ';')
+                    first = 1;
+                p++;
+                continue;
+            }
+            while (asm_word_char((unsigned char)*p))
+                p++;
+            n = (size_t)(p - word);
+            if (*p == ':' || !first)
+                continue;
+            first = 0;
+            if ((n == 7 && strncmp(word, "syscall", n) == 0)
+                || (n == 8 && strncmp(word, "sysenter", n) == 0))
+                return 1;
+            if (n == 3 && strncmp(word, "int", n) == 0) {
+                const char *q = p + strspn(p, " \t");
+
+                if (strncmp(q, "$0x80", 5) == 0 && !asm_word_char((unsigned char)q[5]))
+                    return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 /*
  * An asm block (chapter 5): its lists are checked like a function's.
  * The register in returns needs exactly one regs name, which holds the
@@ -4866,6 +5067,11 @@ static void check_asm(Ctx *ctx, Stmt *s)
         check_listed_var(ctx->prog, d, &d->uses[i], "uses");
     for (i = 0; i < d->nchange_vars; i++)
         check_listed_var(ctx->prog, d, &d->change_vars[i], "changes");
+    check_asked_names(ctx->prog, d, 1);
+    if (d->nasks == 0 && has_syscall(s) && strcmp(ctx->decl->name, "start") != 0
+        && !ctx->decl->never_returns)
+        warning_at(ctx->path, s->line, "this asm block has a syscall, but no asks\n"
+                   "Say what it asks for, after changes: asks write");
 
     s->asm_result_name = NULL;
     if (d->has_result) {
@@ -5320,6 +5526,129 @@ static void check_vars(Ctx *ctx)
 }
 
 /* ------------------------------------------------------------------ */
+/* What a function asks the kernel for: asks (docs/papers/ask.md)     */
+/* ------------------------------------------------------------------ */
+
+/* jp10 upgrade: a list got longer, so those of its callers may have to. */
+static int asks_grew;
+
+/* The function asks for NAME, on this line or through a call. */
+static void ask_one(VarWalk *vw, const char *name, int line, const Decl *via)
+{
+    Decl *d = vw->ctx->decl;
+    FuncDef *f = vw->ctx->func;
+    int i;
+
+    for (i = 0; i < d->nasks; i++)
+        if (strcmp(d->asks[i].name, name) == 0) {
+            f->asked[i] |= vw->counts;
+            return;
+        }
+    if (vw->ctx->prog == upgrading) {
+        d->asks = xrealloc(d->asks, (size_t)(d->nasks + 1) * sizeof *d->asks);
+        d->asks[d->nasks].name = (char *)name;
+        d->asks[d->nasks++].line = 0;
+        f->asked = xrealloc(f->asked, (size_t)d->nasks * sizeof *f->asked);
+        f->asked[d->nasks - 1] = 1;
+        asks_grew = 1;
+        return;
+    }
+    {
+        char add[512];
+        int called_back = via != NULL && vw->handed_to != NULL;
+
+        if (upgrading != NULL)      /* its own file's lists grow: this one is a library's */
+            snprintf(add, sizeof add, "Upgrade the library first: jp10 upgrade %s", vw->ctx->path);
+        else if (d->nasks == 0)
+            snprintf(add, sizeof add, "Add a line to %s: asks %s%s", d->name, name,
+                     called_back ? ".  A callback counts as called where it is handed to C." : "");
+        else
+            snprintf(add, sizeof add, "Add %s to the asks of %s%s", name, d->name,
+                     called_back ? ": a callback counts as called where it is handed to C." : ".");
+        if (called_back)
+            error_at(vw->ctx->path, line, "%s hands %s to %s, which may call it, and %s asks "
+                     "for %s, but %s is not in the asks of %s\n%s", d->name, via->name,
+                     vw->handed_to->name, via->name, name, name, d->name, add);
+        if (via != NULL)
+            error_at(vw->ctx->path, line, "%s calls %s, which asks for %s, but %s is not in the "
+                     "asks of %s\n%s", d->name, via->name, name, name, d->name, add);
+        error_at(vw->ctx->path, line, "%s asks for %s, which is not in its asks\n%s", d->name,
+                 name, add);
+    }
+}
+
+/* What the function D, which is called, has in its asks.  What one of JP10's
+ * own libraries asks for goes no further than that library. */
+static void ask_through(VarWalk *vw, const Decl *d, int line)
+{
+    int i;
+
+    if (d == vw->ctx->decl || d->never_returns || (d->lib != NULL && is_builtin(d->file)))
+        return;
+    in_group_call(vw, d);
+    for (i = 0; i < d->nasks; i++)
+        ask_one(vw, d->asks[i].name, line, d);
+    vw->counts = 1;
+}
+
+static void ask_block(VarWalk *vw, const Block *b);
+
+static void ask_cond(VarWalk *vw, const Cond *c)
+{
+    int i;
+
+    if (test_call(c) != NULL)
+        ask_block(vw, test_call(c));
+    for (i = 0; i < c->nkids; i++)
+        ask_cond(vw, c->kids[i]);
+}
+
+static void ask_block(VarWalk *vw, const Block *b)
+{
+    int i, j;
+
+    for (i = 0; i < b->n; i++) {
+        const Stmt *s = &b->stmts[i];
+
+        if (s->cond != NULL)
+            ask_cond(vw, s->cond);
+        if (s->kind == S_CALL && s->decl->is_syscall && !s->decl->never_returns)
+            ask_one(vw, s->decl->name, s->line, NULL);
+        if (s->kind == S_CALL && !s->decl->is_syscall) {
+            ask_through(vw, s->decl, s->line);
+            for (j = 0; j < s->decl->nparams; j++)
+                if (s->values[j].kind == V_FUNC) {
+                    vw->handed_to = s->decl;
+                    ask_through(vw, s->values[j].func, s->line);
+                    vw->handed_to = NULL;
+                }
+        }
+        for (j = 0; s->kind == S_ASM && j < s->asm_decl->nasks; j++)
+            if (!find_syscall(vw->ctx->prog, s->asm_decl->asks[j].name)->never_returns)
+                ask_one(vw, s->asm_decl->asks[j].name, s->line, NULL);
+        ask_block(vw, &s->body);
+        ask_block(vw, &s->other);
+    }
+}
+
+/* Every system call the function asks for is listed, like check_vars. */
+static void check_asks(Ctx *ctx)
+{
+    Decl *d = ctx->decl;
+    FuncDef *f = ctx->func;
+    VarWalk vw;
+
+    if (strcmp(d->name, "start") == 0 || d->never_returns)
+        return;
+    vw.ctx = ctx;
+    vw.handed_to = NULL;
+    vw.counts = 1;
+    f->asked = xmalloc((size_t)d->nasks * sizeof(int) + 1);
+    memset(f->asked, 0, (size_t)d->nasks * sizeof(int) + 1);
+    ask_block(&vw, &f->body);
+}
+
+/* ------------------------------------------------------------------ */
 /* What the lists do not need                                         */
 /* ------------------------------------------------------------------ */
 
@@ -5517,6 +5846,11 @@ static int add_touched(FuncDef *f, const FuncDef *g)
             if (g->wrote_changes[k] && at >= 0 && !f->wrote_changes[at])
                 more = f->wrote_changes[at] = 1;
         }
+        for (k = 0; k < e->nasks; k++) {
+            at = find_listed(d->asks, d->nasks, e->asks[k].name);
+            if (g->asked[k] && at >= 0 && !f->asked[at])
+                more = f->asked[at] = 1;
+        }
     }
     return more;
 }
@@ -5539,7 +5873,8 @@ static void solve_group(FuncDef *group)
 
 /* The functions of f's group that list something none of them needs: the
  * advice, as one of the lists alone would then be refused.  "" when it is
- * only f.  WHICH: 0 a register, 1 a changed variable, 2 a used one. */
+ * only f.  WHICH: 0 a register, 1 a changed variable, 2 a used one, 3 a
+ * system call. */
 static const char *all_lists(const FuncDef *f, int which, Reg r, const char *name)
 {
     static char text[512];
@@ -5558,6 +5893,8 @@ static const char *all_lists(const FuncDef *f, int which, Reg r, const char *nam
         else if (which == 1)
             found = (i = find_listed(d->change_vars, d->nchange_vars, name)) >= 0
                     && !g->wrote_changes[i];
+        else if (which == 3)
+            found = (i = find_listed(d->asks, d->nasks, name)) >= 0 && !g->asked[i];
         else
             found = (i = find_listed(d->uses, d->nuses, name)) >= 0 && !g->read_uses[i];
         if (found && n++ < 4)
@@ -5607,6 +5944,31 @@ static void warn_vars(const char *path, const FuncDef *f)
                        "if %s only reads it.", d->change_vars[i].name, d->name, d->name,
                        *all ? "s" : "", all, d->name);
         }
+    for (i = 0; i < d->nasks; i++)
+        if (!f->asked[i]) {
+            const char *all = all_lists(f, 3, REG_NONE, d->asks[i].name);
+
+            warning_at(path, d->asks[i].line, "%s is in the asks of %s, but %s never asks for "
+                       "it\nRemove it from the list%s%s.  What JP10's own libraries ask for is "
+                       "not listed.", d->asks[i].name, d->name, d->name, *all ? "s" : "", all);
+        }
+}
+
+/* The asks whose result nothing reads on any path (regcheck.c). */
+static void warn_results(const char *path, const Block *b)
+{
+    int i;
+
+    for (i = 0; i < b->n; i++) {
+        const Stmt *s = &b->stmts[i];
+
+        if (s->kind == S_CALL && s->is_ask && s->asked == 1)
+            warning_at(path, s->line, "nothing checks the result of %s\n"
+                       "Below 0 is an error.  Test it, or drop it on purpose: mov ask %s(...), _",
+                       s->callee, s->callee);
+        warn_results(path, &s->body);
+        warn_results(path, &s->other);
+    }
 }
 
 /* Registers listed in changes that did not need to be.  Inside a library, a
@@ -5652,6 +6014,7 @@ static void check_body(Program *prog, FuncDef *f)
     collect_locals(&ctx);
     check_block(&ctx, &f->body);
     check_vars(&ctx);
+    check_asks(&ctx);
     if (f->group->next == NULL)         /* alone: its lists are done */
         warn_vars(ctx.path, f);
     regcheck_function(prog, f);
@@ -5670,6 +6033,7 @@ static void check_body(Program *prog, FuncDef *f)
             hold_warnings(held);
         }
     }
+    warn_results(ctx.path, &f->body);
     free(ctx.loops);
 }
 
@@ -5928,6 +6292,46 @@ static void check_names(Program *p)
     p->checked_names = 1;
 }
 
+/* A library that uses no C cannot know that its ask exit is in a program that
+ * does: this is one the program reaches. */
+static void find_ask_exit(const Program *lib, const Block *b)
+{
+    int i;
+
+    for (i = 0; i < b->n; i++) {
+        const Stmt *s = &b->stmts[i];
+
+        if (s->kind == S_CALL && s->is_ask && strcmp(s->callee, "exit") == 0)
+            refuse_ask_exit(lib->src->path, s->line);
+        find_ask_exit(lib, &s->body);
+        find_ask_exit(lib, &s->other);
+    }
+}
+
+/* jp10 upgrade: check_program takes the old form in PROG, and then every asks
+ * list has what it needs, at line 0 when it is not in the file. */
+void check_upgrade(Program *prog)
+{
+    int i;
+
+    upgrading = prog;
+    check_program(prog);
+    do {
+        asks_grew = 0;
+        for (i = 0; i < prog->nfuncs; i++) {
+            Ctx ctx;
+
+            memset(&ctx, 0, sizeof ctx);
+            ctx.prog = prog;
+            ctx.path = prog->src->path;
+            ctx.func = &prog->funcs[i];
+            ctx.decl = prog->funcs[i].decl;
+            check_asks(&ctx);
+        }
+    } while (asks_grew);
+    upgrading = NULL;
+}
+
 void check_program(Program *prog)
 {
     int i, k, more;
@@ -5981,6 +6385,10 @@ void check_program(Program *prog)
             }
         }
     } while (more);
+    for (k = 0; k < prog->nlibs && prog->uses_c; k++)
+        for (i = 0; i < prog->libs[k]->nfuncs; i++)
+            if (prog->libs[k]->funcs[i].decl->reached)
+                find_ask_exit(prog->libs[k], &prog->libs[k]->funcs[i].body);
     for (k = 0; k < prog->nlibs; k++)
         for (i = 0; i < prog->libs[k]->nfuncs; i++) {
             FuncDef *f = &prog->libs[k]->funcs[i];
@@ -6026,7 +6434,7 @@ static int is_global_name(const Program *prog, const char *name)
         if (strcmp(prog->texts[i].name, name) == 0) return 1;
     for (i = 0; i < prog->ndecls; i++)
         if (strcmp(prog->decls[i].name, name) == 0) return 1;
-    for (i = 0; i < prog->nsys; i++)
+    for (i = 0; i < prog->nsys; i++)    /* call write(...): jp10 check says it */
         if (strcmp(prog->sys[i].name, name) == 0) return 1;
     for (k = 0; k < prog->nlibs; k++)
         for (i = 0; i < prog->libs[k]->ndecls; i++)
@@ -6055,15 +6463,11 @@ static int is_local_name(const FuncDef *f, const char *name)
     return d->result_name != NULL && strcmp(d->result_name, name) == 0;
 }
 
-static void name_used(Names *n, const char *name, int line)
+static void name_missing(Names *n, const char *name, int line)
 {
     char key[300];
     int i;
 
-    if (name == NULL || is_reserved_word(name) || reg_lookup(name) != REG_NONE)
-        return;
-    if (is_local_name(n->func, name) || is_global_name(n->prog, name))
-        return;
     snprintf(key, sizeof key, "%d %s", line, name);
     for (i = 0; i < n->nseen; i++)
         if (strcmp(n->seen[i], key) == 0)
@@ -6071,6 +6475,14 @@ static void name_used(Names *n, const char *name, int line)
     n->seen = xrealloc(n->seen, (size_t)(n->nseen + 1) * sizeof *n->seen);
     n->seen[n->nseen++] = xstrdup(key);
     fprintf(n->out, "%s:%d: %s\n", n->prog->src->path, line, name);
+}
+
+static void name_used(Names *n, const char *name, int line)
+{
+    if (name == NULL || is_reserved_word(name) || reg_lookup(name) != REG_NONE)
+        return;
+    if (!is_local_name(n->func, name) && !is_global_name(n->prog, name))
+        name_missing(n, name, line);
 }
 
 static void names_in_type(Names *n, const Type *t, int line);
@@ -6167,7 +6579,10 @@ static void names_in_block(Names *n, const Block *b)
 
         switch (s->kind) {
         case S_CALL:
-            if (strcmp(s->callee, "print") != 0 && strcmp(s->callee, "eprint") != 0)
+            if (s->is_ask && find_syscall((Program *)n->prog, s->callee) == NULL)
+                name_missing(n, s->callee, s->line);
+            else if (!s->is_ask && strcmp(s->callee, "print") != 0
+                     && strcmp(s->callee, "eprint") != 0)
                 name_used(n, s->callee, s->line);
             for (j = 0; j < s->nargs; j++)
                 names_in_arg(n, &s->args[j], s->line);
@@ -6483,6 +6898,26 @@ static int own_public_var(const Program *prog, const char *name)
  * it uses and changes, only the library's public ones, since a caller
  * never lists the private ones (chapter 5).
  */
+static int by_text(const void *a, const void *b)
+{
+    return strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+
+/* asks, in the order of the alphabet */
+static void public_asks(const Decl *d, FILE *out)
+{
+    const char **names = xmalloc((size_t)d->nasks * sizeof *names + 1);
+    int i;
+
+    for (i = 0; i < d->nasks; i++)
+        names[i] = d->asks[i].name;
+    if (d->nasks > 0)
+        qsort(names, (size_t)d->nasks, sizeof *names, by_text);
+    for (i = 0; i < d->nasks; i++)
+        fprintf(out, "%s%s", i == 0 ? " asks " : ", ", names[i]);
+    free(names);
+}
+
 void public_report(Program *prog, FILE *out)
 {
     int i, j, r;
@@ -6574,6 +7009,7 @@ void public_report(Program *prog, FILE *out)
                     fprintf(out, "%s%s", first ? " uses " : ", ", d->uses[j].name);
                     first = 0;
                 }
+            public_asks(d, out);
         }
         fputc('\n', out);
     }

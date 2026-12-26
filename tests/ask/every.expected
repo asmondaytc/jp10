@@ -1,0 +1,2472 @@
+                .data
+                .balign  8
+                .type    d64, @object
+                .size    d64, 8
+            d64:
+                .quad    0
+                .balign  4
+                .type    d32, @object
+                .size    d32, 4
+            d32:
+                .long    0
+                .balign  4
+                .type    du32, @object
+                .size    du32, 4
+            du32:
+                .long    0
+                .balign  8
+                .type    du64, @object
+                .size    du64, 8
+            du64:
+                .quad    0
+                .balign  4
+                .type    v1, @object
+                .size    v1, 4
+            v1:
+                .long    0
+                .balign  8
+                .type    v2, @object
+                .size    v2, 8
+            v2:
+                .quad    0
+                .balign  8
+                .type    v3, @object
+                .size    v3, 8
+            v3:
+                .quad    0
+                .balign  8
+                .type    v4, @object
+                .size    v4, 8
+            v4:
+                .quad    0
+                .balign  4
+                .type    v5, @object
+                .size    v5, 4
+            v5:
+                .long    0
+                .balign  8
+                .type    v6, @object
+                .size    v6, 8
+            v6:
+                .quad    0
+                .balign  8
+                .type    v7, @object
+                .size    v7, 8
+            v7:
+                .quad    0
+                .balign  8
+                .type    v8, @object
+                .size    v8, 8
+            v8:
+                .quad    0
+                .balign  8
+                .type    v9, @object
+                .size    v9, 8
+            v9:
+                .quad    0
+                .balign  8
+                .type    v10, @object
+                .size    v10, 8
+            v10:
+                .quad    0
+                .balign  8
+                .type    v11, @object
+                .size    v11, 8
+            v11:
+                .quad    0
+                .bss
+                .balign  8
+                .type    box, @object
+                .size    box, 24
+            box:
+                .zero    24
+                .text
+                .globl   start
+                .type    start, @function
+            start:
+                .cfi_startproc
+                .cfi_undefined %rip
+                subq     $8, %rsp
+                .cfi_adjust_cfa_offset 8
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $1, %eax
+                syscall
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $1, %eax
+                syscall
+                movq     %rax, %r12
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $1, %eax
+                syscall
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $1, %eax
+                syscall
+                movq     %rax, d64(%rip)
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $1, %eax
+                syscall
+                movq     %rax, box+12(%rip)
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $1, %eax
+                syscall
+                movq     %rax, (%rsp)
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $1, %eax
+                syscall
+                movq     %rax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $1, %eax
+                syscall
+                movq     %rax, du64(%rip)
+                call     r_write
+                movq     %rax, %r12
+                movl     $1, %edi
+                movl     $3, %eax
+                syscall
+                movl     $1, %edi
+                movl     $3, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movl     $3, %eax
+                syscall
+                movl     $1, %edi
+                movl     $3, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     $1, %edi
+                movl     $3, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     $1, %edi
+                movl     $3, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     $1, %edi
+                movl     $3, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     $1, %edi
+                movl     $3, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_close
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movl     $32, %eax
+                syscall
+                movl     $1, %edi
+                movl     $32, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movl     $32, %eax
+                syscall
+                movl     $1, %edi
+                movl     $32, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     $1, %edi
+                movl     $32, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     $1, %edi
+                movl     $32, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     $1, %edi
+                movl     $32, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     $1, %edi
+                movl     $32, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_dup
+                movl     %eax, %ebx
+                movl     $39, %eax
+                syscall
+                movl     $39, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     $39, %eax
+                syscall
+                movl     $39, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     $39, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     $39, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     $39, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     $39, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_getpid
+                movl     %eax, %ebx
+                movl     $110, %eax
+                syscall
+                movl     $110, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     $110, %eax
+                syscall
+                movl     $110, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     $110, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     $110, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     $110, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     $110, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_getppid
+                movl     %eax, %ebx
+                movl     $102, %eax
+                syscall
+                movl     $102, %eax
+                syscall
+                movl     %eax, %ebp
+                movl     $102, %eax
+                syscall
+                movl     $102, %eax
+                syscall
+                movl     %eax, du32(%rip)
+                movl     $102, %eax
+                syscall
+                movl     %eax, box+20(%rip)
+                movl     $102, %eax
+                syscall
+                movl     %eax, %ebx
+                call     r_getuid
+                movl     %eax, %ebp
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $0, %eax
+                syscall
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $0, %eax
+                syscall
+                movq     %rax, %r12
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $0, %eax
+                syscall
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $0, %eax
+                syscall
+                movq     %rax, d64(%rip)
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $0, %eax
+                syscall
+                movq     %rax, box+12(%rip)
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $0, %eax
+                syscall
+                movq     %rax, (%rsp)
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $0, %eax
+                syscall
+                movq     %rax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $0, %eax
+                syscall
+                movq     %rax, du64(%rip)
+                call     r_read
+                movq     %rax, %r12
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $2, %eax
+                syscall
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $2, %eax
+                syscall
+                movl     %eax, %ebx
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $2, %eax
+                syscall
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $2, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $2, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $2, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $2, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $2, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_open
+                movl     %eax, %ebx
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $85, %eax
+                syscall
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $85, %eax
+                syscall
+                movl     %eax, %ebx
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $85, %eax
+                syscall
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $85, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $85, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $85, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $85, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $85, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_creat
+                movl     %eax, %ebx
+                movq     v2(%rip), %rdi
+                movl     $87, %eax
+                syscall
+                movq     v2(%rip), %rdi
+                movl     $87, %eax
+                syscall
+                movl     %eax, %ebx
+                movq     v2(%rip), %rdi
+                movl     $87, %eax
+                syscall
+                movq     v2(%rip), %rdi
+                movl     $87, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movq     v2(%rip), %rdi
+                movl     $87, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movq     v2(%rip), %rdi
+                movl     $87, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movq     v2(%rip), %rdi
+                movl     $87, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movq     v2(%rip), %rdi
+                movl     $87, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_unlink
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $8, %eax
+                syscall
+                movl     $1, %edi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $8, %eax
+                syscall
+                movq     %rax, %r12
+                movl     $1, %edi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $8, %eax
+                syscall
+                movl     $1, %edi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $8, %eax
+                syscall
+                movq     %rax, d64(%rip)
+                movl     $1, %edi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $8, %eax
+                syscall
+                movq     %rax, box+12(%rip)
+                movl     $1, %edi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $8, %eax
+                syscall
+                movq     %rax, (%rsp)
+                movl     $1, %edi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $8, %eax
+                syscall
+                movq     %rax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     $1, %edi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $8, %eax
+                syscall
+                movq     %rax, du64(%rip)
+                call     r_lseek
+                movq     %rax, %r12
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     v1(%rip), %r8d
+                movl     $6, %r9d
+                movl     $9, %eax
+                syscall
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     v1(%rip), %r8d
+                movl     $6, %r9d
+                movl     $9, %eax
+                syscall
+                movq     %rax, %r12
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     v1(%rip), %r8d
+                movl     $6, %r9d
+                movl     $9, %eax
+                syscall
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     v1(%rip), %r8d
+                movl     $6, %r9d
+                movl     $9, %eax
+                syscall
+                movq     %rax, d64(%rip)
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     v1(%rip), %r8d
+                movl     $6, %r9d
+                movl     $9, %eax
+                syscall
+                movq     %rax, box+12(%rip)
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     v1(%rip), %r8d
+                movl     $6, %r9d
+                movl     $9, %eax
+                syscall
+                movq     %rax, (%rsp)
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     v1(%rip), %r8d
+                movl     $6, %r9d
+                movl     $9, %eax
+                syscall
+                movq     %rax, %rdx
+                movq     %rdx, d64(%rip)
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     v1(%rip), %r8d
+                movl     $6, %r9d
+                movl     $9, %eax
+                syscall
+                movq     %rax, du64(%rip)
+                call     r_mmap
+                movq     %rax, %r12
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     $11, %eax
+                syscall
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     $11, %eax
+                syscall
+                movl     %eax, %ebx
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     $11, %eax
+                syscall
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     $11, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     $11, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     $11, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     $11, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     $11, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_munmap
+                movl     %eax, %ebx
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $25, %eax
+                syscall
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $25, %eax
+                syscall
+                movq     %rax, %r12
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $25, %eax
+                syscall
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $25, %eax
+                syscall
+                movq     %rax, d64(%rip)
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $25, %eax
+                syscall
+                movq     %rax, box+12(%rip)
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $25, %eax
+                syscall
+                movq     %rax, (%rsp)
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $25, %eax
+                syscall
+                movq     %rax, %rdx
+                movq     %rdx, d64(%rip)
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $25, %eax
+                syscall
+                movq     %rax, du64(%rip)
+                call     r_mremap
+                movq     %rax, %r12
+                movq     v4(%rip), %rdi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $10, %eax
+                syscall
+                movq     v4(%rip), %rdi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $10, %eax
+                syscall
+                movl     %eax, %ebx
+                movq     v4(%rip), %rdi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $10, %eax
+                syscall
+                movq     v4(%rip), %rdi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $10, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movq     v4(%rip), %rdi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $10, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movq     v4(%rip), %rdi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $10, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movq     v4(%rip), %rdi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $10, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movq     v4(%rip), %rdi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $10, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_mprotect
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movq     v4(%rip), %rdx
+                movl     $16, %eax
+                syscall
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movq     v4(%rip), %rdx
+                movl     $16, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movq     v4(%rip), %rdx
+                movl     $16, %eax
+                syscall
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movq     v4(%rip), %rdx
+                movl     $16, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movq     v4(%rip), %rdx
+                movl     $16, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movq     v4(%rip), %rdx
+                movl     $16, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movq     v4(%rip), %rdx
+                movl     $16, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movq     v4(%rip), %rdx
+                movl     $16, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_ioctl
+                movl     %eax, %ebx
+                movq     v4(%rip), %rdi
+                movq     v6(%rip), %rsi
+                movl     $3, %edx
+                movl     $7, %eax
+                syscall
+                movq     v4(%rip), %rdi
+                movq     v6(%rip), %rsi
+                movl     $3, %edx
+                movl     $7, %eax
+                syscall
+                movl     %eax, %ebx
+                movq     v4(%rip), %rdi
+                movq     v6(%rip), %rsi
+                movl     $3, %edx
+                movl     $7, %eax
+                syscall
+                movq     v4(%rip), %rdi
+                movq     v6(%rip), %rsi
+                movl     $3, %edx
+                movl     $7, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movq     v4(%rip), %rdi
+                movq     v6(%rip), %rsi
+                movl     $3, %edx
+                movl     $7, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movq     v4(%rip), %rdi
+                movq     v6(%rip), %rsi
+                movl     $3, %edx
+                movl     $7, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movq     v4(%rip), %rdi
+                movq     v6(%rip), %rsi
+                movl     $3, %edx
+                movl     $7, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movq     v4(%rip), %rdi
+                movq     v6(%rip), %rsi
+                movl     $3, %edx
+                movl     $7, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_poll
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $217, %eax
+                syscall
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $217, %eax
+                syscall
+                movq     %rax, %r12
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $217, %eax
+                syscall
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $217, %eax
+                syscall
+                movq     %rax, d64(%rip)
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $217, %eax
+                syscall
+                movq     %rax, box+12(%rip)
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $217, %eax
+                syscall
+                movq     %rax, (%rsp)
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $217, %eax
+                syscall
+                movq     %rax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $217, %eax
+                syscall
+                movq     %rax, du64(%rip)
+                call     r_getdents64
+                movq     %rax, %r12
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $262, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $262, %eax
+                syscall
+                movq     %rax, %r12
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $262, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $262, %eax
+                syscall
+                movq     %rax, d64(%rip)
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $262, %eax
+                syscall
+                movq     %rax, box+12(%rip)
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $262, %eax
+                syscall
+                movq     %rax, (%rsp)
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $262, %eax
+                syscall
+                movq     %rax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $262, %eax
+                syscall
+                movq     %rax, du64(%rip)
+                call     r_newfstatat
+                movq     %rax, %r12
+                movl     v1(%rip), %edi
+                movq     v4(%rip), %rsi
+                movl     $5, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v4(%rip), %rsi
+                movl     $5, %eax
+                syscall
+                movq     %rax, %r12
+                movl     v1(%rip), %edi
+                movq     v4(%rip), %rsi
+                movl     $5, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v4(%rip), %rsi
+                movl     $5, %eax
+                syscall
+                movq     %rax, d64(%rip)
+                movl     v1(%rip), %edi
+                movq     v4(%rip), %rsi
+                movl     $5, %eax
+                syscall
+                movq     %rax, box+12(%rip)
+                movl     v1(%rip), %edi
+                movq     v4(%rip), %rsi
+                movl     $5, %eax
+                syscall
+                movq     %rax, (%rsp)
+                movl     v1(%rip), %edi
+                movq     v4(%rip), %rsi
+                movl     $5, %eax
+                syscall
+                movq     %rax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     v1(%rip), %edi
+                movq     v4(%rip), %rsi
+                movl     $5, %eax
+                syscall
+                movq     %rax, du64(%rip)
+                call     r_fstat
+                movq     %rax, %r12
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     $257, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     $257, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     $257, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     $257, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     $257, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     $257, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     $257, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     $257, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_openat
+                movl     %eax, %ebx
+                movq     v2(%rip), %rdi
+                movq     v2(%rip), %rsi
+                movl     $82, %eax
+                syscall
+                movq     v2(%rip), %rdi
+                movq     v2(%rip), %rsi
+                movl     $82, %eax
+                syscall
+                movl     %eax, %ebx
+                movq     v2(%rip), %rdi
+                movq     v2(%rip), %rsi
+                movl     $82, %eax
+                syscall
+                movq     v2(%rip), %rdi
+                movq     v2(%rip), %rsi
+                movl     $82, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movq     v2(%rip), %rdi
+                movq     v2(%rip), %rsi
+                movl     $82, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movq     v2(%rip), %rdi
+                movq     v2(%rip), %rsi
+                movl     $82, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movq     v2(%rip), %rdi
+                movq     v2(%rip), %rsi
+                movl     $82, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movq     v2(%rip), %rdi
+                movq     v2(%rip), %rsi
+                movl     $82, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_rename
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movl     $74, %eax
+                syscall
+                movl     $1, %edi
+                movl     $74, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movl     $74, %eax
+                syscall
+                movl     $1, %edi
+                movl     $74, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     $1, %edi
+                movl     $74, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     $1, %edi
+                movl     $74, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     $1, %edi
+                movl     $74, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     $1, %edi
+                movl     $74, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_fsync
+                movl     %eax, %ebx
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $91, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $91, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $91, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $91, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $91, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $91, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $91, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $91, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_fchmod
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movl     $3, %edx
+                movl     $93, %eax
+                syscall
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movl     $3, %edx
+                movl     $93, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movl     $3, %edx
+                movl     $93, %eax
+                syscall
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movl     $3, %edx
+                movl     $93, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movl     $3, %edx
+                movl     $93, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movl     $3, %edx
+                movl     $93, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movl     $3, %edx
+                movl     $93, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movl     $3, %edx
+                movl     $93, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_fchown
+                movl     %eax, %ebx
+                movq     v2(%rip), %rdi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $89, %eax
+                syscall
+                movq     v2(%rip), %rdi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $89, %eax
+                syscall
+                movq     %rax, %r12
+                movq     v2(%rip), %rdi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $89, %eax
+                syscall
+                movq     v2(%rip), %rdi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $89, %eax
+                syscall
+                movq     %rax, d64(%rip)
+                movq     v2(%rip), %rdi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $89, %eax
+                syscall
+                movq     %rax, box+12(%rip)
+                movq     v2(%rip), %rdi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $89, %eax
+                syscall
+                movq     %rax, (%rsp)
+                movq     v2(%rip), %rdi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $89, %eax
+                syscall
+                movq     %rax, %rdx
+                movq     %rdx, d64(%rip)
+                movq     v2(%rip), %rdi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $89, %eax
+                syscall
+                movq     %rax, du64(%rip)
+                call     r_readlink
+                movq     %rax, %r12
+                movl     $57, %eax
+                syscall
+                movl     $57, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     $57, %eax
+                syscall
+                movl     $57, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     $57, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     $57, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     $57, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     $57, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_fork
+                movl     %eax, %ebx
+                movq     v2(%rip), %rdi
+                movq     v7(%rip), %rsi
+                movq     v7(%rip), %rdx
+                movl     $59, %eax
+                syscall
+                movq     v2(%rip), %rdi
+                movq     v7(%rip), %rsi
+                movq     v7(%rip), %rdx
+                movl     $59, %eax
+                syscall
+                movl     %eax, %ebx
+                movq     v2(%rip), %rdi
+                movq     v7(%rip), %rsi
+                movq     v7(%rip), %rdx
+                movl     $59, %eax
+                syscall
+                movq     v2(%rip), %rdi
+                movq     v7(%rip), %rsi
+                movq     v7(%rip), %rdx
+                movl     $59, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movq     v2(%rip), %rdi
+                movq     v7(%rip), %rsi
+                movq     v7(%rip), %rdx
+                movl     $59, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movq     v2(%rip), %rdi
+                movq     v7(%rip), %rsi
+                movq     v7(%rip), %rdx
+                movl     $59, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movq     v2(%rip), %rdi
+                movq     v7(%rip), %rsi
+                movq     v7(%rip), %rdx
+                movl     $59, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movq     v2(%rip), %rdi
+                movq     v7(%rip), %rsi
+                movq     v7(%rip), %rdx
+                movl     $59, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_execve
+                movl     %eax, %ebx
+                movl     v1(%rip), %edi
+                movq     v8(%rip), %rsi
+                movl     v1(%rip), %edx
+                movq     v4(%rip), %r10
+                movl     $61, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v8(%rip), %rsi
+                movl     v1(%rip), %edx
+                movq     v4(%rip), %r10
+                movl     $61, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     v1(%rip), %edi
+                movq     v8(%rip), %rsi
+                movl     v1(%rip), %edx
+                movq     v4(%rip), %r10
+                movl     $61, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v8(%rip), %rsi
+                movl     v1(%rip), %edx
+                movq     v4(%rip), %r10
+                movl     $61, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     v1(%rip), %edi
+                movq     v8(%rip), %rsi
+                movl     v1(%rip), %edx
+                movq     v4(%rip), %r10
+                movl     $61, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     v1(%rip), %edi
+                movq     v8(%rip), %rsi
+                movl     v1(%rip), %edx
+                movq     v4(%rip), %r10
+                movl     $61, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     v1(%rip), %edi
+                movq     v8(%rip), %rsi
+                movl     v1(%rip), %edx
+                movq     v4(%rip), %r10
+                movl     $61, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     v1(%rip), %edi
+                movq     v8(%rip), %rsi
+                movl     v1(%rip), %edx
+                movq     v4(%rip), %r10
+                movl     $61, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_wait4
+                movl     %eax, %ebx
+                movq     v8(%rip), %rdi
+                movl     $2, %esi
+                movl     $293, %eax
+                syscall
+                movq     v8(%rip), %rdi
+                movl     $2, %esi
+                movl     $293, %eax
+                syscall
+                movl     %eax, %ebx
+                movq     v8(%rip), %rdi
+                movl     $2, %esi
+                movl     $293, %eax
+                syscall
+                movq     v8(%rip), %rdi
+                movl     $2, %esi
+                movl     $293, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movq     v8(%rip), %rdi
+                movl     $2, %esi
+                movl     $293, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movq     v8(%rip), %rdi
+                movl     $2, %esi
+                movl     $293, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movq     v8(%rip), %rdi
+                movl     $2, %esi
+                movl     $293, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movq     v8(%rip), %rdi
+                movl     $2, %esi
+                movl     $293, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_pipe2
+                movl     %eax, %ebx
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $33, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $33, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $33, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $33, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $33, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $33, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $33, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $33, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_dup2
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $72, %eax
+                syscall
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $72, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $72, %eax
+                syscall
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $72, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $72, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $72, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $72, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $72, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_fcntl
+                movl     %eax, %ebx
+                movl     $112, %eax
+                syscall
+                movl     $112, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     $112, %eax
+                syscall
+                movl     $112, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     $112, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     $112, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     $112, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     $112, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_setsid
+                movl     %eax, %ebx
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $13, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $13, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $13, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $13, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $13, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $13, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $13, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $13, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_rt_sigaction
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $41, %eax
+                syscall
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $41, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $41, %eax
+                syscall
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $41, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $41, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $41, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $41, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $41, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_socket
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $42, %eax
+                syscall
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $42, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $42, %eax
+                syscall
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $42, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $42, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $42, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $42, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $42, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_connect
+                movl     %eax, %ebx
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movq     v2(%rip), %r8
+                movl     $6, %r9d
+                movl     $44, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movq     v2(%rip), %r8
+                movl     $6, %r9d
+                movl     $44, %eax
+                syscall
+                movq     %rax, %r12
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movq     v2(%rip), %r8
+                movl     $6, %r9d
+                movl     $44, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movq     v2(%rip), %r8
+                movl     $6, %r9d
+                movl     $44, %eax
+                syscall
+                movq     %rax, d64(%rip)
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movq     v2(%rip), %r8
+                movl     $6, %r9d
+                movl     $44, %eax
+                syscall
+                movq     %rax, box+12(%rip)
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movq     v2(%rip), %r8
+                movl     $6, %r9d
+                movl     $44, %eax
+                syscall
+                movq     %rax, (%rsp)
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movq     v2(%rip), %r8
+                movl     $6, %r9d
+                movl     $44, %eax
+                syscall
+                movq     %rax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movq     v2(%rip), %r8
+                movl     $6, %r9d
+                movl     $44, %eax
+                syscall
+                movq     %rax, du64(%rip)
+                call     r_sendto
+                movq     %rax, %r12
+                movq     v4(%rip), %rdi
+                movl     $63, %eax
+                syscall
+                movq     v4(%rip), %rdi
+                movl     $63, %eax
+                syscall
+                movl     %eax, %ebx
+                movq     v4(%rip), %rdi
+                movl     $63, %eax
+                syscall
+                movq     v4(%rip), %rdi
+                movl     $63, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movq     v4(%rip), %rdi
+                movl     $63, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movq     v4(%rip), %rdi
+                movl     $63, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movq     v4(%rip), %rdi
+                movl     $63, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movq     v4(%rip), %rdi
+                movl     $63, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_uname
+                movl     %eax, %ebx
+                movl     v1(%rip), %edi
+                movq     v9(%rip), %rsi
+                movl     $228, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v9(%rip), %rsi
+                movl     $228, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     v1(%rip), %edi
+                movq     v9(%rip), %rsi
+                movl     $228, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v9(%rip), %rsi
+                movl     $228, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     v1(%rip), %edi
+                movq     v9(%rip), %rsi
+                movl     $228, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     v1(%rip), %edi
+                movq     v9(%rip), %rsi
+                movl     $228, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     v1(%rip), %edi
+                movq     v9(%rip), %rsi
+                movl     $228, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     v1(%rip), %edi
+                movq     v9(%rip), %rsi
+                movl     $228, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_clock_gettime
+                movl     %eax, %ebx
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v11(%rip), %rdx
+                movl     $4, %r10d
+                movl     $14, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v11(%rip), %rdx
+                movl     $4, %r10d
+                movl     $14, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v11(%rip), %rdx
+                movl     $4, %r10d
+                movl     $14, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v11(%rip), %rdx
+                movl     $4, %r10d
+                movl     $14, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v11(%rip), %rdx
+                movl     $4, %r10d
+                movl     $14, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v11(%rip), %rdx
+                movl     $4, %r10d
+                movl     $14, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v11(%rip), %rdx
+                movl     $4, %r10d
+                movl     $14, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v11(%rip), %rdx
+                movl     $4, %r10d
+                movl     $14, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_rt_sigprocmask
+                movl     %eax, %ebx
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $289, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $289, %eax
+                syscall
+                movl     %eax, %ebx
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $289, %eax
+                syscall
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $289, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $289, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $289, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $289, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $289, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_signalfd4
+                movl     %eax, %ebx
+                movl     $1, %edi
+                movl     $231, %eax
+                syscall
+                .cfi_endproc
+                .size    start, .-start
+                .text
+                .type    r_write, @function
+            r_write:
+                .cfi_startproc
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $1, %eax
+                syscall
+            .Lr_write_exit:
+                ret
+                .cfi_endproc
+                .size    r_write, .-r_write
+                .text
+                .type    r_close, @function
+            r_close:
+                .cfi_startproc
+                movl     $1, %edi
+                movl     $3, %eax
+                syscall
+            .Lr_close_exit:
+                ret
+                .cfi_endproc
+                .size    r_close, .-r_close
+                .text
+                .type    r_dup, @function
+            r_dup:
+                .cfi_startproc
+                movl     $1, %edi
+                movl     $32, %eax
+                syscall
+            .Lr_dup_exit:
+                ret
+                .cfi_endproc
+                .size    r_dup, .-r_dup
+                .text
+                .type    r_getpid, @function
+            r_getpid:
+                .cfi_startproc
+                movl     $39, %eax
+                syscall
+            .Lr_getpid_exit:
+                ret
+                .cfi_endproc
+                .size    r_getpid, .-r_getpid
+                .text
+                .type    r_getppid, @function
+            r_getppid:
+                .cfi_startproc
+                movl     $110, %eax
+                syscall
+            .Lr_getppid_exit:
+                ret
+                .cfi_endproc
+                .size    r_getppid, .-r_getppid
+                .text
+                .type    r_getuid, @function
+            r_getuid:
+                .cfi_startproc
+                movl     $102, %eax
+                syscall
+            .Lr_getuid_exit:
+                ret
+                .cfi_endproc
+                .size    r_getuid, .-r_getuid
+                .text
+                .type    r_read, @function
+            r_read:
+                .cfi_startproc
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $0, %eax
+                syscall
+            .Lr_read_exit:
+                ret
+                .cfi_endproc
+                .size    r_read, .-r_read
+                .text
+                .type    r_open, @function
+            r_open:
+                .cfi_startproc
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $2, %eax
+                syscall
+            .Lr_open_exit:
+                ret
+                .cfi_endproc
+                .size    r_open, .-r_open
+                .text
+                .type    r_creat, @function
+            r_creat:
+                .cfi_startproc
+                movq     v2(%rip), %rdi
+                movl     $2, %esi
+                movl     $85, %eax
+                syscall
+            .Lr_creat_exit:
+                ret
+                .cfi_endproc
+                .size    r_creat, .-r_creat
+                .text
+                .type    r_unlink, @function
+            r_unlink:
+                .cfi_startproc
+                movq     v2(%rip), %rdi
+                movl     $87, %eax
+                syscall
+            .Lr_unlink_exit:
+                ret
+                .cfi_endproc
+                .size    r_unlink, .-r_unlink
+                .text
+                .type    r_lseek, @function
+            r_lseek:
+                .cfi_startproc
+                movl     $1, %edi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $8, %eax
+                syscall
+            .Lr_lseek_exit:
+                ret
+                .cfi_endproc
+                .size    r_lseek, .-r_lseek
+                .text
+                .type    r_mmap, @function
+            r_mmap:
+                .cfi_startproc
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     v1(%rip), %r8d
+                movl     $6, %r9d
+                movl     $9, %eax
+                syscall
+            .Lr_mmap_exit:
+                ret
+                .cfi_endproc
+                .size    r_mmap, .-r_mmap
+                .text
+                .type    r_munmap, @function
+            r_munmap:
+                .cfi_startproc
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movl     $11, %eax
+                syscall
+            .Lr_munmap_exit:
+                ret
+                .cfi_endproc
+                .size    r_munmap, .-r_munmap
+                .text
+                .type    r_mremap, @function
+            r_mremap:
+                .cfi_startproc
+                movq     v4(%rip), %rdi
+                movl     $2, %esi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $25, %eax
+                syscall
+            .Lr_mremap_exit:
+                ret
+                .cfi_endproc
+                .size    r_mremap, .-r_mremap
+                .text
+                .type    r_mprotect, @function
+            r_mprotect:
+                .cfi_startproc
+                movq     v4(%rip), %rdi
+                movq     v3(%rip), %rsi
+                movl     $3, %edx
+                movl     $10, %eax
+                syscall
+            .Lr_mprotect_exit:
+                ret
+                .cfi_endproc
+                .size    r_mprotect, .-r_mprotect
+                .text
+                .type    r_ioctl, @function
+            r_ioctl:
+                .cfi_startproc
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movq     v4(%rip), %rdx
+                movl     $16, %eax
+                syscall
+            .Lr_ioctl_exit:
+                ret
+                .cfi_endproc
+                .size    r_ioctl, .-r_ioctl
+                .text
+                .type    r_poll, @function
+            r_poll:
+                .cfi_startproc
+                movq     v4(%rip), %rdi
+                movq     v6(%rip), %rsi
+                movl     $3, %edx
+                movl     $7, %eax
+                syscall
+            .Lr_poll_exit:
+                ret
+                .cfi_endproc
+                .size    r_poll, .-r_poll
+                .text
+                .type    r_getdents64, @function
+            r_getdents64:
+                .cfi_startproc
+                movl     $1, %edi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $217, %eax
+                syscall
+            .Lr_getdents64_exit:
+                ret
+                .cfi_endproc
+                .size    r_getdents64, .-r_getdents64
+                .text
+                .type    r_newfstatat, @function
+            r_newfstatat:
+                .cfi_startproc
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $262, %eax
+                syscall
+            .Lr_newfstatat_exit:
+                ret
+                .cfi_endproc
+                .size    r_newfstatat, .-r_newfstatat
+                .text
+                .type    r_fstat, @function
+            r_fstat:
+                .cfi_startproc
+                movl     v1(%rip), %edi
+                movq     v4(%rip), %rsi
+                movl     $5, %eax
+                syscall
+            .Lr_fstat_exit:
+                ret
+                .cfi_endproc
+                .size    r_fstat, .-r_fstat
+                .text
+                .type    r_openat, @function
+            r_openat:
+                .cfi_startproc
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movl     v1(%rip), %edx
+                movl     $4, %r10d
+                movl     $257, %eax
+                syscall
+            .Lr_openat_exit:
+                ret
+                .cfi_endproc
+                .size    r_openat, .-r_openat
+                .text
+                .type    r_rename, @function
+            r_rename:
+                .cfi_startproc
+                movq     v2(%rip), %rdi
+                movq     v2(%rip), %rsi
+                movl     $82, %eax
+                syscall
+            .Lr_rename_exit:
+                ret
+                .cfi_endproc
+                .size    r_rename, .-r_rename
+                .text
+                .type    r_fsync, @function
+            r_fsync:
+                .cfi_startproc
+                movl     $1, %edi
+                movl     $74, %eax
+                syscall
+            .Lr_fsync_exit:
+                ret
+                .cfi_endproc
+                .size    r_fsync, .-r_fsync
+                .text
+                .type    r_fchmod, @function
+            r_fchmod:
+                .cfi_startproc
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $91, %eax
+                syscall
+            .Lr_fchmod_exit:
+                ret
+                .cfi_endproc
+                .size    r_fchmod, .-r_fchmod
+                .text
+                .type    r_fchown, @function
+            r_fchown:
+                .cfi_startproc
+                movl     $1, %edi
+                movl     v5(%rip), %esi
+                movl     $3, %edx
+                movl     $93, %eax
+                syscall
+            .Lr_fchown_exit:
+                ret
+                .cfi_endproc
+                .size    r_fchown, .-r_fchown
+                .text
+                .type    r_readlink, @function
+            r_readlink:
+                .cfi_startproc
+                movq     v2(%rip), %rdi
+                movq     v4(%rip), %rsi
+                movl     $3, %edx
+                movl     $89, %eax
+                syscall
+            .Lr_readlink_exit:
+                ret
+                .cfi_endproc
+                .size    r_readlink, .-r_readlink
+                .text
+                .type    r_fork, @function
+            r_fork:
+                .cfi_startproc
+                movl     $57, %eax
+                syscall
+            .Lr_fork_exit:
+                ret
+                .cfi_endproc
+                .size    r_fork, .-r_fork
+                .text
+                .type    r_execve, @function
+            r_execve:
+                .cfi_startproc
+                movq     v2(%rip), %rdi
+                movq     v7(%rip), %rsi
+                movq     v7(%rip), %rdx
+                movl     $59, %eax
+                syscall
+            .Lr_execve_exit:
+                ret
+                .cfi_endproc
+                .size    r_execve, .-r_execve
+                .text
+                .type    r_wait4, @function
+            r_wait4:
+                .cfi_startproc
+                movl     v1(%rip), %edi
+                movq     v8(%rip), %rsi
+                movl     v1(%rip), %edx
+                movq     v4(%rip), %r10
+                movl     $61, %eax
+                syscall
+            .Lr_wait4_exit:
+                ret
+                .cfi_endproc
+                .size    r_wait4, .-r_wait4
+                .text
+                .type    r_pipe2, @function
+            r_pipe2:
+                .cfi_startproc
+                movq     v8(%rip), %rdi
+                movl     $2, %esi
+                movl     $293, %eax
+                syscall
+            .Lr_pipe2_exit:
+                ret
+                .cfi_endproc
+                .size    r_pipe2, .-r_pipe2
+                .text
+                .type    r_dup2, @function
+            r_dup2:
+                .cfi_startproc
+                movl     v1(%rip), %edi
+                movl     $2, %esi
+                movl     $33, %eax
+                syscall
+            .Lr_dup2_exit:
+                ret
+                .cfi_endproc
+                .size    r_dup2, .-r_dup2
+                .text
+                .type    r_fcntl, @function
+            r_fcntl:
+                .cfi_startproc
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $72, %eax
+                syscall
+            .Lr_fcntl_exit:
+                ret
+                .cfi_endproc
+                .size    r_fcntl, .-r_fcntl
+                .text
+                .type    r_setsid, @function
+            r_setsid:
+                .cfi_startproc
+                movl     $112, %eax
+                syscall
+            .Lr_setsid_exit:
+                ret
+                .cfi_endproc
+                .size    r_setsid, .-r_setsid
+                .text
+                .type    r_rt_sigaction, @function
+            r_rt_sigaction:
+                .cfi_startproc
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v4(%rip), %rdx
+                movl     $4, %r10d
+                movl     $13, %eax
+                syscall
+            .Lr_rt_sigaction_exit:
+                ret
+                .cfi_endproc
+                .size    r_rt_sigaction, .-r_rt_sigaction
+                .text
+                .type    r_socket, @function
+            r_socket:
+                .cfi_startproc
+                movl     $1, %edi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     $41, %eax
+                syscall
+            .Lr_socket_exit:
+                ret
+                .cfi_endproc
+                .size    r_socket, .-r_socket
+                .text
+                .type    r_connect, @function
+            r_connect:
+                .cfi_startproc
+                movl     $1, %edi
+                movq     v2(%rip), %rsi
+                movl     $3, %edx
+                movl     $42, %eax
+                syscall
+            .Lr_connect_exit:
+                ret
+                .cfi_endproc
+                .size    r_connect, .-r_connect
+                .text
+                .type    r_sendto, @function
+            r_sendto:
+                .cfi_startproc
+                movl     v1(%rip), %edi
+                movq     v2(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movq     v2(%rip), %r8
+                movl     $6, %r9d
+                movl     $44, %eax
+                syscall
+            .Lr_sendto_exit:
+                ret
+                .cfi_endproc
+                .size    r_sendto, .-r_sendto
+                .text
+                .type    r_uname, @function
+            r_uname:
+                .cfi_startproc
+                movq     v4(%rip), %rdi
+                movl     $63, %eax
+                syscall
+            .Lr_uname_exit:
+                ret
+                .cfi_endproc
+                .size    r_uname, .-r_uname
+                .text
+                .type    r_clock_gettime, @function
+            r_clock_gettime:
+                .cfi_startproc
+                movl     v1(%rip), %edi
+                movq     v9(%rip), %rsi
+                movl     $228, %eax
+                syscall
+            .Lr_clock_gettime_exit:
+                ret
+                .cfi_endproc
+                .size    r_clock_gettime, .-r_clock_gettime
+                .text
+                .type    r_rt_sigprocmask, @function
+            r_rt_sigprocmask:
+                .cfi_startproc
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v11(%rip), %rdx
+                movl     $4, %r10d
+                movl     $14, %eax
+                syscall
+            .Lr_rt_sigprocmask_exit:
+                ret
+                .cfi_endproc
+                .size    r_rt_sigprocmask, .-r_rt_sigprocmask
+                .text
+                .type    r_signalfd4, @function
+            r_signalfd4:
+                .cfi_startproc
+                movl     v1(%rip), %edi
+                movq     v10(%rip), %rsi
+                movq     v3(%rip), %rdx
+                movl     $4, %r10d
+                movl     $289, %eax
+                syscall
+            .Lr_signalfd4_exit:
+                ret
+                .cfi_endproc
+                .size    r_signalfd4, .-r_signalfd4
+                .section .note.GNU-stack,"",@progbits

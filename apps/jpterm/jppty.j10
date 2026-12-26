@@ -77,24 +77,29 @@ functions
     public pty_open(rdi cols: i64, rsi rows: i64)
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8, r11, master, size, word, name
+        asks    close, ioctl, open
     # env: the environment, as it lies after argv.  The program gets it with
     # another TERM, and without what is true of another terminal only.
     public pty_start(rdi args: reads *reads *u8, rsi env: reads *reads *u8)
         returns rax status: i64        # 0, or -errno: it does not run
         changes rcx, rdx, rsi, rdi, r8-r11, plain, held, old, before, signals, tell, child, word
         uses    not_ours
+        asks    close, fork, pipe2, read, rt_sigaction, rt_sigprocmask, signalfd4, wait4
     public pty_size(rdi cols: i64, rsi rows: i64)
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r11, size
         uses    master
+        asks    ioctl
     public pty_read(rdi buf: *u8, rsi n: i64)
         returns rax i64                # below 0: -PTY_LATER, or no program is there any more
         changes rcx, rdx, rsi, rdi, r11
         uses    master
+        asks    read
     public pty_write(rdi from: reads *u8, rsi n: i64)
         returns rax i64                # how many it took, or as pty_read
         changes rcx, rdx, rsi, rdi, r11
         uses    master
+        asks    write
     public pty_file()                  # for poll: the program's end is this one's other
         returns rax i32
         uses    master
@@ -105,22 +110,27 @@ functions
         returns rax i64                # 0: none
         changes rcx, rdx, rsi, rdi, r11, info
         uses    signals
+        asks    read
     public pty_ended()                 # has the program ended?
         returns rax status: i64        # 0 to 255, 128 and the signal that ended it, or PTY_RUNS
         changes rcx, rdx, rsi, rdi, r10, r11, child, word
+        asks    wait4
     # The terminal goes away, and with it the program, as when a window is
     # closed.  One that will not end is left.  Safe twice.
     public pty_close()
         returns rax status: i64        # as pty_ended
         changes rcx, rdx, rsi, rdi, r10, r11, master, signals, child, word, waits, time, info, r8
         uses    before
+        asks    clock_gettime, close, poll, read, rt_sigprocmask, wait4
     public clock_ms()                  # from some moment on; it never goes back
         returns rax t: i64
         changes rcx, rdx, rsi, rdi, r11, time
+        asks    clock_gettime
 
     # ---- the library's own ----
     close_one(rdi file: *i32)          # if it is open; it is -1 after
         changes rax, rcx, rdi, r11, r8
+        asks    close
     name_it(rdi n: i32)                # /dev/pts/n, into name
         changes rax, rcx, rdx, rsi, name, r11
     begins(rdi s: reads *u8, rsi with: reads *u8)
@@ -135,9 +145,11 @@ functions
     watch()                            # signals come in a file from now on
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r10, r11, plain, held, old, before, signals, r8
+        asks    close, rt_sigaction, rt_sigprocmask, signalfd4
     unwatch()                          # and no more
         changes rax, rcx, rdx, rsi, rdi, r10, r11, signals, r8
         uses    before
+        asks    close, rt_sigprocmask
 
 code
 function clock_ms {
@@ -146,7 +158,7 @@ function clock_ms {
           rsi p    : *i64
 
     lea time, p
-    call clock_gettime(CLOCK, p)       # it cannot fail: there is such a clock, and such a place
+    mov ask clock_gettime(CLOCK, p), _       # it cannot fail: there is such a clock, and such a place
     mov time[1], t
     idiv 1000000, t -> t, _
     mov time[0], part
@@ -159,7 +171,7 @@ function close_one {
 
     mov file[0], f
     mov -1, file[0]
-    if f >= 0 { call close(f) }
+    if f >= 0 { mov ask close(f), _ }
 }
 
 function pty_file { return master }
@@ -171,7 +183,7 @@ function pty_signal {
           rax s : u32
 
     lea info, p
-    mov read(signals, p as *u8, INFO_BYTES), n
+    mov ask read(signals, p as *u8, INFO_BYTES), n
     if n != INFO_BYTES { return 0 }
     mov info[0], s
     return s
@@ -187,21 +199,21 @@ function watch {
           rax r    : i32
 
     lea plain, act                     # were it ignored, no child would leave a status
-    mov rt_sigaction(SIGCHLD, act as reads *u8, 0, SET_BYTES), r
+    mov ask rt_sigaction(SIGCHLD, act as reads *u8, 0, SET_BYTES), r
     if r < 0 {
         mov r, status
         return
     }
     mov BIT_CHLD + BIT_TERM + BIT_HUP, held[0]
     lea old, was
-    mov rt_sigaction(SIGHUP, 0, was as *u8, SET_BYTES), r
+    mov ask rt_sigaction(SIGHUP, 0, was as *u8, SET_BYTES), r
     if r = 0 && old.handler = SIG_IGN { mov BIT_CHLD + BIT_TERM, held[0] }     # nohup's
     lea held, new
     lea before, keep
-    mov rt_sigprocmask(HOLD, new, keep, SET_BYTES), r
+    mov ask rt_sigprocmask(HOLD, new, keep, SET_BYTES), r
     if r >= 0 {
         lea held, new
-        mov signalfd4(-1, new, SET_BYTES, FILE_FLAGS), r
+        mov ask signalfd4(-1, new, SET_BYTES, FILE_FLAGS), r
         mov r, signals
         if r < 0 {
             call unwatch()
@@ -217,7 +229,7 @@ function unwatch {
           rsi new  : reads *u64
 
     lea before, new
-    call rt_sigprocmask(HOLD_ONLY, new, 0, SET_BYTES)
+    mov ask rt_sigprocmask(HOLD_ONLY, new, 0, SET_BYTES), _
     lea signals, file
     call close_one(file)
 }
@@ -230,7 +242,7 @@ function pty_ended {
     mov PTY_RUNS, status
     if child < 0 { return }
     lea word, p
-    mov wait4(child, p, WNOHANG, 0), r
+    mov ask wait4(child, p, WNOHANG, 0), r
     if r != child {
         mov PTY_RUNS, status
         return
@@ -257,7 +269,7 @@ function pty_size {
     fit rows, size.rows
     je { mov 0xFFFF, size.rows }
     lea size, p
-    mov ioctl(master, SET_SIZE, p as *u8), status
+    mov ask ioctl(master, SET_SIZE, p as *u8), status
 }
 
 function name_it {
@@ -303,7 +315,7 @@ function pty_open {
     preserve rbx, r12 {
         mov cols, c
         mov rows, r
-        mov open("/dev/ptmx", MASTER), f
+        mov ask open("/dev/ptmx", MASTER), f
         mov f, master
         if f < 0 {
             mov -1, master
@@ -312,10 +324,10 @@ function pty_open {
         }
         mov 0, word[0]
         lea word, p
-        mov ioctl(master, UNLOCK, p as *u8), f
+        mov ask ioctl(master, UNLOCK, p as *u8), f
         if f >= 0 {
             lea word, p
-            mov ioctl(master, NUMBER, p as *u8), f
+            mov ask ioctl(master, NUMBER, p as *u8), f
         }
         if f >= 0 {
             call name_it(word[0])
@@ -333,11 +345,11 @@ function pty_open {
 }
 
 function pty_read {
-    return read(master, buf, n)
+    return ask read(master, buf, n)
 }
 
 function pty_write {
-    return write(master, from, n)
+    return ask write(master, from, n)
 }
 
 # ---- the program ----------------------------------------------------------------
@@ -431,28 +443,28 @@ function become {
     mov 1, sig
     loop {                             # what this program ignores, or was told to
         lea plain, act
-        call rt_sigaction(sig, act as reads *u8, 0, SET_BYTES)
+        mov ask rt_sigaction(sig, act as reads *u8, 0, SET_BYTES), _
         inc sig
         cmp LAST_SIGNAL, sig
     } jle
     lea nothing, none                  # and none held back
-    call rt_sigprocmask(HOLD_ONLY, none, 0, SET_BYTES)
-    call setsid()                      # it is no group's leader, so this cannot fail
+    mov ask rt_sigprocmask(HOLD_ONLY, none, 0, SET_BYTES), _
+    mov ask setsid(), _               # it is no group's leader, so this cannot fail
     lea name, q
-    mov open(q, O_RDWR), fd
+    mov ask open(q, O_RDWR), fd
     mov fd, r
-    if r >= 0 { mov ioctl(fd, TAKE, 0), r }
-    if r >= 0 { mov dup2(fd, 0), r }
-    if r >= 0 { mov dup2(fd, 1), r }
-    if r >= 0 { mov dup2(fd, 2), r }
+    if r >= 0 { mov ask ioctl(fd, TAKE, 0), r }
+    if r >= 0 { mov ask dup2(fd, 0), r }
+    if r >= 0 { mov ask dup2(fd, 1), r }
+    if r >= 0 { mov ask dup2(fd, 2), r }
     if r >= 0 {
-        if fd > 2 { call close(fd) }
+        if fd > 2 { mov ask close(fd), _ }
         mov run_exec(list, envs), r
     }
     mov r, word[0]
     lea word, p
-    call write(tell[1], p as reads *u8, 4)
-    call exit_group(127)
+    mov ask write(tell[1], p as reads *u8, 4), _
+    ask exit_group(127)
 }
 
 function pty_start {
@@ -478,11 +490,11 @@ function pty_start {
         mov watch(), got
         if got = 0 {
             lea tell, pair
-            mov pipe2(pair, AT_EXEC), r
+            mov ask pipe2(pair, AT_EXEC), r
             mov r, got
         }
         if got >= 0 {
-            mov fork(), pid
+            mov ask fork(), pid
             if pid = 0 {
                 mov envs as reads *reads *u8, given
                 call become(list, given)
@@ -494,14 +506,14 @@ function pty_start {
             if got > 0 {               # nothing to read: execve closed it
                 loop {
                     lea word, p
-                    mov read(tell[0], p as *u8, 4), n
+                    mov ask read(tell[0], p as *u8, 4), n
                     cmp -EINTR, n
                 } je
                 mov 0, got
                 if n = 4 { mov word[0], got }
                 if got != 0 {
                     loop {
-                        mov wait4(child, 0, 0, 0), r
+                        mov ask wait4(child, 0, 0, 0), r
                         cmp -EINTR, r
                     } je
                     mov -1, child
@@ -545,7 +557,7 @@ function pty_close {
             lea waits, ps
             fit left, ms
             je { mov LAST_WAIT, ms }   # it is at most that: skip
-            call poll(ps as *u8, 1, ms)        # whatever it says, pty_ended is asked again
+            mov ask poll(ps as *u8, 1, ms), _ # whatever it says, pty_ended is asked again
             call pty_signal()
         }
         mov t, until

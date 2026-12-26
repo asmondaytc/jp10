@@ -62,7 +62,7 @@ int main(int argc, char **argv)
         errno = ECHILD;
         give_up(argv[first]);
     }
-    if (ptrace(PTRACE_SETOPTIONS, pid, NULL, (void *)(PTRACE_O_TRACESYSGOOD | PTRACE_O_EXITKILL)) != 0)
+    if (ptrace(PTRACE_SETOPTIONS, pid, NULL, (void *)(PTRACE_O_TRACESYSGOOD | PTRACE_O_EXITKILL | PTRACE_O_TRACEEXEC)) != 0)
         give_up("ptrace");
     for (;;) {
         struct user_regs_struct r;
@@ -74,6 +74,8 @@ int main(int argc, char **argv)
         if (WIFEXITED(status) || WIFSIGNALED(status))
             break;
         sig = 0;
+        if (status >> 8 == (SIGTRAP | (PTRACE_EVENT_EXEC << 8)))
+            continue;                   /* it started another program in its place, as a script does */
         if (WSTOPSIG(status) != (SIGTRAP | 0x80)) {
             sig = WSTOPSIG(status);     /* its own signal: handed on */
             continue;

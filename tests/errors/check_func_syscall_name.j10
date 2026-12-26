@@ -1,12 +1,12 @@
 program bad
 
 functions
-    write()
+    exit()
 
     start()
 
 code
-function write {
+function exit {
     return
 }
 

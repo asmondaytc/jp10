@@ -420,7 +420,7 @@ function start {
     mov 0, total
     mov 4, step
     loop {
-        mov read(0, buf, SIZE), got
+        mov ask read(0, buf, SIZE), got
         cmp 0, got
         jle break
         mov 0, from

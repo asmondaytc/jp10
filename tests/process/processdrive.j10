@@ -43,6 +43,7 @@ functions
     look(rdi first: i32)               # note the files and signals; when it is not
         returns rax n: i64             # the first time: how many are not the same
         changes rcx, rdx, rsi, rdi, r10, r11, was, old, hand
+        asks    fcntl, rt_sigaction
     compare_words()                    # run_error_text and error_text, written out
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     start(r14 argc: i64, r15 argv: **u8)
@@ -89,7 +90,7 @@ function look {
         loop {
             fit k, fd
             je { mov 0, fd }           # it fits: skip
-            mov fcntl(fd, F_GETFD, 0), r
+            mov ask fcntl(fd, F_GETFD, 0), r
             mov 0, open
             if r >= 0 { mov 1, open }
             if notes = 0 && was[k] != open { inc count }
@@ -103,7 +104,7 @@ function look {
             je { mov 0, fd }
             lea old, o
             mov 0, old[0]
-            mov rt_sigaction(fd, 0, o as *u8, 8), r
+            mov ask rt_sigaction(fd, 0, o as *u8, 8), _
             mov old[0], h
             if notes = 0 && hand[k] != h { inc count }
             mov h, hand[k]
@@ -221,7 +222,7 @@ function start {
     mov s, answer
     if answer != 0 { call eprint(answer, " files or signals are not as they were\n") }
     lea state, p
-    mov wait4(-1, p, WNOHANG, 0), t
+    mov ask wait4(-1, p, WNOHANG, 0), t
     if t != -ECHILD {
         call eprint("a child is left\n")
         mov 1, answer

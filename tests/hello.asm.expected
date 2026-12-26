@@ -11,7 +11,7 @@
             start:
                 .cfi_startproc
                 .cfi_undefined %rip
-   8      call write(1, "Hello World\n")
+   8      mov ask write(1, "Hello World\n"), _
                 movl     $1, %edi
                 leaq     .Lstr1(%rip), %rsi
                 movl     $12, %edx

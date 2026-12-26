@@ -241,6 +241,54 @@ for f in tests/wc.j10 tests/flow.j10 tests/checks/index.j10 lib/strings.j10; do
 done
 FROM=/dev/null
 
+# A name after ask or in an asks line is a system call's.
+mkdir -p "$D/asks"
+cat > "$D/asks/lb.j10" << 'END'
+library lb
+
+functions
+    public getpid()
+        changes rax
+    public go()
+        changes rax, rcx, r11
+        asks    getpid, getppid
+
+code
+function getpid { mov 1, rax }
+function go {
+    regs rdx ask : i64
+    mov 0, ask
+    ask getpid()
+    asm changes rax, rcx, r11 asks getpid {
+        syscall
+    }
+    if ask = getpid() { return }
+    call getpid()
+}
+END
+cat > "$D/asks/q.j10" << 'END'
+program q
+use lb
+functions
+    go() asks getpid, getppid
+    b()
+        changes rax asks getpid
+    asks()
+        asks = getpid, asks
+        asks go, asks = getpid
+code
+# go getpid
+function go { asm asks go { syscall }
+    asm asks
+      getpid { syscall }
+    ask go(asks(getpid()), getpid)
+    ask, getpid()
+    ask
+ getpid() call getpid()
+}
+END
+for n in getpid go; do same "users $n, with asks" users $n "$D/asks"; done
+
 echo "users-cases $cases"
 echo "users-fail $fail"
 [ "$fail" -eq 0 ]

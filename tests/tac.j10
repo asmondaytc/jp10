@@ -22,6 +22,7 @@ functions
         returns rax i64                # 0, a -errno from read, or -12: no memory
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, r12, r13
         changes whole, used, room
+        asks    read
 
     add_start(rdi at: i64)
         returns rax i64                # 0, or -12: no memory
@@ -57,7 +58,7 @@ function read_all {
         mov whole, at
         mov used, got
         lea at + got*1, at             # where the next bytes go
-        mov read(fd, at, CHUNK), got
+        mov ask read(fd, at, CHUNK), got
         cmp 0, got
         jg { return got }              # read some: skip the return
         add got, used
@@ -130,7 +131,7 @@ function start {
     mov 0, fd                          # standard input
     cmp 2, argc
     jl {                               # no file named: skip the open
-        mov open(argv[1], O_RDONLY), fd
+        mov ask open(argv[1], O_RDONLY), fd
         cmp 0, fd
         jge {                          # opened: skip the error
             call eprint("tac: cannot open ", argv[1], "\n")

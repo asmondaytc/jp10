@@ -11,6 +11,6 @@ code
 function start {
     regs  rbx n : i64
 
-    mov read(0, items, 10), n
+    mov ask read(0, items, 10), n
     call exit(0)
 }

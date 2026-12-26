@@ -1,0 +1,8 @@
+# The message about an old call comes after those about its arguments.
+file check.c
+old
+            refuse_old_call(ctx, s, s->in_test);
+new
+            if (s->nargs == d->nparams)
+                refuse_old_call(ctx, s, s->in_test);
+end

@@ -1,0 +1,7 @@
+# ask exit(...) is refused in every program.
+file check.c
+old
+        if (strcmp(d->name, "exit") == 0 && file_uses_c(prog))
+new
+        if (strcmp(d->name, "exit") == 0 && (1 || file_uses_c(prog)))
+end

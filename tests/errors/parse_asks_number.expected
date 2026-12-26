@@ -1,0 +1,2 @@
+tests/errors/parse_asks_number.j10:7: error: expected a system call in asks, found the number 5
+    List what the function asks the kernel for, such as: asks read, write

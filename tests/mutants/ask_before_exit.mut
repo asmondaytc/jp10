@@ -1,0 +1,11 @@
+# What a branch asks for need not be listed when it cannot go on.
+file check.c
+old
+        ask_block(vw, &s->body);
+        ask_block(vw, &s->other);
+new
+        if (s->body.n == 0 || s->body.stmts[s->body.n - 1].kind != S_CALL
+            || !s->body.stmts[s->body.n - 1].decl->never_returns)
+            ask_block(vw, &s->body);
+        ask_block(vw, &s->other);
+end

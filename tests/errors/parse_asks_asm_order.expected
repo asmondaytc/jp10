@@ -1,0 +1,2 @@
+tests/errors/parse_asks_asm_order.j10:10: error: changes is out of place in this asm block
+    Write the parts in this order, each once: reads, returns, uses, changes, asks.

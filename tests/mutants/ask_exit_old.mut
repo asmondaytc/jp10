@@ -1,0 +1,9 @@
+# call exit(...) is an old call, and refused.
+file check.c
+old
+        if (strcmp(s->callee, "exit") != 0) {
+            if (s->dropped)
+new
+        if (strcmp(s->callee, "exit!") != 0) {
+            if (s->dropped)
+end

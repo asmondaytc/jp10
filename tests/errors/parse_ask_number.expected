@@ -1,0 +1,2 @@
+tests/errors/parse_ask_number.j10:13: error: expected a system call after ask, found the number 5
+    Write it as: ask write(1, text, length)

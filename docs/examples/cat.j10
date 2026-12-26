@@ -11,6 +11,7 @@ functions
         returns rax i64
         changes rcx, rdx, rsi, rdi, r11, r12, r13
         changes buf
+        asks    read, write
 
     start(r14 argc: i64, r15 argv: **u8)
 
@@ -21,12 +22,12 @@ function copy {
           rax sent : i64
 
     loop {
-        mov read(fd, buf, BUFSIZE), left
+        mov ask read(fd, buf, BUFSIZE), left
         cmp 0, left
         jg { return left }         # got data: skip the return
         lea buf, at
         loop {
-            mov write(1, at, left), sent
+            mov ask write(1, at, left), sent
             cmp 0, sent
             jge { return sent }    # no error: skip the return
             add sent, at
@@ -42,10 +43,10 @@ function start {
     mov 0, fd                      # standard input
     cmp 2, argc
     jl {                           # no file named: skip the open
-        mov open(argv[1], O_RDONLY), fd
+        mov ask open(argv[1], O_RDONLY), fd
         cmp 0, fd
         jge {                      # opened: skip the error
-            call write(2, "cat: cannot open file\n")
+            mov ask write(2, "cat: cannot open file\n"), _
             call exit(1)
         }
     }

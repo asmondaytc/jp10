@@ -13,11 +13,12 @@ functions
     public say()
         changes rax, rcx, rdx, rsi, rdi, r11
         changes turns, space
+        asks    write
 
 code
 function say {
     inc turns
     mov 1, space[3]
-    call write(1, mark)
-    call write(1, space, 16)
+    mov ask write(1, mark), _
+    mov ask write(1, space, 16), _
 }

@@ -294,10 +294,12 @@ functions
         returns rax same: i64          # 1, 0, or -errno for the file in bad_path
         changes rcx, rdx, rsi, rdi, r8-r11
         changes bufa, bufb, bad_path
+        asks    close, open
     verify_run(rdi first: i64, rsi end: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes bufa, bufb, bad_path, last_group
         uses    files
+        asks    close, open
     report_errors()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes errors
@@ -306,6 +308,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
         changes bufa, bufb, bad_path, last_group, bytes_read, errors
         uses    files, nfiles, by_key
+        asks    close, open
     # the folder part of a path, as nasmkit's path_dir gives it: up to the
     # last /, without the slashes at its end unless it is only slashes, "."
     # when there is no /, cut to 4095 bytes; its details, not following a
@@ -326,6 +329,7 @@ functions
         changes bufa, bufb, bad_path, last_group, bytes_read, errors, links, repeats
         changes groups, ngroups, folder, folder_a, folder_b
         uses    files, nfiles, by_inode, by_key, by_group, by_waste
+        asks    close, open
 
     # ---- the report ----
     print_size(rdi n: u64)             # "1.5 KiB", added to the line
@@ -1015,15 +1019,15 @@ function same_content {
     preserve rbx, r12-r15 {
         mov pa, a
         mov pb, b
-        mov open(a, O_RDONLY), fa
+        mov ask open(a, O_RDONLY), fa
         if fa < 0 {
             mov a, bad_path
             mov fa, same
             return
         }
-        mov open(b, O_RDONLY), fb
+        mov ask open(b, O_RDONLY), fb
         if fb < 0 {
-            call close(fa)
+            mov ask close(fa), _
             mov b, bad_path
             mov fb, same
             return
@@ -1059,8 +1063,8 @@ function same_content {
                 break
             }
         }
-        call close(fa)
-        call close(fb)
+        mov ask close(fa), _
+        mov ask close(fb), _
         mov answer, same
     }
 }

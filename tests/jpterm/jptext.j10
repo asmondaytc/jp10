@@ -44,6 +44,7 @@ functions
     rows(rbx s: *Screen)               # all of them, as they are shown
         changes rax, rcx, rdx, rsi, rdi, r8-r11, cells, bytes
         uses    ring
+        asks    write
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -156,7 +157,7 @@ function rows {
             }
             mov '\n', bytes[n]
             inc n
-            mov write(1, bytes, n), v
+            mov ask write(1, bytes, n), v
             if v < 0 { call exit(1) }
         }
         mov to.y, v
@@ -226,7 +227,7 @@ function start {
     }
     loop {
         lea bytes, q
-        mov read(0, q, CHUNK), r
+        mov ask read(0, q, CHUNK), r
         cmp 0, r
         jle break
         mov s, t
@@ -324,7 +325,7 @@ function start {
         lea s_[k], p
         mov n, left
         sub k, left
-        mov write(1, p, left), r
+        mov ask write(1, p, left), r
         if r < 0 { call exit(1) }
         add r, k
     }

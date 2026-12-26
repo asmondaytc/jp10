@@ -1,0 +1,2 @@
+tests/errors/asks_exit.j10:7: error: exit never returns, so it is not listed in asks
+    Remove it.

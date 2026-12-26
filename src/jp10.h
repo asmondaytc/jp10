@@ -143,6 +143,7 @@ typedef enum {
 typedef struct {
     TokenKind kind;
     int line;
+    size_t at;                  /* T_WORD: where it starts in the file's text */
     char *text;                 /* the word, number or punctuation as written */
     unsigned long long value;   /* T_NUMBER: its value */
     char *bytes;                /* T_STRING: the bytes, after escapes */
@@ -326,6 +327,12 @@ typedef struct Decl {
     int nchange_vars;
     Listed *uses;               /* the variables in uses */
     int nuses;
+    Listed *asks;               /* the system calls in asks (docs/papers/ask.md).
+                                   Line 0: jp10 upgrade put it there */
+    int nasks;
+    int last_line;              /* the last line of its contract, or its own */
+    int nlines;                 /* how many lines the contract has below its own */
+    int asks_line;              /* the last asks line, or 0 */
     int has_lists;              /* start: had a returns, uses or changes line */
     int list_line;
 
@@ -628,6 +635,14 @@ typedef struct Stmt {
 
     /* S_CALL: call f(...), or mov f(...), place when has_dest */
     char *callee;
+    size_t callee_at;           /* where the name is in the file's text */
+    int is_ask;                 /* ask NAME(...): NAME is a system call */
+    int dropped;                /* mov ask NAME(...), _ */
+    int in_test;                /* it is the call of a test */
+    int was_call;               /* jp10 upgrade: an ask that is not written so */
+    int took_over;              /* ... a function's call, by a system call's name */
+    int asked;                  /* an ask: 1 when a path comes to it, 2 when its
+                                   result is read on one (regcheck.c) */
     Type *result_as;            /* mov f(...) as T, place: the result read as T */
     const char *shown_as;       /* a call print made: the name in messages */
     Arg *args;                  /* nargs of them.  (Every statement has a Stmt, so
@@ -745,6 +760,7 @@ struct FuncDef {
     int put_back[REG_COUNT];    /* ... but has back at every way out */
     int *read_uses;             /* each uses entry: it is read */
     int *wrote_changes;         /* each changes variable: it is written */
+    int *asked;                 /* each asks entry: it is asked for */
     FuncDef **reg_calls;    /* the calls inside the group, for registers */
     int nreg_calls;
     FuncDef **var_calls;    /* ... and for variables, callbacks for C too */
@@ -822,6 +838,8 @@ int is_reserved_word(const char *word);
 
 /* check.c: names, types, sizes and contracts; then it runs regcheck. */
 void check_program(Program *prog);
+void check_upgrade(Program *prog);      /* for jp10 upgrade (asks.c) */
+int has_syscall(const Stmt *s);         /* an asm block asks the kernel */
 
 /* regcheck.c: follow every path of a function for registers and flags.
  * check.c calls it once for each function, after its own checks. */
@@ -1107,5 +1125,15 @@ void remove_half_map(void);
  * PKG, or NULL) to standard output. */
 void jp10_header(const char *name, const char *header, const char *pkg, const char *decl_path);
 char *jp10_library_version(const char *pkg, const char *scratch);
+
+/* ------------------------------------------------------------------ */
+/* main.c and asks.c - jp10 upgrade and jp10 asks                     */
+/* ------------------------------------------------------------------ */
+
+/* Steps 1 and 2: the program, the declarations file and the libraries. */
+Program *read_program(const char *path, Source **src_out);
+
+void upgrade_file(const char *path);
+void asks_report(const Program *prog, const Lowered *low, FILE *out);
 
 #endif

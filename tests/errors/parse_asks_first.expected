@@ -1,0 +1,2 @@
+tests/errors/parse_asks_first.j10:4: error: an asks line must follow a function's declaration
+    Write the declaration first, as in: add_tax(rdi price: i64)

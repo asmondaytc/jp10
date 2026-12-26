@@ -35,7 +35,7 @@ function t {
           xmm15 y : f64
 
     mov 1, c
-    if cells[c] = getppid() { }
+    if cells[c] = ask getppid() { }
     mov 0, r
 }
 

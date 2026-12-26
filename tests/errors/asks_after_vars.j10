@@ -1,0 +1,16 @@
+program bad
+
+data    kept : i32 = 0
+
+functions
+    start()
+    f(rdi n: i32)
+        changes rax, rcx, rdi, r11
+
+code
+function f {
+    ask close(kept)
+}
+function start {
+    call exit(0)
+}

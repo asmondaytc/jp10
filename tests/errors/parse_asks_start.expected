@@ -1,0 +1,2 @@
+tests/errors/parse_asks_start.j10:5: error: start has no asks line
+    start never returns, and may ask for anything.  Remove the line.

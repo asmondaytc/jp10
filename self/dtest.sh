@@ -234,14 +234,14 @@ write() {       # NAME LINE...: a program with these lines in start
 }
 write status 'call exit(300)'
 same "run, and its status" run status.j10
-write killed 'mov getpid(), rax' 'call exit(1)'
+write killed 'mov ask getpid(), rax' 'call exit(1)'
 printf 'program p\n\nfunctions\n    start()\n\ncode\nfunction start {\n    asm changes rax, rcx, rdi, rsi, r11 {\n        movl $39, %%eax\n        syscall\n        movl %%eax, %%edi\n        movl $15, %%esi\n        movl $62, %%eax\n        syscall\n    }\n    call exit(0)\n}\n' > "$W/killed.j10"
 same "run, and a signal ends it" run killed.j10
 sed 's/\$39,/$110,/; s/\$15,/$9,/' "$W/killed.j10" > "$W/shell.j10"
 same "run, and a signal ends its shell" run shell.j10
 write crash 'asm changes rax {' 'ud2' '}' 'call exit(0)'
 same "run, and it crashes" run crash.j10
-write traps 'call getpid()' trap
+write traps 'ask getpid()' trap
 same "run, and it traps" run traps.j10
 same "run of a program that is wrong" run ../clash.j10
 

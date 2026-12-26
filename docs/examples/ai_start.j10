@@ -63,6 +63,7 @@ function start {
           r12 b     : i64
           r12 long  : i64
           r12 small : i32
+          rax pid   : i32
           rax x     : i64
           r13 why   : reads *u8
 
@@ -106,6 +107,8 @@ function start {
     mov twice(4), x
     add x, sum
     if twice(4) > 7 { inc sum }
+    mov ask getpid(), pid
+    if pid < 1 { call exit(1) }
     call print(sum, "\n")
 
     mov thrice(4), x

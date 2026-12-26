@@ -1,0 +1,7 @@
+# What a library in the folder asks for is not passed on.
+file check.c
+old
+    if (d == vw->ctx->decl || d->never_returns || (d->lib != NULL && is_builtin(d->file)))
+new
+    if (d == vw->ctx->decl || d->never_returns || d->lib != NULL)
+end

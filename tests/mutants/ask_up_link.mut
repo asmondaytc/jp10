@@ -1,0 +1,7 @@
+# jp10 upgrade puts a file in the place of a link.
+file asks.c
+old
+    char *target = realpath(path, NULL), *folder, *made, *slash;
+new
+    char *target = path[0] == '/' ? xstrdup(path) : strcat(strcpy(xmalloc(strlen(path) + 3), "./"), path), *folder, *made, *slash;
+end

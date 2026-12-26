@@ -111,12 +111,15 @@ functions
         returns rax status: i64        # 0, or -1 after a message
         uses    frames_of
         changes rcx, rdx, rsi, rdi, r8-r11, record, entry, entry_error
+        asks    close, creat, write
     public record_key(rdi at: i64, rsi key: i64)     # nothing without --record
         returns rax i64                # 0, or -errno: it could not be written
         uses    record, key_names
         changes rcx, rdx, rsi, rdi, r8-r11, entry, entry_error
+        asks    write
     public record_close()              # safe to call twice
         changes rax, rcx, rdx, rsi, rdi, r8-r11, record, entry
+        asks    close
 
     # ---- the library's own ----
     number(rdi which: i64, rsi word: reads *u8, rdx setup: *Setup)
@@ -133,6 +136,7 @@ functions
         returns rax i64                # 0, or -errno
         uses    record, entry_error
         changes rcx, rdx, rsi, rdi, r8-r11, entry
+        asks    write
     line_end(rdi p: *u8)               # the end of the line becomes a zero byte
         returns rax after: *u8         # the next line, or 0 after the last
         changes rcx, rdi
@@ -519,7 +523,7 @@ function record_open {
     preserve rbx, r12, r13 {
         mov setup, s
         mov path, name
-        mov creat(name, 0x1B6), file   # rw-rw-rw-, less the umask
+        mov ask creat(name, 0x1B6), file   # rw-rw-rw-, less the umask
         mov file, record
         mov file, n
         if file >= 0 {
@@ -570,7 +574,7 @@ function record_close {
     regs  rdi b : *StrBuf
 
     if record >= 0 {
-        call close(record)
+        mov ask close(record), _
         mov -1, record
     }
     lea entry, b
@@ -610,7 +614,7 @@ function entry_write {
         if got != 0 { return got }
         mov entry.length, n
         mov entry.p, p
-        mov write(record, p, n), got
+        mov ask write(record, p, n), got
         if got < 0 { return got }
         if got != n { return -28 }     # the disk is full
         lea entry, b

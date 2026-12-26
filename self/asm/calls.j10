@@ -136,8 +136,8 @@ function start {
     mov print("counted\n"), got
     call shout(3)
     mov total(4), n
-    mov write(1, title), n
-    mov getpid(), got
+    mov ask write(1, title), n
+    mov ask getpid(), got
     if got > 0 { call stop(0) }
     call exit(1)
 }

@@ -22,10 +22,10 @@ function start {
     lea two, p
     mov p, list[1]
     mov 1, i
-    call write(1, list[i], 2)
-    call write(1, list[0], 2)
+    mov ask write(1, list[i], 2), _
+    mov ask write(1, list[0], 2), _
     mov list[i], p
     mov p[0], one[0]
-    call write(1, list[0], 2)
+    mov ask write(1, list[0], 2), _
     call exit(0)
 }

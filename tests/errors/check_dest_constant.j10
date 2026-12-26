@@ -11,6 +11,6 @@ function f {
 }
 
 function start {
-    mov getpid(), 5
+    mov ask getpid(), 5
     call exit(0)
 }

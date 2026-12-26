@@ -143,7 +143,7 @@ mistakes)
     done
     "$jp10" notes --check tests/notes/calls.j10 > "$out/got" 2>&1
     [ $? = 1 ] || wrong "notes --check: another status than 1"
-    printf '%s\n' 'jp10: error: --check works with build, run and asm, not notes' \
+    printf '%s\n' 'jp10: error: --check works with build, run, asm and asks, not notes' \
         '    Write it as: jp10 build --check FILE' | cmp -s - "$out/got" || wrong "notes --check: $(head -1 "$out/got")"
     for words in "" "tests/notes/calls.j10 tests/notes/names.j10" "tests/notes/calls.j10 1 2"; do
         "$jp10" notes $words > "$out/got" 2>&1

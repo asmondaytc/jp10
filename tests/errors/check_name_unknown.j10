@@ -5,6 +5,6 @@ functions
 
 code
 function start {
-    call write(1, usage)
+    ask write(1, usage)
     call exit(0)
 }

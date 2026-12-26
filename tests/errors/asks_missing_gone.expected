@@ -1,0 +1,2 @@
+tests/errors/asks_missing_gone.j10:13: error: f asks for close, which is not in its asks
+    Add a line to f: asks close

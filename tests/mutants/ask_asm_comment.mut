@@ -1,0 +1,7 @@
+# A syscall in a comment of an asm block counts.
+file check.c
+old
+            if (p[0] == '/' && p[1] == '*') {
+new
+            if (0 && p[0] == '/' && p[1] == '*') {
+end

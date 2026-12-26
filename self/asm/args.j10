@@ -16,69 +16,78 @@ text    word = "abc"
 functions
     turn(rsi a: i64, rdi b: *u8, rdx c: i32)
         changes rax, rcx, rdx, rsi, rdi, r11
+        asks    write
     round(rdx a: i32, rdi b: *u8, rsi c: i64)
         changes rax, rcx, rdx, rsi, rdi, r11
+        asks    write
     small(rdi a: i32, rsi b: *u8, rdx c: i32)
         changes rax, rcx, rdx, r11
+        asks    write
     through(rdi p: *Two, rsi i: i64, rdx q: *u8)
         changes rax, rcx, rdx, rsi, rdi, r11
+        asks    write
     circle(rdi p: *Two, rsi q: *Two)
         changes rax, rcx, rdx, rsi, rdi, r11
+        asks    write
     knot(rdi p: *Two, rsi q: *Two)
         changes rax, rcx, rdx, rsi, rdi, r11
+        asks    write
     first(r8 a: *u8, r9 f: i32)
         changes rax, rcx, rdx, rsi, rdi, r11
+        asks    write
     names(rdx i: i64)
         changes rax, rcx, rdx, rsi, rdi, r11
         uses    size, fd, room, many
+        asks    write
     six(rdi a: *u8, rsi b: i64, rdx c: i32, r8 d: i32, r9 e: i32, r10 f: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        asks    mmap, write
     start()
 
 code
 function turn {
-    call write(c, b, a)
+    mov ask write(c, b, a), _
 }
 
 function round {
-    call write(a, b, c)
+    mov ask write(a, b, c), _
 }
 
 function small {
-    call write(a, b, c)
+    mov ask write(a, b, c), _
 }
 
 function through {
-    call write(1, p.a, p.n)
-    call write(1, "text", 4)
+    mov ask write(1, p.a, p.n), _
+    mov ask write(1, "text", 4), _
 }
 
 function circle {
-    call write(1, q.a, p.n)
+    mov ask write(1, q.a, p.n), _
 }
 
 # A circle through memory: each address is in the other's register.
 function knot {
-    call write(q.f, p.a, 3)
+    mov ask write(q.f, p.a, 3), _
 }
 
 # Registers go before a number, and move whole.
 function first {
-    call write(f, a, 3)
-    call write(1, a, 3)
+    mov ask write(f, a, 3), _
+    mov ask write(1, a, 3), _
 }
 
 function names {
     stack here : u8[16]
 
-    call write(fd, word, word.len)
-    call write(1, room, size)
-    call write(many[2], here, 16)
+    mov ask write(fd, word, word.len), _
+    mov ask write(1, room, size), _
+    mov ask write(many[2], here, 16), _
 }
 
 function six {
-    call mmap(a, b, c, d, e, f)
-    call write(2, "end\n")
+    mov ask mmap(a, b, c, d, e, f), _
+    mov ask write(2, "end\n"), _
 }
 
 function start {

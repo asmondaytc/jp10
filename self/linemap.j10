@@ -148,10 +148,12 @@ functions
     # The map may go to path: nothing is there, or a map.
     public map_check(rdi path: reads *u8, rsi beside: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, info, word
+        asks    close, open
     # The old program and its map go together, before the linker starts.  From
     # here until half_written(0), a build that stops leaves neither.
     public map_clear(rdi base: reads *u8, rsi path: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, info
+        asks    rt_sigprocmask, unlink
     # The top of the map, up to the files.
     public map_begin(rdi b: *StrBuf, rsi base: reads *u8, rdx check: i64, rcx junk: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, entries, digits
@@ -161,6 +163,7 @@ functions
     public map_write(rdi b: *StrBuf, rsi base: reads *u8, rdx object: reads *u8, rcx entry: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, entries, digits
         uses    points, npoints, funcs, nfuncs, loops, nloops
+        asks    close, fchmod, rename, rt_sigprocmask
 
     # Room for one more of size bytes after the first n.
     grown(rdi p: *u8, rsi n: i64, rdx room: *i64, rcx size: i64)
@@ -687,7 +690,7 @@ function map_check {
         mov file_info_follow(path0, ip), st
         mov 0, ours
         if st = 0 && info.kind = KIND_FILE {
-            mov open(path0, 0), fd
+            mov ask open(path0, 0), fd
             if fd >= 0 {
                 lea word, to
                 mov file_read_full(fd, to, 7), st
@@ -696,7 +699,7 @@ function map_check {
                     lea word, to
                     mov begins(to, "jplmap "), ours
                 }
-                call close(fd)
+                mov ask close(fd), _
             }
         }
         if ours = 0 {
@@ -726,7 +729,7 @@ function map_clear {
         mov base, base0
         call hold_stops(1)
         mov 0, bad
-        mov unlink(base0), r
+        mov ask unlink(base0), r
         if r != 0 && r != -ENOENT {
             # It stays, and so does its map, if there is one.
             lea info, ip
@@ -736,7 +739,7 @@ function map_clear {
         if bad = 0 {
             call half_written(base0)
             call half_map(path0)
-            mov unlink(path0), r
+            mov ask unlink(path0), r
             if r != 0 && r != -ENOENT { mov 1, bad }
         }
         if bad != 0 {

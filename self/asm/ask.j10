@@ -1,0 +1,66 @@
+# ask in every place it may stand, and functions with the names of system calls
+program ask
+use asklib
+use print
+
+data    kept : i64 = 0
+buffers buf  : u8[16]
+
+functions
+    # the kernel's own names, as names of functions
+    write(rdi n: i64)
+        returns rax i64
+        changes kept
+    once()
+        returns rax i64
+        changes rcx, r11
+        asks    getpid
+    twice()
+        changes rax, rcx, rdx, rsi, rdi, r11, buf, kept
+        asks    getpid, getuid, read, write
+    start()
+
+code
+function write {
+    mov n, kept
+    return n
+}
+
+function once { return ask getpid() }
+
+function twice {
+    regs rbx a : i64
+         r12 n : i64
+
+    preserve rbx, r12 {
+        mov ask getpid(), a
+        mov ask getuid(), _
+        if ask getpid() != a || a = 0 { inc kept }
+        mov ask read(0, buf, 0), n
+        if n != 0 { return }
+        if a > 0 && ask write(1, "asked\n") = 6 { mov write(2), kept }
+        if ask write(1, buf, n) < 0 { inc kept }
+        loop {
+            cmp 2, n
+            jge break
+            inc n
+            mov ask write(1, "x"), _
+        }
+        asm changes rax, rcx, r11 asks getuid {
+            movl $102, %eax
+            syscall
+        }
+    }
+}
+
+function start {
+    regs rbx a : i64
+         r12 b : i64
+
+    call twice()
+    mov once(), a
+    mov ask getpid(), b
+    if a = b && parent() > 0 && getpid(1) = 7 { call print("\nsame ", kept, "\n") }
+    if getpid(1) != 7 { call quit(3) }
+    if kept = 9 { ask exit(4) } else { call exit(0) }
+}

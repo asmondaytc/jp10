@@ -1,0 +1,8 @@
+# A change of jp10 upgrade is not printed when a function got a line.
+file asks.c
+old
+            add_text(said, one->line + strspn(one->line, " \t"));
+            add_text(said, "\n");
+new
+            add_text(said, "\n");
+end

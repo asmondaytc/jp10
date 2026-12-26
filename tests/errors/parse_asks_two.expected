@@ -1,0 +1,2 @@
+tests/errors/parse_asks_two.j10:7: error: expected the end of the line after the list, found 'write'
+    Separate them with commas, as in: asks read, write
