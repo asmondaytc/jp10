@@ -1,0 +1,11 @@
+# print takes a write of a part for the whole.
+file lib/print.j10
+old
+        sub sent, left
+    }
+    mov 0, o.used
+new
+        mov 0, left
+    }
+    mov 0, o.used
+end

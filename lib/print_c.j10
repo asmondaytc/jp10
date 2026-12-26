@@ -574,7 +574,8 @@ function put_digits {
     }
 }
 
-# Write the buffer out.  A short write goes on with the rest; an error
+# Write the buffer out.  A short write goes on with the rest, and one
+# that a signal interrupted (EINTR) starts again; any other error
 # is kept if it is the first since the print began, and the rest of the
 # buffer is dropped.
 function flush {
@@ -591,6 +592,8 @@ function flush {
         cmp 0, left
         jle break                       # all written
         mov ask write(o.fd, at, left), sent
+        cmp -4, sent                    # a signal came first, and nothing is
+        je continue                     #   written yet: again
         cmp 0, sent
         jg {                            # wrote some: skip the error
             cmp 0, sent

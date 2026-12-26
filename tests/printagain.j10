@@ -1,0 +1,30 @@
+# Lines longer than print's buffer, in several writes; then it ends with the first
+# error, as a number above 0, or with 0.  tests/run_tests.sh makes its writes fail
+# (section 16).
+program printagain
+
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs rbx n      : i64
+         rax failed : i64
+         rdi status : i32
+
+    mov 0, n
+    loop {
+        call print_i64(n)
+        call print_text(" a line that has to be whole\n")
+        inc n
+        cmp 400, n
+    } jl
+    call print_end()
+    mov print_failed(), failed
+    neg failed
+    fit failed, status
+    je { trap }
+    call exit(status)
+}

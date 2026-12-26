@@ -1140,6 +1140,34 @@ check_printed() {           # JP10
         done
     done
 }
+# print goes on after a write that a signal interrupted, and after one that wrote only
+# a part; any other error is kept, and not tried again.  strace makes the writes so.
+check_again() {             # JP10
+    have strace || return 0
+    p=$OUT/again-print
+    mkdir -p "$p"
+    cp tests/printagain.j10 "$p/"
+    sed 's/^use print$/use print\nuse cstd/' tests/printagain.j10 > "$p/withc.j10"
+    for name in printagain withc; do
+        "$1" build "$p/$name.j10" > "$p/err" 2>&1 || { why="$name.j10 does not build: $(head -1 "$p/err")"; return 1; }
+        "$p/$name" > "$p/want" || { why="$name ended with $?"; return 1; }
+        # HOW, STATUS and how many bytes less: the first three writes interrupted; one in
+        # the middle; the first writes 100 bytes only (strace says so, and writes none);
+        # an output that is full, and no room: these end that print
+        while read -r how status less; do
+            strace -qq -o "$p/trace" -e trace=write -e "inject=write:$how" "$p/$name" > "$p/got"
+            got=$?
+            [ $got = $status ] || { why="$name, $how: it ended with $got, not $status"; return 1; }
+            tail -c +$((less + 1)) "$p/want" | cmp -s - "$p/got" || { why="$name, $how: what it wrote is not as it should be"; return 1; }
+        done <<END || return 1
+error=EINTR:when=1..3 0 0
+error=EINTR:when=2 0 0
+retval=100:when=1 0 100
+error=EAGAIN:when=1 11 4096
+error=ENOSPC:when=1 28 4096
+END
+    done
+}
 # A write that fails is reported (section 13): tests/loudcheck.sh.
 check_loud() {              # JP10
     why=$(sh tests/loudcheck.sh "$1" "$OUT/loud-check" 2>&1) && [ -z "$(echo "$why" | grep -v '^skip: ')" ] || return 1
@@ -2483,7 +2511,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors values trap elseif calltest lists notes ask instructions loud printed runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values trap elseif calltest lists notes ask instructions loud printed again runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -2493,7 +2521,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; */printed_*) first=printed ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; */printed_*) first=printed ;; */again_*) first=again ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
@@ -3082,6 +3110,15 @@ if check_printed "$JP10_ABS"; then
     ok "print_failed gives the first error of the whole program, for each output, in 3 builds and with C"
 else
     bad "print_failed gives the first error of the whole program" "$why"
+fi
+if have strace; then
+    if check_again "$JP10_ABS"; then
+        ok "print writes again what a signal interrupted, goes on after a part, and keeps any other error; also with C"
+    else
+        bad "print writes again what a signal interrupted" "$why"
+    fi
+else
+    skip "print, when a signal interrupts its writes (section 16)" "strace (Debian and Ubuntu: apt install strace)"
 fi
 fi      # section 16
 

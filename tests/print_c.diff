@@ -12,7 +12,7 @@
 > #
 215a223
 >     c fflush(stream: *u8) returns i32   # C's own: empties its buffers
-576a585,587
+577a586,588
 >     preserve r9, r10, xmm0-xmm15 {
 >         call fflush(0)                  # C's buffers first: every stream
 >     }

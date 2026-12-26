@@ -397,6 +397,7 @@ The lines inside are plain GAS. The clauses come in the order `reads`, `returns`
 - Both destroy `rax` `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`, and `xmm0` when they print a decimal.
 - A decimal prints plainly from 1e-6 up to 1e21, and with an exponent outside that.
 - A line longer than 4,096 bytes is written in pieces.
+- A write that a signal interrupts is tried again, and one that takes only a part goes on with the rest. Any other error stops the line and is given back, also when the output is only full for now (`EAGAIN`).
 
 ### Building a line in steps
 
