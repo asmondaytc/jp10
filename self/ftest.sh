@@ -69,6 +69,22 @@ else
     fail=1
 fi
 
+# A check that is left out says so: only self/skip.sh may ask whether a tool is there, or
+# who runs this.
+if grep -nE 'command -v [^)]*> */dev/null|id -u|if (which|type) ' self/*.sh | grep -v '^self/skip.sh:\|^self/ftest.sh:' > "$work/said"; then
+    echo "FAIL a script leaves checks out in a way of its own, and not by self/skip.sh:"
+    cat "$work/said"
+    fail=1
+fi
+got=$(PATH=/nowhere; . self/skip.sh; failed=0; JP10_NO_SKIP=; has gdb a; echo "$? $skipped $failed"; JP10_NO_SKIP=1; has gdb b; echo "$? $skipped $failed")
+if [ "$got" != "skip  a (it needs gdb)
+1 1 0
+FAIL b: it would be skipped, and JP10_NO_SKIP is set (it needs gdb)
+1 1 1" ]; then
+    echo "FAIL what self/skip.sh says: $got"
+    fail=1
+fi
+
 # How many jobs self/jobs.sh gives for a number of kB available.
 for row in '0 1' '2097151 1' '4194304 2' '6291455 2' '8388608 4' '30000000 4' 'x 1'; do
     echo "MemAvailable: ${row% *} kB" > "$work/meminfo"

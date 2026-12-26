@@ -28,6 +28,7 @@ unset JP10_TEST_BUILD
 t=$(mktemp -d "$TMPDIR/g.XXXXXX") || exit 2
 trap 'chmod -R u+w "$t"; rm -rf "$t"' EXIT
 failed=0
+. self/skip.sh
 fail() {
     failed=$((failed + 1))
     echo "FAIL $1"
@@ -45,6 +46,14 @@ for one in $all; do
     k=$((k + 1))
     [ $(((k - 1) % parts)) = "$part" ] || continue
     n=$((n + 1))
+    # tests/askcheck.sh leaves these out itself, and says nothing.
+    case $one in
+        stops)
+            not_root "upgrade: a file and a folder that are for reading only" || :
+            has strace "upgrade: a new text that does not pass the check; written, renamed, and only then said" || :
+            ;;
+        counts) has strace "asks: what tests/ask/ask.j10 asks for when it runs is in the list" || : ;;
+    esac
     sh tests/askcheck.sh "$tr" "$t/$one" $one > "$t/said" 2>&1 || { head -n 12 "$t/said"; fail "tests/askcheck.sh $one"; }
 done
 # call exit in the libraries of a program that uses C
@@ -126,5 +135,6 @@ while IFS= read -r file; do
     both "$file" asks --check
 done < "$t/some"
 echo "upgrade-compared $compared"
+echo "skipped $skipped"
 echo "upgrade-failed $failed"
 [ "$failed" -eq 0 ]

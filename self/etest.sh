@@ -26,6 +26,7 @@ t=$(mktemp -d "$TMPDIR/e.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
 n=0
 failed=0
+. self/skip.sh
 warned=0
 # is NAME WANT GOT
 is() {
@@ -178,7 +179,7 @@ for args in '' a 'a b' 'a b c'; do
     got="$got $?"
 done
 is "every branch is taken" " 10 20 30 40" "$got"
-if command -v gdb > /dev/null; then
+if has gdb "else if: where gdb stops at one"; then
     is "gdb stops at an else if" "15 17" \
         "$(cd "$t" && gdb -batch -nx -ex 'break 15' -ex 'break 17' ./f 2>&1 | sed -n 's/.*line \([0-9]*\)\.$/\1/p' | tr '\n' ' ' | sed 's/ $//')"
 fi
@@ -431,5 +432,6 @@ warns "by hand" 5 n r
 
 echo "chains-checked $n"
 echo "chains-warned $warned"
+echo "skipped $skipped"
 echo "chains-failed $failed"
 [ "$failed" -eq 0 ]

@@ -28,6 +28,7 @@ t=$(mktemp -d "$TMPDIR/tr.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
 n=0
 failed=0
+. self/skip.sh
 accepted=0
 traps=0
 # is NAME WANT GOT
@@ -84,7 +85,8 @@ if [ "${part% *}" != 0 ]; then
     echo "traps-checked $n"
     echo "traps-accepted $accepted"
     echo "traps-written $traps"
-    echo "traps-failed $failed"
+    echo "skipped $skipped"
+echo "traps-failed $failed"
     [ "$failed" -eq 0 ]
     exit
 fi
@@ -185,7 +187,7 @@ is "the line maps are right" "0 0" "$? $(printf '%s\n' "$got" | grep -c '^FAIL')
 "$tr" build "$t/small.j10"
 is "a trap has a line of two bytes" 2 \
     "$(awk '$1 == "line" && $5 == 14 { print $2, $3 }' "$t/small.jplmap" | { read -r a b; objdump -d --start-address="0x$a" --stop-address="0x$b" "$t/small" | grep -c 'ud2\|j[a-z]* '; })"
-if command -v gdb > /dev/null; then
+if has gdb "trap: gdb stops at its line"; then
     is "gdb stops at its line" "small.j10:14" \
         "$(cd "$t" && gdb -batch -nx -ex 'run 1' -ex 'info line *$pc' ./small 2>&1 | sed -n 's/^Line \([0-9]*\) of "\(.*\/\)*\([a-z.0-9]*\)".*/\3:\1/p')"
 fi
@@ -363,14 +365,17 @@ END
 
 printf 'struct s { int trap; int ud2; };\nint f(int trap);\nint trap(int a);\n' > "$t/h.h"
 printf 'Name: h\nDescription: h\nVersion: 1\nCflags: -I%s\n' "$t" > "$t/heads.pc"
+if has pkg-config "trap: jp10 header, and names that are trap"; then
 is "header: a field, an argument and a function" "               trap_: i32,
                ud2_: i32
     public c f(trap_: i32) returns i32
 #   trap: a word JP10 keeps for itself (an instruction, keyword or section name)" \
     "$(PKG_CONFIG_PATH=$t "$tr" header heads h.h heads 2>&1 | grep -w 'trap\|trap_\|ud2_')"
+fi
 
 echo "traps-checked $n"
 echo "traps-accepted $accepted"
 echo "traps-written $traps"
+echo "skipped $skipped"
 echo "traps-failed $failed"
 [ "$failed" -eq 0 ]

@@ -26,6 +26,7 @@ export TMPDIR="$D/tmp" PKG_CONFIG_PATH="$ROOT/tests/header:$D/pc"
 
 cases=0
 fail=0
+. self/skip.sh
 P=$PATH
 # same WHAT ARGUMENTS...: a folder's six random letters are not compared
 same() {
@@ -332,6 +333,8 @@ same "header: a name JP10 keeps" header mov made.h made
 same "header: an empty name" header "" made.h made
 same "header: one argument" header made
 same "header: four arguments" header made made.h made 4
+# Without it both say that it is missing, and nothing more is compared.
+has pkg-config "header: the cases with a header from pkg-config, which now only compare what is said without it" || :
 same "header: nothing" header
 same "header: declarations that are not there" header --again
 JP10_SYSCALLS=$D/none same "header: no declarations" header made made.h made
@@ -344,7 +347,7 @@ P=$D/bin
 for t in sh getconf rm; do ln -s "$(command -v $t)" "$D/bin/$t"; done
 same "header: no gcc" header lib ctype.h
 same "header: no pkg-config" header lib made.h made
-ln -s "$(command -v pkg-config)" "$D/bin/pkg-config"
+ln -s "$(command -v pkg-config || echo nowhere)" "$D/bin/pkg-config"
 cat > "$D/bin/gcc" << 'END'
 #!/bin/sh
 for a in "$@"; do
@@ -404,7 +407,7 @@ again "--again, no such line" 'program x\n'
 again "--again, an empty file" '' ': > f.j10'
 again "--again, no file" ''
 again "--again, a header there is not" '# Made by: jp10 header made nothing.h made\n'
-if [ "$(id -u)" != 0 ]; then
+if not_root "header: --again in a folder and with a file that are shut"; then
     again "--again, a folder it cannot write in" '# Made by: jp10 header made no_end.h made\n' 'chmod 500 .'
     again "--again, a file it cannot read" '# Made by: jp10 header made no_end.h made\n' 'chmod 000 f.j10'
 fi
@@ -416,5 +419,6 @@ for h in ctype.h math.h stdio.h stdlib.h string.h time.h pthread.h sys/socket.h 
 done
 
 echo "header-cases $cases"
+echo "skipped $skipped"
 echo "header-fail $fail"
 [ "$fail" -eq 0 ]

@@ -26,6 +26,7 @@ mkdir "$TMPDIR" "$D/w"
 
 cases=0
 fail=0
+. self/skip.sh
 FROM=/dev/null
 IN=$PWD
 # same WHAT ARGUMENTS...
@@ -193,7 +194,7 @@ for f in shut/near.j10 shut/near_check.j10 d/banner.j10; do same "public's notes
 IN=$ROOT
 for f in lib/*.j10; do same "public $f" public "$f"; done
 IN=$D/w
-if [ "$(id -u)" != 0 ]; then
+if not_root "users: a file and a folder it cannot read"; then
     mkdir "$D/w/shut/in"
     chmod 000 "$D/w/shut/in" "$D/w/shut/far.j10"
     same "users, and a file and a folder it cannot read" users grab shut
@@ -290,5 +291,6 @@ END
 for n in getpid go; do same "users $n, with asks" users $n "$D/asks"; done
 
 echo "users-cases $cases"
+echo "skipped $skipped"
 echo "users-fail $fail"
 [ "$fail" -eq 0 ]

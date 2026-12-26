@@ -172,4 +172,11 @@ report ctest "$CPARTS"
 # Against ./jp10 asm, and the .s, the program and the line map of a build.
 echo "the assembly"
 report atest "$APARTS"
+# A check that could not run is not a pass.
+cat "$parts"/*.log | grep '^skip ' > "$parts/skips"
+echo "skipped in all $(wc -l < "$parts/skips")"
+if [ -s "$parts/skips" ]; then
+    echo "Something they need is not here (a skip is not a pass; JP10_NO_SKIP=1 makes each one a failure):"
+    sed 's/^skip /   /' "$parts/skips"
+fi
 exit "$rstatus"

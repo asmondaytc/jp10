@@ -31,6 +31,7 @@ t=$(mktemp -d "$TMPDIR/q.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
 n=0
 failed=0
+. self/skip.sh
 same=0
 refused=0
 fail() {
@@ -332,7 +333,7 @@ is "it is as in the paper" '	cmpq	$2, %r12
 "$t/p"; is "one argument: not called" 0 $?
 "$t/p" a b; is "three: called" 1 $?
 is "the line map has one range for the if" 1 "$(grep -c '^line .* 14$' "$t/p.jplmap")"
-if command -v gdb > /dev/null; then
+if has gdb "a call in a test: next and step in gdb"; then
     is "gdb: next goes over the call, step into it" "15 8" \
         "$(cd "$t" && { gdb -batch -nx -ex 'break 14' -ex 'run a b' -ex next ./p; gdb -batch -nx -ex 'break 14' -ex 'run a b' -ex step ./p; } 2>&1 | sed -n '/^Breakpoint 1, /{n;n;s/^\([0-9]*\)	.*/\1/p;};/^same /{n;s/^\([0-9]*\)	.*/\1/p;}' | tr '\n' ' ' | sed 's/ $//')"
 fi
@@ -604,5 +605,6 @@ cat "$t/other"
 echo "calltest-checked $n"
 echo "calltest-same $same"
 echo "calltest-refused $refused"
+echo "skipped $skipped"
 echo "calltest-failed $failed"
 [ "$failed" -eq 0 ]

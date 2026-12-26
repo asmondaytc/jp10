@@ -27,6 +27,7 @@ mkdir "$TMPDIR" "$D/w"
 
 cases=0
 fail=0
+. self/skip.sh
 # What same runs with: the folder, settings for env, and standard input.
 IN=$PWD
 E=
@@ -356,7 +357,7 @@ built "$W/m" "a C library" build m.j10
 clib nolib 'lib jp10_nothing'
 same "a C library that is not there" build nolib.j10
 clib nopkg 'pkg-config jp10-nothing'
-same "a pkg-config name that is not there" build nopkg.j10
+has pkg-config "the command line: a pkg-config name that is not there" && same "a pkg-config name that is not there" build nopkg.j10
 fake pkg-config 'exit 127'
 same "no pkg-config" build nopkg.j10
 E=PKG_CONFIG_PATH=$PWD/tests/header
@@ -429,7 +430,7 @@ rmdir "$W/hello"
 ln -s nowhere "$W/hello"
 built "$W/nowhere" "a link to nothing where the program goes" build hello.j10
 rm -f "$W/hello" "$W/nowhere"
-if [ "$(id -u)" != 0 ]; then
+if not_root "the command line: a build in a folder that is shut"; then
     mkdir "$W/shut"
     cp "$W/hello.j10" "$W/shut/"
     chmod 555 "$W/shut"
@@ -450,6 +451,8 @@ same "build in /" build "/nothing.j10"
 cd "$OLDPWD" || exit 2
 
 # ---- the files beside the source, and signals
+# (it leaves one out itself, and says nothing)
+not_root "the command line: a program in the way that cannot be read" || :
 sh tests/build-files.sh "$J" "$D/bf" > "$D/bf.out" 2>&1
 # learn is not here yet.
 yet=$(grep -c '^FAIL jp10 learn ' "$D/bf.out")
@@ -460,5 +463,6 @@ echo "build-files $(grep -c '^pass ' "$D/bf.out")"
 echo "not-yet $yet"
 
 echo "cases $cases"
+echo "skipped $skipped"
 echo "driver-fail $fail"
 [ "$fail" -eq 0 ]
