@@ -1122,7 +1122,8 @@ check_ask() {               # JP10
 }
 # A write that fails is reported (section 13): tests/loudcheck.sh.
 check_loud() {              # JP10
-    why=$(sh tests/loudcheck.sh "$1" "$OUT/loud-check" 2>&1) && [ -z "$(echo "$why" | grep -v '^skip: ')" ]
+    why=$(sh tests/loudcheck.sh "$1" "$OUT/loud-check" 2>&1) && [ -z "$(echo "$why" | grep -v '^skip: ')" ] || return 1
+    why=$(sh tests/emptycheck.sh "$1" "$OUT/empty-check" 2>&1)
 }
 # jp10 instructions (2.0): tests/instrcheck.sh, for section 38 too.
 check_instructions() {      # JP10
@@ -4346,6 +4347,12 @@ if [ $HAVE_PKG = yes ]; then
 else
     skip "jp10 header --again, and the warning for another version (section 22)" "$NEED_PKG" 3
 fi
+# A header that gives nothing is refused, and no library without anything in it is
+# written: tests/emptycheck.sh.
+said=$(sh tests/emptycheck.sh "$JP10_ABS" "$OUT/empty" 2>&1) \
+    && ok "jp10 header refuses a header it takes nothing from, writes nothing, and --again keeps the old file" \
+    || bad "jp10 header refuses a header it takes nothing from" "$said"
+
 command_error "jp10 header with a header gcc cannot find" 1 \
 "jp10: error: gcc cannot find no/such_header.h
     Give it as you would #include it, such as SDL2/SDL.h, and the pkg-config name if it has one." \

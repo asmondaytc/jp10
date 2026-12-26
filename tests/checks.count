@@ -25,7 +25,7 @@
 19   20    20
 20   227   227
 21   96    96
-22   51    51
+22   52    52
 23   153    153
 24   101   101
 25    122   122
@@ -64,7 +64,7 @@ jpclip            90   90
 jpback            134   134
 
 # The least there must be of the files some checks go through.
-broken-copies   309   309
+broken-copies   310   310
 broken-fit      334   334
 wc-files       1736  1736
 tac-files      1770  1770
