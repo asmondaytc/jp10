@@ -4480,6 +4480,28 @@ for kind in normal check; do
         || bad "strbuf agrees with a C model ($kind build)" "$sb_ok"
 done
 
+# bothwait ends programs that wait for each other for ever, and only those: a
+# sleep of three seconds, longer than it looks, is left alone.
+tests/tools/bothwait sleep 3 2> "$S9/bothwait.sleep" &
+slept=$!
+(sleep 3; echo late) | tests/tools/bothwait sh -c 'read x; exit 3' 2> "$S9/bothwait.late" &
+later=$!
+timeout 60 tests/tools/bothwait sh -c '{ read x < /proc/self/fd/1; } | { read y; }' 2> "$S9/bothwait.stuck"
+stuck=$?
+wait $slept; slept=$?
+wait $later; later=$?
+if [ "$slept" = 0 ] && [ "$later" = 3 ] && [ ! -s "$S9/bothwait.sleep" ] && [ ! -s "$S9/bothwait.late" ]; then
+    ok "bothwait leaves a sleep of three seconds alone, and a pipe another program writes to"
+else
+    bad "bothwait leaves a sleep of three seconds alone" "sleep 3 ended with $slept, the pipe with $later" \
+        "$(cat "$S9/bothwait.sleep" "$S9/bothwait.late")"
+fi
+if [ "$stuck" = 99 ]; then
+    ok "bothwait ends two programs that wait for each other for ever"
+else
+    bad "bothwait ends two programs that wait for each other" "ended with $stuck" "$(cat "$S9/bothwait.stuck")"
+fi
+
 # process: running other programs, against what sh and env (C's execvp) do;
 # after each run the same files are open, the same signals ignored, and no
 # child and nothing on the heap is left
