@@ -2,10 +2,15 @@
 
 This covers JP10 1.4, and what 2.0 adds so far, for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
 
-**From 1.0 on, nothing already written breaks.** A program or library that builds and runs with JP10 1.0 builds and runs the same with every later version. New things come beside the old ones, never in their place. `jp10 --version` says which version you have. There are two exceptions, and the notes for each version list both:
+**Code you have written keeps building, and keeps doing the same.** `jp10 --version` says which version you have. A change that affects existing code is rare, and then:
 
-- **A new reserved name may clash with one of yours.** `trap` and `ud2` are words of the language since 2.0, so a program with a variable `trap` is refused. A new system call or a new public name in a library can clash too. Rename yours.
-- **A program that was accepted only because of a bug in the translator may be refused once the bug is fixed.** `idiv 5, n -> cells[2 + 1], cells[3]` was taken, and gave a wrong answer, as both answers went to one place.
+- **It is in the release notes,** each one.
+- **`jp10 upgrade` finds every place it touches.** It fixes the ones that need no thought, and where judgement is needed it points to the line.
+- **It has one of three reasons:** a new reserved word, a bug in the translator that let wrong code through, or security.
+
+A new reserved word: `trap` and `ud2` are words of the language from 2.0 on, so a variable named `trap` needs another name. A bug: `idiv 5, n -> cells[2 + 1], cells[3]` was taken, and gave a wrong answer, as both answers went to one place.
+
+**2.0 makes one planned change.** The 1.x promise held for all of 1.x, apart from new system call names that clashed with a program's own functions (listed in `PLAN.md` from the start); `ask` ends that for good. From 2.0 on, a system call is written with `ask`: `ask write(1, text, n)`, and no longer `call write(1, text, n)`. JP10 now shows what a program asks of the kernel, and so the line that asks says so. `jp10 upgrade FILE` makes the change for you. `call exit(0)` stays as it is: it is the program's exit.
 
 ## 1. Files and sections
 

@@ -34,7 +34,7 @@ Every feature has to pass that rule. JP10 has one published scratch register, `r
 - Lite XL and the debugger work with it
 - It covers plain terminal, SDL (graphics, input and sound) and GTK programs. ncurses is not supported: `term` does what full-screen programs need
 - Calling C is there to reach what already exists. A library that programs use often is written in JP10 in time, and when a JP10 library replaces a C one, the C one becomes its test
-- From version 1.0 on, nothing already written may break: a program that builds and runs with one version of `jp10`, and its libraries, builds and runs the same with every later one. Two exceptions (Ted, Dec 25, 2026): a new reserved name may clash with a name in the program, and a program accepted only because of a bug in the translator may be refused once the bug is fixed (chapter 11). `jp10 --version` says which version it is
+- **The promise** (Ted, Dec 25, 2026, for 2.0): code that is written keeps building and behaves the same with every later version. A change that affects existing code is in the release notes; `jp10 upgrade` finds every place it touches, fixes the mechanical ones, and points to the line where judgement is needed. Such changes come only for a new reserved word, a bug in the translator that let wrong code through, or security (chapter 11). `jp10 --version` says which version it is
 - Something belongs in the core language only if a library could not do it. A feature goes in when a real program needed it, not before
 
 **How it reads**
@@ -1500,7 +1500,13 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 
 - **mdshow collects what it prints before it writes** (Ted, Dec 24, 2026). For the megabyte `rows` of section 26 it makes 2.3 million small writes, 63 MB in all, which is most of its time; 1.8 million for `items`. `docs/ai-start.md`, trap 11, is the way: `print_text` and `print_i64`, and `print_end` once. A good first test for the profiler: it should show this by itself.
 
-**What "nothing already written may break" does not cover.** A new word of the language, as `trap` and `ud2` in 2.0, a new name in `lib/syscalls.j10` or a new public name in a library that a program uses can clash with a function or name of the program's own; the error says so, and the fix is to rename the program's one. A program that was accepted only because of a bug in the translator may be refused once it is fixed, as `idiv 5, n -> cells[2 + 1], cells[3]`, whose two answers went to one place. Both are listed in the notes for each version.
+**The promise, and what may change** (Ted, Dec 25, 2026). Code that is written keeps building and behaves the same. A change that affects existing code is listed in the notes for its version, `jp10 upgrade` finds every place it touches and fixes the mechanical ones, and where judgement is needed it points to the line. There are three reasons for one, and no other:
+
+- *A new reserved word,* as `trap` and `ud2` in 2.0. A new public name in a library that a program uses can clash with a name of the program in the same way. So could a new name in `lib/syscalls.j10`; with `ask`, a system call no longer can, and only a new constant there still may. The error says so, and the fix is to rename the program's one.
+- *A bug in the translator that let wrong code through,* as `idiv 5, n -> cells[2 + 1], cells[3]`, whose two answers went to one place.
+- *Security.*
+
+*Before 2.0 it was "nothing already written may break".* The 1.x promise held for all of 1.x, apart from new system call names that clashed with a program's own functions (listed in this chapter from the start); `ask` ends that for good. 2.0 makes one planned change: system calls are written with `ask`, because JP10 now shows what a program asks of the kernel. `call exit` stays, as the program's exit. `jp10 upgrade` makes the change.
 
 **Notes for version 1.1 (released Dec 21, 2026, tagged `v1.1`; `jp10 --version` prints `JP10 1.1`).** It is 1.1, not 1.0.2, because it adds to the language: `rol` and `ror`, `offsetof`, `reads` pointers in more places and `*reads *u8`, besides the fixes.
 
@@ -1805,7 +1811,9 @@ Rename the program's one; the message names it. Only a function clashes with a s
 
 **Notes for the next version** (after 1.4).
 
-*Every program 1.4 built that it refuses, so far:* one that has `trap` or `ud2` as a name. None in the project did. Rename it.
+*The 2.0 note.* The 1.x promise held for all of 1.x, apart from new system call names that clashed with a program's own functions (listed in `PLAN.md` from the start); `ask` ends that for good. 2.0 makes one planned change: a system call is written with `ask`, and `call` on one is an error, but for `call exit`. JP10 now shows what a program asks of the kernel. `jp10 upgrade` makes the change for you. From 2.0 on the promise is the one in chapter 1. (`ask` and `jp10 upgrade` are still to be built.)
+
+*Every program 1.4 built that it refuses, so far:* one that has `trap` or `ud2` as a name, and one whose `div` or `idiv` puts both answers in one place, written in two ways. None in the project did. Rename the first; give the second two places.
 
 - New: starting values for structs in `data`, and a text for a `reads *u8` there (chapter 3).
 - New: `trap` (chapter 4). The messages about a path that reaches a closing `}` and about a line that can never run name it too.

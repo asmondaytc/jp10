@@ -229,4 +229,4 @@ use gtk3                                 # windows, buttons, text: docs/gtk.md
 | `jp10 learn FILE.c` | C as gcc compiled it, in JP10 |
 | `jp10 header NAME HEADER [PKG]` | A description file for a C library |
 | `jp10 header --again FILE` | That description file again, for the version installed |
-| `jp10 --version` | `JP10 1.4`. From 1.0 on, nothing already written breaks, but for two things: a new reserved name may clash with yours, and what only a bug let through may be refused |
+| `jp10 --version` | `JP10 1.4`. Code you have written keeps building; `jp10 upgrade` handles the rare change that affects it |

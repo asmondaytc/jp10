@@ -1035,7 +1035,7 @@ int main(int argc, char **argv)
 
     int first_arg;      /* run: where the program's own arguments start */
 
-    /* From 1.0 on, nothing already written may break (chapter 11). */
+    /* What a new version may change: the promise, in chapter 11. */
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
         puts("JP10 1.4");
         return 0;

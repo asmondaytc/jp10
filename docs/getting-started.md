@@ -1,6 +1,6 @@
 # Getting started with JP10
 
-This guide builds eleven programs, each adding a few ideas. It assumes you have seen some assembly language before, but not JP10. It goes with the version of JP10 it comes with (`jp10 --version`); older ones refuse some of it, such as a call in a test. From 1.0 on, nothing already written breaks, with two exceptions that the [reference](reference.md) gives, so what you write here keeps building with later versions.
+This guide builds eleven programs, each adding a few ideas. It assumes you have seen some assembly language before, but not JP10. It goes with the version of JP10 it comes with (`jp10 --version`); older ones refuse some of it, such as a call in a test. What you write here keeps building with later versions; the [reference](reference.md) says what happens when a change does affect it.
 
 ## 1. Hello
 

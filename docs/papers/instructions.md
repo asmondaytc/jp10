@@ -254,7 +254,7 @@ Each step is a commit with the gate passed, and changes no output.
 3. The checks of types and pointers.
 4. The register check and the variables: flags, jumps, what is read and written.
 5. The lowering and the listing.
-6. The editor's file. This one leaves `self/`, so `make check` is needed.
+6. The editor's file. This one leaves `self/`, so the sections it touches are run alone first, and then the full `make test`, which must pass on exactly the version that is committed.
 7. The search for names in quotes joins the gate.
 
 ## The tests
