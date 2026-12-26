@@ -31839,32 +31839,37 @@ function walk_loop {
         mov 0, known
         if at > 0 { mov start_settled(w0, s0, fall, top), known }
         mov pool_mark(), base
+        # A known top is settled already.  Only the reporting pass is left then, or, in the
+        # notes of a loop around this one, a single pass for what the loop leaves.
         mov w0.quiet, quiet
-        add 1, quiet
-        mov quiet, w0.quiet
-        loop {
-            mov w0.loops, loops
-            mov loop_at(loops, at), cur
-            mov unreachable(), nxt
-            mov nxt, cur.breaks
-            mov unreachable(), nxt
-            mov nxt, cur.cont_at
-            lea s0.body, bp
-            mov walk_block(w0, bp, top), endst
-            mov w0.loops, loops
-            mov loop_at(loops, at), cur
-            mov cur.cont_at, nxt
-            mov merged(endst, nxt, w0), nxt
-            mov merged(fall, nxt, w0), nxt
-            mov w0.mixed, mark
-            mov same_state(nxt, top, mark), y
-            if y != 0 { break }
-            call copy_state(top, nxt)
-            call pool_back(base)
+        mov top, endst
+        if known = 0 || quiet != 0 {
+            add 1, quiet
+            mov quiet, w0.quiet
+            loop {
+                mov w0.loops, loops
+                mov loop_at(loops, at), cur
+                mov unreachable(), nxt
+                mov nxt, cur.breaks
+                mov unreachable(), nxt
+                mov nxt, cur.cont_at
+                lea s0.body, bp
+                mov walk_block(w0, bp, top), endst
+                mov w0.loops, loops
+                mov loop_at(loops, at), cur
+                mov cur.cont_at, nxt
+                mov merged(endst, nxt, w0), nxt
+                mov merged(fall, nxt, w0), nxt
+                mov w0.mixed, mark
+                mov same_state(nxt, top, mark), y
+                if y != 0 { break }
+                call copy_state(top, nxt)
+                call pool_back(base)
+            }
+            mov w0.quiet, quiet
+            sub 1, quiet
+            mov quiet, w0.quiet
         }
-        mov w0.quiet, quiet
-        sub 1, quiet
-        mov quiet, w0.quiet
         if at > 0 && known = 0 { call keep_settled(w0, s0, fall, top) }
         # Once more, reporting what it finds.  In the notes of a loop around this one
         # there is nothing to report, and the last pass had the same answer.

@@ -58,6 +58,14 @@ same "18 loops" 2 check tests/loops18.j10
 same "18 loops" 2 asm tests/loops18.j10
 awk -v k=loop -v n=100 -f self/deep/nested.awk > "$d/p.j10"
 same "100 loops" 5 check "$d/p.j10"
+# Each loop is settled once, and the walk that reports does not settle it again: seconds
+# if it did.  ./jp10 still does, so it is not asked here.
+awk -v k=loop -v n=1000 -f self/deep/nested.awk > "$d/p.j10"
+n=$((n + 1))
+(ulimit -c 0; ulimit -S -t 2; exec "./$J" check "$d/p.j10") > "$d/j.out" 2> "$d/j.err"
+js=$?
+spent $js "1000 loops"
+[ $js = 0 ] || bad "1000 loops, check: status $js, not 0"
 same "a result lost across a loop" 5 check tests/errors/check_restore_result_across_loop.j10
 builds=0
 for seed in $(seq 1 "${XTEST_SEEDS:-250}"); do

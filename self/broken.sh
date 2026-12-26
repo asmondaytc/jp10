@@ -52,6 +52,9 @@ rows() {
     row 152:deep walk_loop 'if at > 0 { mov start_settled(w0, s0, fall, top), known }' ''
     row 152:deep walk_loop 'if at > 0 && known = 0 { call keep_settled(w0, s0, fall, top) }' ''
     row 152:deep walk_loop 'if quiet = 0 {' 'if quiet >= 0 {'
+    # This one settles again what is settled, which doubles nothing: 1,000 loops take it
+    # over 10 s of the processor, a good copy 0.1 s, and self/xtest.sh allows 2 s.
+    row 152:deep walk_loop 'if known = 0 || quiet != 0 {' 'if known >= 0 {'
     row deep start_settled 'lea entry0.notes, base' 'lea top0.notes, base'
     row deep start_settled 'if y = st1.saved_stamp[i] {' 'if y != st1.saved_stamp[i] {'
     row settled start_settled 'mov y, top0.saved_stamp[i]' ''
