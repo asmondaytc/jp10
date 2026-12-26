@@ -1,0 +1,7 @@
+# eprint_failed always says that nothing failed.
+file lib/print.j10
+old
+    mov err.failed, error
+new
+    mov 0, error
+end

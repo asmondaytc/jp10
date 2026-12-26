@@ -1120,6 +1120,26 @@ check_ask() {               # JP10
         why="$each: $(sh tests/askcheck.sh "$1" "$OUT/ask-check" $each 2>&1)" || return 1
     done
 }
+# print_failed (2.0): tests/printfailed.j10 ends with the number of the check that is
+# wrong; also with C, where lib/print_c.j10 is read for use print.
+check_printed() {           # JP10
+    p=$OUT/printed
+    mkdir -p "$p"
+    cp tests/printfailed.j10 "$p/"
+    sed 's/^use print$/use print\nuse cstd/' tests/printfailed.j10 > "$p/withc.j10"
+    for how in "" --check junk; do
+        for name in printfailed withc; do
+            if [ "$how" = junk ]; then
+                JP10_TEST_BUILD=1 "$1" build "$p/$name.j10" > "$p/err" 2>&1
+            else
+                "$1" build $how "$p/$name.j10" > "$p/err" 2>&1
+            fi || { why="$name.j10 does not build ($how): $(head -1 "$p/err")"; return 1; }
+            "$p/$name" > /dev/null 2>&1
+            status=$?
+            [ $status = 0 ] || { why="$name.j10 ($how): check $status is wrong"; return 1; }
+        done
+    done
+}
 # A write that fails is reported (section 13): tests/loudcheck.sh.
 check_loud() {              # JP10
     why=$(sh tests/loudcheck.sh "$1" "$OUT/loud-check" 2>&1) && [ -z "$(echo "$why" | grep -v '^skip: ')" ] || return 1
@@ -2463,7 +2483,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors values trap elseif calltest lists notes ask instructions loud runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values trap elseif calltest lists notes ask instructions loud printed runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -2473,7 +2493,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; */printed_*) first=printed ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
@@ -2840,7 +2860,7 @@ else
 fi
 
 command_error "a library given to build" 1 \
-"lib/print.j10:16: error: lib/print.j10 is a library, not a program
+"lib/print.j10:21: error: lib/print.j10 is a library, not a program
     A program starts with program NAME and has use print.  jp10 check and jp10 asm take a library." \
     -- $JP10 build lib/print.j10
 
@@ -3056,6 +3076,12 @@ if gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$PWD/$OUT/libs/syscalls.j10\"" -o "$OUT/l
         "a library file must start with its own name"
 else
     bad "a copy of jp10 for the faulty libraries builds"
+fi
+# print_failed and eprint_failed (2.0): the first error since the program started.
+if check_printed "$JP10_ABS"; then
+    ok "print_failed gives the first error of the whole program, for each output, in 3 builds and with C"
+else
+    bad "print_failed gives the first error of the whole program" "$why"
 fi
 fi      # section 16
 

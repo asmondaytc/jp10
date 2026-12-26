@@ -1,0 +1,8 @@
+# print_failed gives the last error of the program, not the first.
+file lib/print.j10
+old
+            cmp 0, o.failed
+            jne { mov sent, o.failed }  # and so for the whole program
+new
+            mov sent, o.failed
+end

@@ -413,6 +413,7 @@ The lines inside are plain GAS. The clauses come in the order `reads`, `returns`
 | `print_f64_places(x, n)`, `print_f32_places(x, n)` | A decimal with `n` places |
 | `print_bytes(p, n)` | `n` bytes from `p`, zero bytes too; nothing if `n` is 0 or less |
 | `print_end()` | Nothing: it writes the line, and gives 0 or the first error |
+| `print_failed()` | Nothing, and writes nothing: 0, or the first error of `print` since the program started. Text still in the line is not counted, so call `print_end` first |
 
 Each has an `eprint_` twin. Use these inside a loop, where `print` would make a system call every time round.
 
