@@ -1,0 +1,7 @@
+# A circle that goes through a call in a test is not seen.
+file check.c
+old
+            find_calls_in_cond(prog, c, s->cond);
+new
+            (void)find_calls_in_cond;
+end

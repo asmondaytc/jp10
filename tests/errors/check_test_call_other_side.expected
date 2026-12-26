@@ -1,0 +1,2 @@
+tests/errors/check_test_call_other_side.j10:37: error: nope is not declared
+    Check the spelling, or declare it in regs, data, buffers, stack or const.

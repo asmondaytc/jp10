@@ -1,0 +1,20 @@
+# The other side of a test is read before the call.
+file lower.c
+old
+    for (i = 0; i < 2; i++)
+        if (c->call[i] != NULL)
+            lower_block(L, c->call[i]);
+    if (c->kind == C_TEST && c->is_decimal) {
+new
+    if (c->call[0] != NULL && c->pright.kind == P_MEM && !c->is_decimal && c->bits == 64) {
+        op2(L, L_MOV, c->line, 64, imm_op(0, 0, 64), reg_op(R11, 64));
+        lower_compare(L, L_CMP, c->line, &c->pright, &c->pleft, 0, R11);
+        lower_block(L, c->call[0]);
+        jump(L, c->line, rel_jump(rel_not(c->rel), c->is_signed), f != NULL ? f : t);
+        return;
+    }
+    for (i = 0; i < 2; i++)
+        if (c->call[i] != NULL)
+            lower_block(L, c->call[i]);
+    if (c->kind == C_TEST && c->is_decimal) {
+end

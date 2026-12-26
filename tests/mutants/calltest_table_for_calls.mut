@@ -1,0 +1,7 @@
+# The warning for a long chain counts tests with a call.
+file check.c
+old
+    if (c->kind != C_TEST || strcmp(c->rel, "=") != 0 || test_call(c) != NULL)
+new
+    if (c->kind != C_TEST || strcmp(c->rel, "=") != 0)
+end

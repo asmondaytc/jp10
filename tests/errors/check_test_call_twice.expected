@@ -1,0 +1,2 @@
+tests/errors/check_test_call_twice.j10:46: error: n is in rdi, which eats on line 45 destroys
+    Put it in a register eats keeps, such as rbx, or preserve it first.

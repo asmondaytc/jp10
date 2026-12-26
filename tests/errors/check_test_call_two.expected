@@ -1,0 +1,2 @@
+tests/errors/check_test_call_two.j10:43: error: a test can have a call on one side only, not f(...) and g(...)
+    The first result would need a hidden place to wait.  Keep it: mov f(...), x

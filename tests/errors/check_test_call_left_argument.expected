@@ -1,0 +1,2 @@
+tests/errors/check_test_call_left_argument.j10:37: error: n is in rdi, which loading the arguments of f on line 37 destroys
+    rdi is where f takes an argument.  Keep n in another register, or preserve it first.

@@ -1,0 +1,9 @@
+# The check does not read the side on the right of a call.
+file regcheck.c
+old
+    if (c->call[1] == NULL)
+        read_place(w, st, &c->pright, c->line);
+new
+    if (c->call[1] == NULL && c->call[0] == NULL)
+        read_place(w, st, &c->pright, c->line);
+end

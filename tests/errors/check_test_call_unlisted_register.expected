@@ -1,0 +1,2 @@
+tests/errors/check_test_call_unlisted_register.j10:30: error: line 30 changes xmm7, which is not in the changes of t, and nothing puts xmm7 back before the closing } on line 32
+    List xmm7 in changes, or preserve it and restore it before every way out.

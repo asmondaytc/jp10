@@ -1,0 +1,2 @@
+tests/errors/check_test_call_start.j10:37: error: start cannot be called
+    start is where the program begins.  Put the work in a function of its own.

@@ -247,6 +247,19 @@ if month = 2 {
 - Each `else if` counts as one level of nesting, of the 5000 there may be.
 - **A warning** comes for 5 branches or more that compare one register with constants, by `=`, only to set one place to a constant: `5 branches here compare n with a constant, only to set r`. A table in `data` does that in one line, `mov table[n], r`. A chain with one branch that does anything else gets none. The program is built all the same.
 
+**One side of a test may be a call** (2.0), of any function with a result: your own, a library's, a system call, `print`, or one of C.
+
+```
+if days_in(4) = 30 && big > days_in(2) {
+    call f()
+}
+```
+
+- `if f(a) = b { ... }` is `mov f(a), r` and `if r = b { ... }`, with `r` in the register the result comes back in: the same instructions, and nothing is kept. `f(a) as T` reads the result as another type of the same size.
+- The call comes first, on either side, and the other side is read after it. So `total = f(a)` compares the `total` that `f` left. A register the call destroys cannot be the other side, nor be in its address.
+- With `&&` and `||`, a call whose test is not reached is not made. What it changes counts all the same, on every way out of the test: in the block, in the `else` and after the `if`.
+- Only one side can be a call, a call always has a comparison (`!= 0`, too), and calls do not nest.
+
 ### trap
 
 `trap` says that a case cannot happen, and stops the program there if it does (2.0). It stands alone, wherever a statement does:
@@ -287,7 +300,7 @@ functions
 
 ### Calling
 
-- `mov f(a, b), place` keeps the result. `call f(a, b)` throws it away.
+- `mov f(a, b), place` keeps the result. `call f(a, b)` throws it away. `if f(a, b) = c { ... }` only tests it (chapter 7).
 - All arguments are read before any argument register is written, so `f(b, a)` is safe.
 - When arguments read each other's registers in a circle that joins an `xmm` register and a whole-number one, as `g(x as u64, p[0])` with `x` in `xmm0` going to `rdi` and `p` in `rdi`, one value is carried through `r11`: that call then changes `r11`, which may not hold one of its arguments.
 - `return f(a, b)` returns the call's result (1.2). It is the same as `mov f(a, b), r` and then `return r`, with the same instructions: the result must fit the function's `returns` as it would for `mov`, and `return f(a) as T` reads it as another type of the same size. The function's result must have no name, as for any `return VALUE`; with a name, write `mov f(a, b), result` and then `return`.

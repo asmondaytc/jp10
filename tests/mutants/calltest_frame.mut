@@ -1,0 +1,7 @@
+# The arguments C takes on the stack get no room for a call in a test.
+file lower.c
+old
+        if (s->cond != NULL && (n = out_slots_in_cond(s->cond)) > most)
+new
+        if (s->cond != NULL && s->cond->nkids > 9 && (n = out_slots_in_cond(s->cond)) > most)
+end

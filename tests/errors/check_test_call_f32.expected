@@ -1,0 +1,2 @@
+tests/errors/check_test_call_f32.j10:44: error: the result of single is f32 and x is f64
+    Compare decimals of one size: convert with cvtss2sd or cvtsd2ss.

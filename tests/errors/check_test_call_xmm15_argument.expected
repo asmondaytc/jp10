@@ -1,0 +1,2 @@
+tests/errors/check_test_call_xmm15_argument.j10:50: error: y is in xmm15, which the scratch work on line 50 destroys
+    Name another scratch register with via on that line, or keep y in another register.

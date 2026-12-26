@@ -1,0 +1,8 @@
+# The C functions of ccalls.j10.
+library ccalled
+
+functions
+    public c snprintf(to: *u8, size: u64, how: reads *u8, ...) returns i32
+    public c abs(n: i32) returns i8        # (C's is an int: so there is junk above)
+    public c labs(n: i64) returns u8
+    public c atexit(what: callback) returns i32

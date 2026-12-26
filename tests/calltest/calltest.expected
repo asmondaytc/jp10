@@ -1,0 +1,27 @@
+a call on the left: 1, calls 1
+and on the right: 1, calls 1
+the else: 2, calls 1
+skipped by &&: 0, calls 0
+skipped by ||: 1, calls 0
+three of four: 1, calls 3
+the third of a chain: 3, calls 3
+a variable it changes, on the left: 1, calls 1
+and on the right: 1, calls 1
+35, once more: 1, calls 1
+an i32 with an i64: 1, calls 1
+a constant of 64 bits: 1, calls 1
+an i64 on the left: 1, calls 1
+as u32: 1, calls 1
+as u64: no sign: 1, calls 1
+texts, and a u8: 1, calls 2
+an i8 with junk above it: 1, calls 3
+a field behind a pointer in memory: 1, calls 2
+pointers: 1, calls 3
+decimals: 1, calls 3
+an f32: 1, calls 2
+a system call: 1, calls 0
+n is 5
+print: 1, calls 0
+down: 1, calls 7
+the loop ends at: 5, calls 5
+in a preserve block, and after it: 1, calls 2

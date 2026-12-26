@@ -1,0 +1,2 @@
+tests/errors/check_test_call_flags.j10:45: error: je needs the flags, but the if on line 44 destroyed them
+    Shifts and rotates, calls, division, 8-bit and unsigned imul, and if all destroy the flags.  Put a cmp or test right before the jump.

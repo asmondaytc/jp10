@@ -1,0 +1,2 @@
+tests/errors/check_test_call_unlisted_variable.j10:30: error: t calls f, which changes v, but v is not in the changes of t
+    Add v to the changes of t.

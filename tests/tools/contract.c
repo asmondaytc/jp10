@@ -180,7 +180,7 @@ static void body(int d, int depth, int in_pair)
     int count = 1 + (int)rnd(4), i;
 
     for (i = 0; i < count; i++) {
-        unsigned k = rnd(depth >= 2 ? 6 : 12);
+        unsigned k = rnd(depth >= 2 ? 6 : 13);
         int a = pick_free(), b = pick_free(), v = (int)rnd(NVARS), r;
 
         switch (k) {
@@ -305,6 +305,20 @@ static void body(int d, int depth, int in_pair)
                 body(d + 1, depth + 1, in_pair);
                 indent(d);
                 fprintf(out, "}\n");
+            }
+            break;
+        case 12:
+            /* a call in a test, which may be skipped: what it changes is
+             * given a value again on both ways */
+            if (a >= 0 && !is_x(a) && changes[RAX]) {
+                indent(d);
+                fprintf(out, "if %s > %u %s seven() %s 7 {\n", name(a), rnd(1000),
+                        rnd(2) ? "&&" : "||", rnd(2) ? "=" : "<");
+                refill(d + 1);
+                body(d + 1, depth + 1, in_pair);
+                indent(d);
+                fprintf(out, "}\n");
+                refill(d);
             }
             break;
         case 7:
@@ -455,6 +469,7 @@ static void program(int k, const char *dir)
             }
         fprintf(out, "\n\n");
     }
+    fprintf(out, "    seven()\n        returns rax i64\n\n");
     fprintf(out, "    f(");
     for (i = 0; i < nparams; i++)
         fprintf(out, "%s%s %s: i64", i ? ", " : "", regs[param_reg[i]], name(param_reg[i]));
@@ -506,6 +521,8 @@ static void program(int k, const char *dir)
                 fprintf(out, "    mov %s, x_%s\n", value_for(r, rnd(1000)), regs[r]);
         fprintf(out, "    return\n}\n\n");
     }
+
+    fprintf(out, "function seven {\n    return 7\n}\n\n");
 
     /* f: a name for every register it has no other name for. */
     fprintf(out, "function f {\n");

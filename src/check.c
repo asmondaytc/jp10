@@ -3453,6 +3453,41 @@ static int check_decimal_op(Ctx *ctx, Stmt *s)
 /* Pass 1: if                                                         */
 /* ------------------------------------------------------------------ */
 
+static void check_stmt(Ctx *ctx, Stmt *s);
+
+/* The call of a test, or NULL */
+static Block *test_call(const Cond *c)
+{
+    return c->call[0] != NULL ? c->call[0] : c->call[1];
+}
+
+/* The call of a test: its arguments, and that it has a result.  Its place is
+ * the register it comes back in. */
+static Place check_test_call(Ctx *ctx, Block *b)
+{
+    Stmt *s = &b->stmts[0];
+    const char *shown = s->callee;
+    const Decl *d;
+    char *name = xmalloc(strlen(shown) + sizeof "the result of ");
+    Place p;
+
+    check_stmt(ctx, s);
+    /* print's result is that of the print_end it ends with */
+    d = s->kind == S_PRINT ? s->body.stmts[s->body.n - 1].decl : s->decl;
+    if (d->never_returns)
+        error_at(ctx->path, s->line, "%s never returns, so it has no result to compare\n"
+                 "Write: call %s(...)", shown, shown);
+    if (!d->has_result)
+        error_at(ctx->path, s->line, "%s has no result to compare\n"
+                 "Write: call %s(...)", shown, shown);
+    p = result_of(d);
+    sprintf(name, "the result of %s", shown);
+    p.name = name;
+    if (s->result_as != NULL)
+        apply_as(ctx, &p, s->result_as, s->line);
+    return p;
+}
+
 static void check_test(Ctx *ctx, Cond *c, int *scratch, int *xscratch)
 {
     Place *l = &c->pleft, *r = &c->pright;
@@ -3466,8 +3501,23 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch, int *xscratch)
         return;
     }
 
-    *l = resolve(ctx, &c->left, c->line);
-    *r = resolve(ctx, &c->right, c->line);
+    /* The call comes first, on whichever side it stands. */
+    if (c->call[0] != NULL && c->call[1] != NULL) {
+        const char *one = c->call[0]->stmts[0].callee;
+
+        error_at(ctx->path, c->line, "a test can have a call on one side only, not %s(...) "
+                 "and %s(...)\n"
+                 "The first result would need a hidden place to wait.  Keep it: mov %s(...), x",
+                 one, c->call[1]->stmts[0].callee, one);
+    }
+    if (c->call[0] != NULL)
+        *l = check_test_call(ctx, c->call[0]);
+    if (c->call[1] != NULL)
+        *r = check_test_call(ctx, c->call[1]);
+    if (c->call[0] == NULL)
+        *l = resolve(ctx, &c->left, c->line);
+    if (c->call[1] == NULL)
+        *r = resolve(ctx, &c->right, c->line);
     if (l->kind == P_CONST && r->kind == P_CONST)
         error_at(ctx->path, c->line, "this test compares two constants\n"
                  "One of them must be a variable.");
@@ -3496,7 +3546,7 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch, int *xscratch)
         c->bits = var->type->bits;
         c->is_signed = 0;
         if (!in_xmm(reg_side))
-            *xscratch = 1;
+            *xscratch = c->takes_xmm15 = 1;
         {
             /* Both addresses are made before either value is read, and
              * r11 is all there is, as for whole numbers below. */
@@ -3509,7 +3559,7 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch, int *xscratch)
                          "Its addresses need them.  Put one of the values in an xmm register "
                          "first, with mov.");
             if (addr > 0)
-                *scratch = 1;
+                *scratch = c->takes_r11 = 1;
         }
         return;
     }
@@ -3536,7 +3586,7 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch, int *xscratch)
                      "Compare with cmp and a jump, which can name one with via, or put a "
                      "value in a register first.");
         if (addr + own > 0)
-            *scratch = 1;
+            *scratch = c->takes_r11 = 1;
     }
 
     if (l->kind == P_CONST || r->kind == P_CONST) {
@@ -3555,6 +3605,11 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch, int *xscratch)
                  "A pointer can only be compared with 0, or with another pointer to the "
                  "same type.", l->name, type_name(l->type), r->name, type_name(r->type));
 
+    if (!holds(l->type, r->type) && !holds(r->type, l->type) && test_call(c) != NULL)
+        error_at(ctx->path, c->line, "%s (%s) and %s (%s) cannot be compared\n"
+                 "Neither type holds every value of the other.  Keep the result with mov, "
+                 "and use fit to put one into a type that holds both.",
+                 l->name, type_name(l->type), r->name, type_name(r->type));
     if (!holds(l->type, r->type) && !holds(r->type, l->type))
         error_at(ctx->path, c->line, "%s and %s cannot be compared\n%s\n"
                  "Neither type holds every value of the other.  "
@@ -3563,6 +3618,20 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch, int *xscratch)
     v = holds(l->type, r->type) ? r : l;    /* the larger type */
     c->is_signed = is_signed(v->type);
     c->bits = v->type->bits;
+}
+
+/* The result of a call may not be in REG, which this if needs itself. */
+static void result_clash(Ctx *ctx, const Cond *c, Reg reg)
+{
+    const Block *b = test_call(c);
+    const Place *p = c->call[0] != NULL ? &c->pleft : &c->pright;
+
+    if (b != NULL && p->reg == reg)
+        error_at(ctx->path, c->line, "this if %s %s as its scratch register, but the result "
+                 "of %s is in %s\n"
+                 "Keep the result in another register first: mov %s(...), x",
+                 reg == R11 ? "needs" : "uses", reg_names[reg], b->stmts[0].callee,
+                 reg_names[reg], b->stmts[0].callee);
 }
 
 /* No test of an if that uses xmm15 may compare a value in xmm15. */
@@ -3575,6 +3644,7 @@ static void check_test_xclash(Ctx *ctx, Cond *c)
             check_test_xclash(ctx, c->kids[i]);
         return;
     }
+    result_clash(ctx, c, XMM15);
     if ((c->pleft.kind == P_REG && c->pleft.reg == XMM15)
         || (c->pright.kind == P_REG && c->pright.reg == XMM15))
         error_at(ctx->path, c->line, "this if uses xmm15 as its scratch register, and compares "
@@ -3592,6 +3662,7 @@ static void check_test_clash(Ctx *ctx, Cond *c)
             check_test_clash(ctx, c->kids[i]);
         return;
     }
+    result_clash(ctx, c, R11);
     scratch_clash(ctx, c->line, R11, &c->pleft, "this if");
     scratch_clash(ctx, c->line, R11, &c->pright, "this if");
 }
@@ -4845,7 +4916,7 @@ static int chain_test(const Cond *c, const Place **reg)
                 return 0;
         return 1;
     }
-    if (c->kind != C_TEST || strcmp(c->rel, "=") != 0)
+    if (c->kind != C_TEST || strcmp(c->rel, "=") != 0 || test_call(c) != NULL)
         return 0;
     v = c->pleft.kind == P_CONST ? &c->pright : &c->pleft;
     k = c->pleft.kind == P_CONST ? &c->pleft : &c->pright;
@@ -5109,6 +5180,8 @@ static void var_address_taken(VarWalk *vw, const Place *p, int reads, int line)
     }
 }
 
+static void var_block(VarWalk *vw, const Block *b);
+
 static void var_cond(VarWalk *vw, const Cond *c)
 {
     int i;
@@ -5118,6 +5191,8 @@ static void var_cond(VarWalk *vw, const Cond *c)
             var_cond(vw, c->kids[i]);
         return;
     }
+    if (test_call(c) != NULL)
+        var_block(vw, test_call(c));
     var_read_place(vw, &c->pleft, c->line);
     var_read_place(vw, &c->pright, c->line);
 }
@@ -5298,6 +5373,19 @@ static void add_callee(Program *prog, Calls *c, const char *name)
     c->to[c->n++] = (int)(f - prog->funcs);
 }
 
+static void find_calls(Program *prog, Calls *c, const Block *b);
+
+static void find_calls_in_cond(Program *prog, Calls *c, const Cond *cond)
+{
+    int i;
+
+    for (i = 0; i < cond->nkids; i++)
+        find_calls_in_cond(prog, c, cond->kids[i]);
+    for (i = 0; i < 2; i++)
+        if (cond->call[i] != NULL)
+            find_calls(prog, c, cond->call[i]);
+}
+
 static void find_calls(Program *prog, Calls *c, const Block *b)
 {
     int i, j;
@@ -5311,6 +5399,8 @@ static void find_calls(Program *prog, Calls *c, const Block *b)
                 if (s->args[j].kind == A_NAME)
                     add_callee(prog, c, s->args[j].name);
         }
+        if (s->cond != NULL)
+            find_calls_in_cond(prog, c, s->cond);
         find_calls(prog, c, &s->body);
         find_calls(prog, c, &s->other);
     }
@@ -5775,6 +5865,18 @@ static void check_public_types(Program *lib)
 #undef PRIVATE
 }
 
+static void mark_reached(const Block *b);
+
+static void mark_reached_in_cond(const Cond *c)
+{
+    int i;
+
+    if (test_call(c) != NULL)
+        mark_reached(test_call(c));
+    for (i = 0; i < c->nkids; i++)
+        mark_reached_in_cond(c->kids[i]);
+}
+
 /* Mark what a function calls in a library as reached, following copies
  * back to the library's own declaration. */
 static void mark_reached(const Block *b)
@@ -5795,6 +5897,8 @@ static void mark_reached(const Block *b)
                     (s->values[j].func->origin != NULL ? s->values[j].func->origin
                                                        : s->values[j].func)->reached = 1;
         }
+        if (s->cond != NULL)
+            mark_reached_in_cond(s->cond);
         mark_reached(&s->body);
         mark_reached(&s->other);
     }
@@ -6027,6 +6131,8 @@ static void names_in_value(Names *n, const DataValue *v)
         names_in_value(n, &v->values[i]);
 }
 
+static void names_in_block(Names *n, const Block *b);
+
 static void names_in_cond(Names *n, const Cond *c)
 {
     int i;
@@ -6034,8 +6140,12 @@ static void names_in_cond(Names *n, const Cond *c)
     if (c == NULL)
         return;
     if (c->kind == C_TEST) {
-        names_in_arg(n, &c->left, c->line);
-        names_in_arg(n, &c->right, c->line);
+        for (i = 0; i < 2; i++) {
+            if (c->call[i] != NULL)
+                names_in_block(n, c->call[i]);
+            else
+                names_in_arg(n, i == 0 ? &c->left : &c->right, c->line);
+        }
     }
     for (i = 0; i < c->nkids; i++)
         names_in_cond(n, c->kids[i]);

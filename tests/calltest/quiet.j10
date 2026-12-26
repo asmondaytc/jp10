@@ -1,0 +1,133 @@
+# Calls in tests that are right: jp10 check has not a word to say about them, no
+# warning either.  Each function lists what its calls change, and no more.
+program quiet
+
+data    v     : i64 = 0
+        cells : i64[4] = { 1, 2, 3, 4 }
+
+functions
+    f(rdi a: i64)
+        returns rax i64
+        changes rcx, xmm7, v
+    in_r11()
+        returns r11 i64
+    in_x15()
+        returns xmm15 f64
+    listed(rbx k: i64)
+        changes rax, rcx, rdi, xmm7, v
+    reads_it(rbx k: i64)
+        changes rax, rcx, r11
+        uses    cells
+    kept(rdi n: i64, rbx k: i64)
+        returns r8 r: i64
+        changes rax, rcx, rdi, xmm7, v
+    put_back(rbx k: i64)
+        returns r8 r: i64
+        changes rax, rcx, rdi, xmm7, v
+    skipped(rbx k: i64)
+        returns r8 r: i64
+        changes rax, rcx, rdi, xmm7, v
+    scratch(rbx k: i64, r11 z: i64)
+        changes rax, rcx, rdi, r11, xmm7, v
+    results()
+        changes r11, xmm15
+    chain(rbx k: i64)
+        returns r8 r: i64
+        changes rax, rcx, rdi, xmm7, v
+    start()
+
+code
+function f {
+    regs  rcx  c : i64
+          xmm7 y : f64
+
+    mov 1, c
+    mov 0.5, y
+    mov c, v
+    return a
+}
+
+function in_r11 { return 1 }
+function in_x15 { return 0.5 }
+
+# Everything a call in a test changes is in the list, and nothing else
+function listed {
+    if k = 1 && f(k) = 1 { }
+}
+
+# What a test before the call reads need not outlive it
+function reads_it {
+    regs  rcx c : i64
+
+    mov 1, c
+    if cells[c] = 2 && c = k && getppid() != 0 { }
+}
+
+# n is where f takes its argument, and f leaves it there
+function kept {
+    mov 0, r
+    if f(n) = k && k = f(n) && v = f(k) && f(3) = v { mov 1, r }
+}
+
+# A preserve puts back what the call destroyed
+function put_back {
+    regs  rcx c : i64
+
+    mov 1, c
+    preserve rcx {
+        if k = 1 || f(k) = 1 { mov 2, c }
+    }
+    mov c, r
+}
+
+# c is gone after the if, though f may not have been called: see jp10 regs
+function skipped {
+    regs  rcx c : i64
+
+    mov 1, c
+    mov c, r
+    if k = 2 || f(k) = 1 { inc r }
+    inc r
+}
+
+# r11 is read before the test that needs it
+function scratch {
+    if f(z) = 1 && k = 5000000000 { }
+}
+
+# A result in r11 or xmm15, in an if that needs neither for itself
+function results {
+    if in_r11() = 5 && in_x15() > 0.5 { }
+}
+
+# A table does not answer for calls
+function chain {
+    mov 0, r
+    if f(k) = 1 {
+        mov 1, r
+    } else if f(k) = 2 {
+        mov 2, r
+    } else if f(k) = 3 {
+        mov 3, r
+    } else if f(k) = 4 {
+        mov 4, r
+    } else if f(k) = 5 {
+        mov 5, r
+    } else if f(k) = 6 {
+        mov 6, r
+    }
+}
+
+function start {
+    regs  r8 r : i64
+
+    call listed(1)
+    call reads_it(1)
+    mov kept(1, 2), r
+    mov put_back(1), r
+    mov skipped(1), r
+    call scratch(1, 2)
+    call results()
+    mov chain(r), r
+    call exit(0)
+}

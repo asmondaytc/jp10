@@ -1,0 +1,7 @@
+# A result in r11 is lost when the if needs r11 itself.
+file check.c
+old
+    result_clash(ctx, c, R11);
+new
+    (void)result_clash;
+end

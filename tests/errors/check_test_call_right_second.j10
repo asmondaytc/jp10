@@ -1,0 +1,45 @@
+program bad
+use print
+
+struct  P { x : i64, next : *P }
+
+data    v     : i64 = 0
+        cells : i64[4] = { 1, 2, 3, 4 }
+
+functions
+    f(rdi a: i64)
+        returns rax i64
+        changes rcx, xmm7, v
+    t(rdi n: i64, rbx k: i64, r12 q: *P, r13 w: u32, r14 s: *i64)
+        returns r8 r: i64
+        changes rax, rcx, rdx, rsi, rdi, r9, r10, r11, xmm0, xmm7, xmm15, v
+    start()
+
+code
+function f {
+    regs  rcx c : i64
+          xmm7 y : f64
+
+    mov 1, c
+    mov 0.5, y
+    mov c, v
+    return a
+}
+
+function t {
+    regs  rcx c  : i64
+          rax o  : i64
+          r11 z  : i64
+          r11 zi : i32
+          xmm7 x : f64
+          xmm15 y : f64
+
+    mov 1, c
+    if k = 1 && c = f(k) { }
+    mov 0, r
+}
+
+function start {
+    call t(1, 2, 0, 3, 0)
+    call exit(0)
+}

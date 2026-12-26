@@ -358,6 +358,7 @@ typedef enum {
     A_EXPR,     /* a constant sum: 100 * sizeof(Item) */
     A_BYTES,    /* lea's byte form: p + n*8 + 4 */
     A_RESULT,   /* return f(x): the result of the function it is in */
+    A_CALL,     /* a call in a test: the result of what it calls (Cond.call) */
     A_DECIMAL   /* a decimal constant (stage 8): text as written, and negative */
 } ArgKind;
 
@@ -571,6 +572,14 @@ typedef struct {
 } BufEntry;
 
 
+struct Stmt;
+
+typedef struct {
+    struct Stmt *stmts;
+    int n;
+    int close_line;             /* the line of its } */
+} Block;
+
 /* The test of an if: a compare, or tests joined with && or ||. */
 typedef enum { C_TEST, C_AND, C_OR } CondKind;
 
@@ -581,12 +590,16 @@ typedef struct Cond {
     int nkids;
     Arg left, right;            /* C_TEST: left REL right */
     char *rel;                  /* C_TEST: = != < <= > >= */
+    Block *call[2];             /* C_TEST: the call on the left and on the right,
+                                   a block of that one statement, or NULL
+                                   (docs/papers/call-in-test.md) */
 
     /* Filled in by check.c, for C_TEST: */
     Place pleft, pright;
     int is_signed;              /* signed or unsigned compare */
     int bits;                   /* the size the compare is done in */
     int is_decimal;             /* decimals (stage 8): ucomisd, as C compares */
+    int takes_r11, takes_xmm15; /* it needs them as scratch registers */
 } Cond;
 
 typedef enum {
@@ -605,14 +618,6 @@ typedef enum {
     S_PRINT         /* print(...) or eprint(...): check.c fills body with its
                        copies and calls (chapter 5) */
 } StmtKind;
-
-struct Stmt;
-
-typedef struct {
-    struct Stmt *stmts;
-    int n;
-    int close_line;             /* the line of its } */
-} Block;
 
 typedef struct Stmt {
     StmtKind kind;

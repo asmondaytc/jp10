@@ -1,6 +1,6 @@
 # A call inside a test
 
-A design paper for 2.0, of December 24, 2026. Nothing in it is built. The last section has what Ted decided.
+A design paper for 2.0, of December 24, 2026. The C side is built. The last section has what Ted decided.
 
 Decided already: a test may have a call in it, only when the function declares its result in `returns`. After the `if`, what the function changes counts as changed on every path, even where `&&` or `||` skipped the call.
 
@@ -207,7 +207,7 @@ The second line of each is that of today. The second is the one for pointers, an
 1. **The form,** to the byte: the example here, a system call, `print` and `eprint`, a C function, a decimal, an `i32` result with an `i64`, a constant on the left, and a field reached through `r11` on the other side.
 2. **Equal to the two lines:** a script writes each test with a call, and as `mov f(...), r` with the `if` below it. The instructions are the same when `r` is the result's register.
 3. **A program that runs,** `calltest.j10`: functions that count their calls, in tests joined with `&&`, `||` and parentheses, up to four, each true and false. The branch and the number of calls are printed, plain, with `--check` and in the test build.
-4. **Against C:** the tools that make random functions (`tests/tools/cgen`, `contract`, `pathcheck`) put calls in tests. C gives the same results and the same calls in the same order.
+4. **Against C:** the tools that make random functions (`tests/tools/cgen`, `contract`, `pathcheck`) put calls in tests. C gives the same results and the same calls in the same order. This does not apply to `cgen`: it turns C into JP10 through `learn`, which writes no call in a test. `tests/calltest/random.awk` writes the same random tests in JP10 and in C instead.
 5. **Changed on every path:** a register that `f` changes, read in the block, in the `else`, after the `if`, in a later test, in a later `else if`, and after a skipped call. Each is refused, with the call first, last and in parentheses. And taken: read before the call in the same test, or put back by a `preserve` around the `if`.
 6. **The other side in a register the call destroys,** each refused with its message, in `tests/errors/`: one in `f`'s `changes`; one an argument goes into; that of the result; an index and a pointer in the other side's address; a system call's `rcx` and `r11`; a decimal in an `xmm` register. Each with the call on the left and on the right, alone and as the second test after `&&`. And taken, with the right branch in the test build: the same in a register `f` keeps, and a variable in `data` that `f` changes, which gives the new value.
 7. **The caller's lists:** a register, and a variable, that only a call in a test changes, not listed: refused. Listed: no warning. A variable only it reads, in `uses`.

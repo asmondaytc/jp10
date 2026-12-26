@@ -72,6 +72,8 @@ mov days[month], long
 
 A function’s declaration says what it takes, gives back, reads and changes. You write it, and the translator checks it. It never fills it in, because a contract that changes itself to match the code is not a contract.
 
+**A call that may be skipped counts as made.** In `if a = 1 && f(b) = 2`, `f` runs only when `a` is 1. What `f` changes counts as changed either way, in the block, in the `else` and after. A register that is good on one path and gone on another is a bug that shows on some days only, so you put it where `f` keeps it, once, and it is good on every path.
+
 **Failure always looks the same.** A function that gives a pointer gives 0 when it fails, as `heap_alloc` does: no pointer can be 0, and a negative pointer would be a valid-looking address. Every other function gives a negative number, from system calls, `print` and the string functions alike. So there are two checks to learn, and the type tells you which. The one exception is `str_compare`, which cannot fail: its -1 means “comes before”.
 
 **The heap stops instead of guessing.** Freeing a piece twice, or a pointer it never gave out, stops the program with a message. Ignoring it would hide a bug that later breaks something far away.

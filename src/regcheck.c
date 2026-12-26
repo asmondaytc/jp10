@@ -1616,8 +1616,20 @@ static void walk_test(Walk *w, State *st, Cond *c)
             walk_test(w, st, c->kids[i]);
         return;
     }
-    read_place(w, st, &c->pleft, c->line);
-    read_place(w, st, &c->pright, c->line);
+    /* First the call: it may destroy what the other side needs.  Its own
+     * result has no name, and nothing comes between it and the compare. */
+    for (i = 0; i < 2; i++)
+        if (c->call[i] != NULL)
+            walk_block(w, c->call[i], st);
+    if (c->call[0] == NULL)
+        read_place(w, st, &c->pleft, c->line);
+    if (c->call[1] == NULL)
+        read_place(w, st, &c->pright, c->line);
+    /* A call in a later test may take an argument from them. */
+    if (c->takes_r11)
+        lose_reg(w, st, R11, c->line, BY_SCRATCH, NULL, 1);
+    if (c->takes_xmm15)
+        lose_reg(w, st, XMM15, c->line, BY_SCRATCH, NULL, 1);
 }
 
 static void walk_call(Walk *w, State *st, Stmt *s)

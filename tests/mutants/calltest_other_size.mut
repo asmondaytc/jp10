@@ -1,0 +1,11 @@
+# A call in a test has the size of the other side.
+file check.c
+old
+    if (c->call[1] == NULL)
+        *r = resolve(ctx, &c->right, c->line);
+new
+    if (c->call[1] == NULL)
+        *r = resolve(ctx, &c->right, c->line);
+    if (c->call[0] != NULL && r->kind == P_REG && !is_pointer(r->type))
+        l->type = r->type;
+end

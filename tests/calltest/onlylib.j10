@@ -1,0 +1,23 @@
+# A library of which a program names one function, in a test and nowhere else.
+library onlylib
+
+text    word = "yes"
+
+functions
+    public yes(rdi s: reads *u8)
+        returns rax i64
+        changes r11
+    public never_named()
+
+code
+function yes {
+    regs  rcx a : reads *u8
+
+    preserve rcx {
+        lea word, a
+        if a[0] = s[0] { return 1 }
+    }
+    return 0
+}
+
+function never_named { return }

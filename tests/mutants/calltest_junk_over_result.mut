@@ -1,0 +1,13 @@
+# The test build writes junk over the result that a test compares.
+file lower.c
+old
+        if (!(d->has_result && d->changes[i] == d->result_reg))
+            junk(L, s->line, d->changes[i]);
+    if (test_build && d->is_c && d->has_result)
+new
+        if (!(d->has_result && d->changes[i] == d->result_reg))
+            junk(L, s->line, d->changes[i]);
+    if (test_build && d->has_result && !s->has_dest && !IS_XMM(d->result_reg))
+        junk(L, s->line, d->result_reg);
+    if (test_build && d->is_c && d->has_result)
+end

@@ -1,0 +1,3 @@
+tests/errors/parse_test_call_nested.j10:43: error: g(...) cannot be used inside another call
+    Functions cannot be nested, because the inner result would need a hidden place to wait.
+    Keep its result first: mov g(...), x
