@@ -1,0 +1,2 @@
+tests/errors/check_return_number_pointer.j10:10: error: 5 does not fit in the result of g, which is *u8
+    *u8 holds 0 to 0 (the only constant a pointer takes).

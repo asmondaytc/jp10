@@ -1934,11 +1934,13 @@ static void walk_loop(Walk *w, Stmt *s, State *st)
     w->loops[idx].loop = s;
     w->loops[idx].nblocks = w->nblocks;
 
-    /* Walk the loop until the notes at its first line stop changing. */
+    /* Walk the loop until the notes at its first line stop changing.  Those of a
+     * loop that is known have stopped: only the pass that reports is left then,
+     * or in the notes of a loop around this one a single pass, for what it leaves. */
     top = new_state(fall);
     known = idx > 0 && start_settled(w, s, fall, top);
     w->quiet++;
-    for (;;) {
+    while (!known || w->quiet > 1) {
         unreachable(&w->loops[idx].breaks);
         unreachable(&w->loops[idx].continues);
         *st = *top;

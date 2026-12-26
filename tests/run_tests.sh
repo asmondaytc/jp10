@@ -1743,6 +1743,21 @@ check_loops18() {
             || { why="18 loops in each other: jp10 $how failed, or took more than 2 s of the processor"; return 1; }
     done
     [ "$(tests/loops18)" = 262144 ] || { why="18 loops in each other do not go round 262144 times"; return 1; }
+    # The walk that reports does not settle a loop again: seconds if it did.
+    awk 'BEGIN {
+        print "program loops\n\nfunctions\n    start()\n\ncode\nfunction start {\n    regs  rbx n : i32\n\n    mov 0, n"
+        for (i = 0; i < 1000; i++) print "loop {"
+        print "inc n"
+        for (i = 0; i < 1000; i++) print "cmp 5, n\n} jl"
+        print "    call exit(n)\n}"
+    }' > "$OUT/deep/loops.j10"
+    for how in check asm "build --check"; do
+        (ulimit -t 2; $1 $how "$OUT/deep/loops.j10") > /dev/null 2> "$OUT/deep/err" \
+            || { why="1000 loops in each other: jp10 $how failed, or took more than 2 s of the processor"; return 1; }
+    done
+    "$OUT/deep/loops"
+    status=$?
+    [ $status = 5 ] || { why="1000 loops in each other: the program gave $status"; return 1; }
     return 0
 }
 

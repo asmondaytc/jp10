@@ -1594,7 +1594,7 @@ static void check_one_value(Program *prog, DataValue *v, const Type *type, const
 {
     const char *path = prog->src->path;
     const Arg *a = &v->arg;
-    char low[32], high[32];
+    char low[64], high[64];
 
     if (is_pointer(type)) {
         if (!in_array && a->kind == A_NUMBER && a->value == 0)
@@ -2506,7 +2506,7 @@ static Place resolve(Ctx *ctx, const Arg *a, int line)
 static void constant_too_big(Ctx *ctx, int line, const Place *c, const Place *v,
                              const char *extra)
 {
-    char low[32], high[32];
+    char low[64], high[64];
 
     type_range(v->type, low, high, sizeof low);
     error_at(ctx->path, line, "%s does not fit in %s, which is %s%s\n"
@@ -3967,7 +3967,7 @@ static void check_value(Ctx *ctx, Stmt *s, Arg *a, int argno, int i)
                  callee, pa->name, type_name(pa->type),
                  v->place.type->bits == 32 ? "cvtss2sd" : "cvtsd2ss");
     if (v->place.kind == P_CONST) {
-        char low[32], high[32];
+        char low[64], high[64];
 
         v->kind = V_NUMBER;
         v->negative = v->place.negative;
@@ -4862,7 +4862,7 @@ static void check_return(Ctx *ctx, Stmt *s)
                  is_decimal(v->type) ? "To turn a decimal into a whole number, use fit."
                                      : "To turn a whole number into a decimal, use cvtsi2sd.");
     if (v->kind == P_CONST) {
-        char low[32], high[32];
+        char low[64], high[64];
 
         if (!fits(v->negative, v->value, res->type)) {
             type_range(res->type, low, high, sizeof low);
