@@ -59,6 +59,12 @@ rows() {
     row loud upgrade_report 'mov path0, upgraded' ''
     row loud header_again 'mov 1, output_done' ''
     row loud header_again 'if lost != 0 { call cannot_write(path0) }' ''
+    # A header there is nothing to take from
+    row header header_run 'if names_used.n = 0 { call nothing_made() }' ''
+    row header header_run 'if names_used.n = 0 { call nothing_made() }' 'if left.length > 0 { call nothing_made() }'
+    row header nothing_made "if place[0] != '/' {" "if place[0] = '/' {"
+    row header nothing_made 'if left.length > 0 {' 'if left.length = 0 {'
+    row header nothing_made 'add 1, at                  # without its #' ''
     # A loop inside others, 5,000 deep, and div with decimals
     # These three do not spin: each loop doubles the work of the ones inside it, and that
     # is the mistake.  So they must end with 152: tests/loops18.j10 takes them over 40 s
@@ -725,7 +731,7 @@ rows() {
     row header bad_name 'lea bad_start, w' 'lea bad_print, w'
     row header lay_out 'if inner.is_union != 0 || inner.holds_union != 0 { mov 1, h.holds_union }' 'if inner.is_union != 0 { mov 1, h.holds_union }'
     row header write_consts 'if w = 0 { mov taken(name), w }' ''
-    row header write_structs 'if j < h.fields.n || at < h.size { call print_text(",") }' 'if j < h.fields.n { call print_text(",") }'
+    row header write_structs 'if j < h.fields.n || at < h.size { call put_made(",") }' 'if j < h.fields.n { call print_text(",") }'
     row header field_type 'if y != 0 { add 6, t0 }' ''
     row header write_opaque 'if known != 0 && h.size > 0 {' 'if known != 0 {'
     row header write_funcs 'mov 0, params_named.n' ''

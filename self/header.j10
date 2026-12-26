@@ -119,6 +119,7 @@ data    folder  : *u8 = 0
 
 buffers one   : StrBuf                 # what is being put together
         left  : StrBuf                 # what is left out
+        made  : StrBuf                 # the whole library
         lines : List                   # of probes
         own_dirs : List                # the header's folder and PKG's
         system_dirs : List             # those gcc searches on its own
@@ -519,18 +520,24 @@ functions
         changes own_files, asked_yes, structs_named, probe_names, probes, struct_names, rax, rcx, rdx, rsi
         changes rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11
         changes xmm12, xmm13, xmm14, xmm15
-    print3(rdi a: reads *u8, rsi b: reads *u8, rdx c: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    put_made3(rdi a: reads *u8, rsi b: reads *u8, rdx c: reads *u8)
+        changes made, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    put_made(rdi s: reads *u8)
+        changes made, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    put_made_n(rdi n: i64)
+        changes made, rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    nothing_made()
+        returns never
     write_consts()
         uses    hconsts, const_names, macro_why, word_names, nsys, sys, nconsts, consts, hstructs
-        changes kept_by_c, left, names_used, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, func_names, struct_names
+        changes made, kept_by_c, left, names_used, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, func_names, struct_names
     taken(rdi name: reads *u8)
         returns rax w: reads *u8
         changes func_names, struct_names, rcx, rdx, rsi, rdi, r8, r9
         uses    hstructs
     write_structs()
         uses    hstructs, word_names, nsys, sys, nconsts, consts, qualifiers, place, own_dirs, system_dirs
-        changes left, names_used, why, stars_seen, ptr_name, ptr_text, alias_tag, alias_name, decl_name, decl_file
+        changes made, left, names_used, why, stars_seen, ptr_name, ptr_text, alias_tag, alias_name, decl_name, decl_file
         uses    number_types
         changes asked_path, own_files, asked_yes, structs_named, probe_names, probes, rax, rcx, rdx, rsi, rdi
         changes r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11
@@ -539,15 +546,15 @@ functions
         returns rax its: reads *u8
         changes rcx, rdx, rsi, rdi, r11
     write_pad(rdi k: i64, rsi n: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes xmm0-xmm15, made, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     write_opaque(rdi s: *HStruct)
-        changes left, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes made, left, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     write_texts()
         uses    hconsts, const_names, word_names, nsys, sys, nconsts, consts, hstructs
-        changes func_names, struct_names, left, names_used, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes made, func_names, struct_names, left, names_used, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     write_funcs()
         uses    hfuncs, word_names, nsys, sys, nconsts, consts, qualifiers, place, own_dirs, system_dirs, number_types
-        changes kept_by_c, why, stars_seen, ptr_name, ptr_text, alias_tag, alias_name, decl_name, decl_file
+        changes made, kept_by_c, why, stars_seen, ptr_name, ptr_text, alias_tag, alias_name, decl_name, decl_file
         changes asked_path, own_files, asked_yes, structs_named, probe_names, probes, names_used, left, params_named
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
         changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15, one
@@ -558,7 +565,7 @@ functions
         changes xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
     write_left()
         uses    inline_functions, macro_functions
-        changes kept_by_c, left, one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4
+        changes made, kept_by_c, left, one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4
         changes xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
     check_names(rdi name: *u8, rsi header: *u8, rdx pkg: *u8)
         changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
@@ -594,7 +601,7 @@ functions
         changes r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12
         changes xmm13, xmm14, xmm15
     public header_run(rdi name: *u8, rsi header: *u8, rdx pkg: *u8, rcx calls: *u8)
-        changes given, file, one, is_library, prog_name, prog_line, functions_line, code_line, uses_c, uses_names
+        changes made, given, file, one, is_library, prog_name, prog_line, functions_line, code_line, uses_c, uses_names
         uses    word_names, stdin_path, word_kinds, work_s, work_o, type_words, qualifiers, number_types, macro_why
         changes use_lines, nuses, link_names, link_lines, nlinks, consts, nconsts, structs, nstructs, datas
         changes ndatas, bufs, nbufs, texts, ntexts, decls, ndecls, sys, nsys, funcs, nfuncs, toks, ntoks, work_check
@@ -607,7 +614,7 @@ functions
         changes xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
         asks    fork, getpid, poll, rt_sigaction, rt_sigprocmask, unlink, wait4
     public header_again(rdi path: *u8, rsi calls: *u8)
-        changes one, rest, half_again, output_done, given, file, is_library, prog_name, prog_line, functions_line, code_line
+        changes made, one, rest, half_again, output_done, given, file, is_library, prog_name, prog_line, functions_line, code_line
         uses    work_s, work_o, word_names, stdin_path, word_kinds, type_words, qualifiers, number_types
         uses    macro_why
         changes uses_c, uses_names, use_lines, nuses, link_names, link_lines, nlinks, consts, nconsts, structs
@@ -4311,16 +4318,36 @@ function lay_out {
 }
 
 # ---- Writing the file
-function print3 {
+function put_made {
+    regs  rdi b : *StrBuf
+          rsi t : reads *u8
+
+    mov s, t
+    lea made, b
+    call buf_add(b, t)
+}
+
+function put_made_n {
+    regs  rdi b  : *StrBuf
+          rsi m  : i64
+          rax st : i64
+
+    mov n, m
+    lea made, b
+    mov strbuf_add_i64(b, m), st
+    call must(st)
+}
+
+function put_made3 {
     regs  rbx s1 : reads *u8
           r12 s2 : reads *u8
 
     preserve rbx, r12 {
         mov b, s1
         mov c, s2
-        call print_text(a)
-        call print_text(s1)
-        call print_text(s2)
+        call put_made(a)
+        call put_made(s1)
+        call put_made(s2)
     }
 }
 
@@ -4360,8 +4387,8 @@ function write_consts {
                 call note3("#   const ", name, ": ", w)
                 continue
             }
-            call print3(first, name, " = ")
-            call print3(c0.value, "\n", "")
+            call put_made3(first, name, " = ")
+            call put_made3(c0.value, "\n", "")
             lea names_used, l
             call add_to(l, name)
             lea entry_next, first
@@ -4423,26 +4450,26 @@ function write_structs {
             }
             lea names_used, l
             call add_to(l, name)
-            call print3(first, name, "")
+            call put_made3(first, name, "")
             lea entry_next, first via rax
             if h.has_layout = 0 {
                 call write_opaque(h)
                 continue
             }
             if h.is_union != 0 {
-                call print_text(" {  # a C union: read what it holds with as\n               bytes: u")
+                call put_made(" {  # a C union: read what it holds with as\n               bytes: u")
                 mov h.align, x
                 shl 3, x
-                call print_i64(x)
-                call print_text("[")
+                call put_made_n(x)
+                call put_made("[")
                 mov h.size, n
                 idiv h.align, n -> n, _
                 mov n, x
-                call print_i64(x)
-                call print_text("]\n           }\n")
+                call put_made_n(x)
+                call put_made("]\n           }\n")
                 continue
             }
-            call print_text(" {\n")
+            call put_made(" {\n")
             mov 0, at
             mov 0, pads
             mov 0, j
@@ -4456,37 +4483,37 @@ function write_structs {
                 if x > at {
                     sub at, x
                     call write_pad(pads, x)
-                    call print_text(",\n")
+                    call put_made(",\n")
                     inc pads
                 }
-                call print_text("               ")
+                call put_made("               ")
                 mov safe_name(f.name), w
-                call print_text(w)
-                call print_text(": ")
+                call put_made(w)
+                call put_made(": ")
                 mov jp_type(f.decl, 1), w
                 if w = 0 { mov bare_name(f.decl), w }
                 mov field_type(w), w
-                call print_text(w)
+                call put_made(w)
                 if f.item > 0 {
-                    call print_text("[")
+                    call put_made("[")
                     mov f.size, n
                     idiv f.item, n -> n, _
                     mov n, x
-                    call print_i64(x)
-                    call print_text("]")
+                    call put_made_n(x)
+                    call put_made("]")
                 }
                 mov f.offset, at
                 add f.size, at
-                if j < h.fields.n || at < h.size { call print_text(",") }
-                call print_text("\n")
+                if j < h.fields.n || at < h.size { call put_made(",") }
+                call put_made("\n")
             }
             mov h.size, x
             if x > at {
                 sub at, x
                 call write_pad(pads, x)
-                call print_text("\n")
+                call put_made("\n")
             }
-            call print_text("           }\n")
+            call put_made("           }\n")
         }
     }
 }
@@ -4514,11 +4541,11 @@ function write_pad {
 
     preserve rbx {
         mov n, size
-        preserve rdi { call print_text("               _pad") }
-        call print_i64(k)
-        call print_text(": u8[")
-        call print_i64(size)
-        call print_text("]")
+        preserve rdi { call put_made("               _pad") }
+        call put_made_n(k)
+        call put_made(": u8[")
+        call put_made_n(size)
+        call put_made("]")
     }
 }
 
@@ -4538,16 +4565,16 @@ function write_opaque {
         sub y, n
         if n < 1 { mov 1, n }
         loop {
-            call print_text(" ")
+            call put_made(" ")
             dec n
         } jnz
-        call print_text("# contents unknown: only pointers to it")
+        call put_made("# contents unknown: only pointers to it")
         mov 0, known
         if h.body != 0 || h.is_union != 0 { mov 1, known }
         if known != 0 && h.size > 0 {
-            call print3("; SIZEOF_", h.name, " bytes")
+            call put_made3("; SIZEOF_", h.name, " bytes")
         }
-        call print_text("\n")
+        call put_made("\n")
         if known != 0 && h.why != 0 {
             lea opaque_struct, s1
             if h.is_union != 0 { lea opaque_union, s1 }
@@ -4586,8 +4613,8 @@ function write_texts {
                 call note3("#   text ", name, ": ", w)
                 continue
             }
-            call print3(first, name, " = ")
-            call print3(c0.quoted, "\n", "")
+            call put_made3(first, name, " = ")
+            call put_made3(c0.quoted, "\n", "")
             lea names_used, l
             call add_to(l, name)
             lea entry_next, first
@@ -4610,7 +4637,7 @@ function write_funcs {
           p     : *u8
 
     preserve rbx, rbp, r12-r15 {
-        call print_text("\nfunctions\n")
+        call put_made("\nfunctions\n")
         mov 0, i
         loop {
             cmp hfuncs.n, i
@@ -4659,26 +4686,26 @@ function write_funcs {
             }
             lea names_used, l
             call add_to(l, name)
-            call print3("    public c ", name, "(")
+            call put_made3("    public c ", name, "(")
             mov 0, params_named.n
             mov 0, j
             loop {
                 cmp f.nparams, j
                 jge break
-                if j > 0 { call print_text(", ") }
+                if j > 0 { call put_made(", ") }
                 mov f.names, all
                 mov all[j], p via rax
                 mov param_name(p, j), t
-                call print3(t, ": ", types[j])
+                call put_made3(t, ": ", types[j])
                 inc j
             }
             if f.varargs != 0 {
-                if j > 0 { call print_text(", ") }
-                call print_text("...")
+                if j > 0 { call put_made(", ") }
+                call put_made("...")
             }
-            call print_text(")")
-            if result != 0 { call print3(" returns ", result, "") }
-            call print_text("\n")
+            call put_made(")")
+            if result != 0 { call put_made3(" returns ", result, "") }
+            call put_made("\n")
         }
     }
 }
@@ -4773,9 +4800,42 @@ function write_left {
             call note(one.p)
         }
         if left.length > 0 {
-            call print3("\n# Left out, for a person to write by hand:\n", left.p, "")
+            call put_made3("\n# Left out, for a person to write by hand:\n", left.p, "")
         }
     }
+}
+
+# A library with nothing in it helps nobody, and hides that something is wrong: gcc names
+# a file of the folder . in two ways, so belongs does not know it.
+function nothing_made {
+    regs  rbx at : *u8
+          rax c  : u8
+
+    call eprint("jp10: error: jp10 header found nothing to write in ", given, "\n")
+    if place[0] != '/' {
+        call eprint("    gcc found it through a folder without its whole name.  Give that folder with a name that starts with /, in CPATH or in pkg-config's -I.\n")
+        call leave(1)
+    }
+    call eprint("    It declares no function, constant or struct that JP10 can use.  Give the header that does.\n")
+    if left.length > 0 {
+        call eprint_text("    What it has, and why each is left out:\n")
+        mov left.p, at
+        loop {
+            cmp 0, at[0]
+            je break
+            call eprint_text("    ")
+            add 1, at                  # without its #
+            loop {
+                mov at[0], c
+                call eprint_char(c)
+                mov at[0], c
+                add 1, at
+                cmp '\n', c
+            } jne
+        }
+        call eprint_end()
+    }
+    call leave(1)
 }
 
 # ---- jp10 header NAME HEADER [PKG]
@@ -5176,22 +5236,27 @@ function header_run {
         mov library_version(pkg0), p
         mov p, version
         if version = 0 { lea no_version, version }
-        call print_text("#############################################################\n##  ")
-        call print3(name0, ".j10: written by jp10 header from ", given)
-        call print_text("\n#############################################################\n# Made from: ")
-        call print3(version, "\n# Made by: jp10 header ", name0)
-        call print3(" ", given, "")
-        if pkg0 != 0 { call print3(" ", pkg0, "") }
-        call print_text("\n# Do not change this file: jp10 header --again FILE makes it again,\n")
-        call print_text("# for the version installed.  Lines written by hand go in a second\n")
-        call print_text("# library that uses this one (chapter 9).  The list at the end says\n")
-        call print3("# what was left out, and why.\nlibrary ", name0, "\n")
-        if pkg0 != 0 { call print3("link pkg-config ", pkg0, "\n") }
+        lea made, b
+        mov strbuf_init(b), y
+        call must(y)
+        call put_made("#############################################################\n##  ")
+        call put_made3(name0, ".j10: written by jp10 header from ", given)
+        call put_made("\n#############################################################\n# Made from: ")
+        call put_made3(version, "\n# Made by: jp10 header ", name0)
+        call put_made3(" ", given, "")
+        if pkg0 != 0 { call put_made3(" ", pkg0, "") }
+        call put_made("\n# Do not change this file: jp10 header --again FILE makes it again,\n")
+        call put_made("# for the version installed.  Lines written by hand go in a second\n")
+        call put_made("# library that uses this one (chapter 9).  The list at the end says\n")
+        call put_made3("# what was left out, and why.\nlibrary ", name0, "\n")
+        if pkg0 != 0 { call put_made3("link pkg-config ", pkg0, "\n") }
         call write_consts()
         call write_structs()
         call write_texts()
         call write_funcs()
         call write_left()
+        if names_used.n = 0 { call nothing_made() }
+        call print_bytes(made.p, made.length)
         call print_end()
     }
 }

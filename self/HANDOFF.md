@@ -48,6 +48,8 @@ Blocks, parentheses, signs and the operators of a sum may be 5,000 deep in each 
 
 A command that cannot write what it prints says so and ends with 1, as in `./jp10`; the paper is `docs/papers/instructions.md`, "When a command cannot write". Every way out goes through `leave` in `self/scan.j10`, which asks `print_failed` and `eprint_failed`: write `call leave(...)` and never `call exit(...)`, and `self/wtest.sh` refuses the other. `hold_closed`, first in `start`, gives a closed 0, 1 or 2 `/dev/null` the wrong way round. `jp10 header --again` looks at its own file and sets `output_done`; `upgrade_report` sets `upgraded`, for the line that says the file was changed anyway.
 
+`jp10 header` writes the library into `made` in `self/header.j10` and prints it at the end, so that `nothing_made` can refuse a header it can take nothing from before anything is printed.
+
 `self/check` has the command line of `./jp10`, and `self/drive.j10` runs the tools, keeps the work folder and handles the signals.
 
 ## What blocks the most files

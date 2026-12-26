@@ -6,8 +6,9 @@
 # Each header is given to both: the status, the file written, the messages
 # and what is left in TMPDIR have to be the same.  The headers are the
 # tests' own (tests/header), one here with a case of each thing header.c
-# decides, and some of the system's.  self/broken.sh gives a TRANSLATOR to
-# try, and then it stops at the first difference.
+# decides, and some of the system's.  Then main's tests/emptycheck.sh.
+# self/broken.sh gives a TRANSLATOR to try, and then it stops at the first
+# difference.
 
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
@@ -311,12 +312,15 @@ printf '#define ONE 1\nint one(int x);' > "$D/inc/no_end.h"
 : > "$D/inc/empty.h"
 printf 'int f(int x);\n#error no\n' > "$D/inc/error.h"
 printf 'int f(int x;\n' > "$D/inc/wrong.h"
+printf '#define TWICE(x) ((x) * 2)\n#define mov 1\nvoid f(long double x);\n' > "$D/inc/left.h"
 
 same "header: made.h" header made made.h made
 same "header: its second file" header part sub/part.h made
 same "header: 256 fields and more" header many many.h made
 same "header: no newline at the end" header no_end no_end.h made
 same "header: an empty file" header empty empty.h made
+same "header: a file with nothing JP10 can use" header left left.h made
+CPATH=. same "header: a file found through the folder ." header no_end no_end.h
 same "header: an #error" header error error.h made
 same "header: a mistake in the header" header wrong wrong.h made
 same "header: mylib" header mylib mylib/mylib.h mylib
@@ -406,6 +410,7 @@ again "--again, the thirteenth" '\n\n\n\n\n\n\n\n\n\n\n\n# Made by: jp10 header 
 again "--again, no such line" 'program x\n'
 again "--again, an empty file" '' ': > f.j10'
 again "--again, no file" ''
+again "--again, a header with nothing JP10 can use" '# Made by: jp10 header made left.h made\n'
 again "--again, a header there is not" '# Made by: jp10 header made nothing.h made\n'
 if not_root "header: --again in a folder and with a file that are shut"; then
     again "--again, a folder it cannot write in" '# Made by: jp10 header made no_end.h made\n' 'chmod 500 .'
@@ -417,6 +422,12 @@ again "--again, FILE.new is a folder" '# Made by: jp10 header made no_end.h made
 for h in ctype.h math.h stdio.h stdlib.h string.h time.h pthread.h sys/socket.h netdb.h elf.h; do
     same "header: $h" header lib $h
 done
+
+# ---- a header there is nothing to take from: main's own test, which knows what is said
+said=$(sh "$ROOT/tests/emptycheck.sh" "$J" "$D/empty" 2>&1) || {
+    fail=$((fail + 1))
+    echo "FAIL tests/emptycheck.sh: $said"
+}
 
 echo "header-cases $cases"
 echo "skipped $skipped"
