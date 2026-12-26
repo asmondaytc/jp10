@@ -1,0 +1,2 @@
+tests/errors/check_test_call_no_result.j10:42: error: nothing has no result to compare
+    Write: call nothing(...)

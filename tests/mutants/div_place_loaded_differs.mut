@@ -1,0 +1,7 @@
+# Two places behind a pointer in memory are never the same.
+file check.c
+old
+        || (x->base == AB_LOAD && !same_place(x->load, y->load)))
+new
+        || x->base == AB_LOAD)
+end

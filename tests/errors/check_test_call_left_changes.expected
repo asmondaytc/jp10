@@ -1,0 +1,2 @@
+tests/errors/check_test_call_left_changes.j10:38: error: c is in rcx, which f on line 38 destroys
+    Put it in a register f keeps, such as rbx, or preserve it first.

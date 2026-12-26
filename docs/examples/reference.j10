@@ -57,6 +57,8 @@ function start {
     }
     cmp 8, ones
     je { call exit(2) }          # eight bits: skip the error
-    call f()
+    if days_in(4) = 30 && big > days_in(2) {
+        call f()
+    }
     call exit(0)
 }

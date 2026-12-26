@@ -1,0 +1,7 @@
+# Loading the arguments of its own call does not count as a change of a function.
+file regcheck.c
+old
+        lose_reg(w, st, p, line, BY_ARGS, d, 1);
+new
+        lose_reg(w, st, p, line, BY_ARGS, d, counts);
+end

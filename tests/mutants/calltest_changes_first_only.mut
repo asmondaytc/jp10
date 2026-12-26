@@ -1,0 +1,15 @@
+# What a call changes counts only in the first test of an if.
+file regcheck.c
+old
+        for (i = 0; i < c->nkids; i++)
+            walk_test(w, st, c->kids[i]);
+new
+        for (i = 0; i < c->nkids; i++) {
+            State *before = new_state(st);
+
+            walk_test(w, st, c->kids[i]);
+            if (i > 0)
+                *st = *before;
+            free(before);
+        }
+end

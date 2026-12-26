@@ -1,0 +1,4 @@
+tests/warnings/changes_mutual_in_test.j10:9: warning: rcx is in the changes of even, but even never changes it
+    Remove it from the lists of even and odd together, as they call each other.
+tests/warnings/changes_mutual_in_test.j10:12: warning: rcx is in the changes of odd, but odd never changes it
+    Remove it from the lists of even and odd together, as they call each other.

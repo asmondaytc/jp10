@@ -1,0 +1,2 @@
+tests/errors/check_test_call_decimal.j10:43: error: the result of deci and k cannot be compared: one is a decimal and the other is not
+    Turn the whole number into a decimal with cvtsi2sd first.

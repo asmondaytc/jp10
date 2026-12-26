@@ -428,6 +428,7 @@ It compares with `=`, `!=`, `<`, `<=`, `>` and `>=`, can use parentheses, and ca
 - A constant may be on either side of a test, but two constants is an error. Sizes and signs follow the rules for `cmp`.
 - The flags count as destroyed inside and after an `if`.
 - `} else if TEST {` (2.0) is exactly `} else { if TEST {`, with one `}` at the end: the same assembly to the byte, on the same lines. It also follows a jump's block. Each counts as one level of nesting.
+- One side of a test may be a call (2.0): `if f(a) = b` is `mov f(a), r` and `if r = b`, the same instructions, with `r` in the result's register. The call comes first, and the other side is read after it. Two calls in one test, a call with no comparison and calls in calls are errors (`docs/papers/call-in-test.md`).
 - A chain of 5 or more branches that all compare one register with constants, by `=`, only to set one place to a constant, gets a warning that suggests a table. So does one written by hand with `else { if }`. Nothing else about chains is said (`docs/papers/else-if.md`).
 
 **Flags** are tracked like a register. A jump must follow something that set them, with nothing in between that changes them.
@@ -616,6 +617,7 @@ call exit(0)                     # no result to keep
 - Moves from one register to another come first. A circle of them is turned with `xchg`, which needs no extra register, and an argument that must be extended is extended in its new register afterwards. Then come loads from memory and constants, which read no registers. For a system call the number goes into `rax` last.
 - **A circle that joins an `xmm` register and a whole-number register** (1.1), such as `g(x as u64, p[0])` for `g(rdi a: u64, xmm0 b: f64)` with `x` in `xmm0` and `p` in `rdi`, cannot be turned with `xchg`, which takes no `xmm` register. One value is carried through `r11` instead: copied there, and read from there. That call line then changes `r11`, so a value kept in `r11` is lost across it, and `r11` may not hold one of its arguments or be one of its parameters; each is an error that says so. 1.0 and 1.0.1 wrote an `xchg` that did not assemble.
 - Loading a parameter register destroys any other name in it, unless the argument is that same name.
+- **A call in a test** (2.0) follows the rules of `mov f(), r`. When `&&` or `||` may skip it, what it destroys and changes counts all the same, for the later tests, the block, the `else` and what follows. The other side may not be in a register the call destroys.
 - After the call, a parameter register that the function does not list in `changes` still holds the argument. If the argument was the caller's own name in that register, the name stays good.
 - Extending an argument in its own register counts as changing that register, when deciding whether it still holds its starting value.
 
@@ -688,7 +690,7 @@ add 1, count                 # error: count was destroyed by sent, one line up
 - Listing the result register in `changes` is an error.
 - **A register that `preserve` or `restore` puts back at every exit does not need to be listed in `changes`**, wherever the `preserve` was. Only they count, because they are the only way jp10 can tell: `mov n, n`, `inc n` then `dec n`, or a copy kept in another register and moved back, are changes, and the register must be listed (a failing program shows `mov n, n`). Writing a register that is not listed is an error only if some exit finds it changed; the error is on the line that changed it, and names that exit.
 - Writing a variable that is not in `changes` is an error at once: memory has no `restore`.
-- Warnings for things listed but never touched: a `uses` variable nothing reads, a `changes` entry nothing changes, and a register in `changes` that `preserve` or `restore` puts back at every exit, which can come off the list. A function calling itself does not count as touching anything: a `changes` entry needs a real change somewhere else in the body.
+- Warnings for things listed but never touched: a `uses` variable nothing reads, a `changes` entry nothing changes, and a register in `changes` that `preserve` or `restore` puts back at every exit, which can come off the list. What a function's own list says of a call to itself does not count: a `changes` entry needs a real change somewhere. Loading the arguments of that call is one, and so is the `r11` that two of them may change places through (fixed for 2.0: the warning came for those too, and without the entry the program was refused). The same holds for functions that call each other in a circle (2.0): what they really change is worked out for all of them together, and the warning names every list the entry has to leave, as one alone would be refused.
 
 **What it can be sure of**
 
@@ -1804,7 +1806,10 @@ Rename the program's one; the message names it. Only a function clashes with a s
 
 - New: starting values for structs in `data`, and a text for a `reads *u8` there (chapter 3).
 - New: `trap` (chapter 4). The messages about a path that reaches a closing `}` and about a line that can never run name it too.
+- Fixed: in a function that calls itself, jp10 warned that a register is never changed, and to take it off `changes`, when only the arguments of that call were loaded into it. Off the list, the program was refused (chapter 5).
+- New: the warnings for what a list does not need also come for functions that call each other in a circle, whose lists were each other's reason until now (chapter 5).
 - New: `else if`, and the warning that suggests a table for a long chain (chapter 4). The message for what may follow `else` changed: `expected { or if after else`. No program stops building.
+- New: a call on one side of a test, `if f(a) = b` (chapters 4 and 5). The messages about two types that cannot be compared say `the result of f` for one. No program stops building.
 - Changed: the jump that ends a block before an `else` has the line of the instruction before it, and no longer that of the `else`. So in gdb a breakpoint on an `else if` stops once, when its test is reached, and `next` shows each test. No instruction changes; `jp10 asm`, the debug information and the line map have the jump at the block above (`docs/papers/else-if.md`, "Stepping through a chain").
 - Tests (Dec 25, 2026, Ted's choice): a broken copy in a window waits 10 seconds, as the others do, and no longer 2 to 4: one that is only slow is not caught for that. It stops at the first thing that is wrong, also within a check of many parts (`tell`), so the first failure says what caught it. Tried with each of the 134: the same check catches it as before. A program that may be gone before its window is seen has 2 seconds for that, and it is no failure.
 

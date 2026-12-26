@@ -1,0 +1,7 @@
+# A test's own r11 is not gone for the calls after it.
+file regcheck.c
+old
+    if (c->takes_r11)
+new
+    if (c->takes_r11 && c->rel == NULL)
+end

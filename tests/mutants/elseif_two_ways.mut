@@ -1,0 +1,7 @@
+# A place written in two ways counts as written in one.
+file check.c
+old
+    if (s->places[1].kind == P_MEM && strcmp((*to)->name, s->places[1].name) != 0)
+new
+    if (0)
+end

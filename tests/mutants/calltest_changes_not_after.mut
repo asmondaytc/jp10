@@ -1,0 +1,26 @@
+# What a call in a test changes does not count after the if.
+file regcheck.c
+old
+        walk_test(w, st, s->cond);
+        if (s->nscratch)
+            lose_reg(w, st, R11, s->line, BY_SCRATCH, NULL, 1);
+        if (s->xscratch != REG_NONE)
+            lose_reg(w, st, s->xscratch, s->line, BY_SCRATCH, NULL, 1);
+        st->flags = no_flags(s->line, "the if");
+        walk_sides(w, s, st, new_state(st));
+new
+        {
+            State *before = new_state(st);
+
+            walk_test(w, st, s->cond);
+            if (s->nscratch)
+                lose_reg(w, st, R11, s->line, BY_SCRATCH, NULL, 1);
+            if (s->xscratch != REG_NONE)
+                lose_reg(w, st, s->xscratch, s->line, BY_SCRATCH, NULL, 1);
+            st->flags = no_flags(s->line, "the if");
+            walk_sides(w, s, st, new_state(st));
+            if (!s->has_else && s->cond->nkids > 0)
+                *st = *before;
+            free(before);
+        }
+end

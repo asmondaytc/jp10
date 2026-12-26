@@ -1,0 +1,7 @@
+# The variables that a call in a test changes are not looked at.
+file check.c
+old
+        var_block(vw, test_call(c));
+new
+        (void)vw;
+end

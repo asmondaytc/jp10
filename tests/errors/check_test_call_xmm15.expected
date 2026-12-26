@@ -1,0 +1,2 @@
+tests/errors/check_test_call_xmm15.j10:49: error: this if uses xmm15 as its scratch register, but the result of in_x15 is in xmm15
+    Keep the result in another register first: mov in_x15(...), x

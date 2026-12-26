@@ -1,0 +1,2 @@
+tests/errors/check_test_call_never.j10:43: error: gone never returns, so it has no result to compare
+    Write: call gone(...)

@@ -1,0 +1,14 @@
+tests/warnings/changes_mutual.j10:15: warning: idle is in the changes of even, but even never changes it
+    Remove it from the lists of even and odd together, as they call each other, or move it to uses if even only reads it.
+tests/warnings/changes_mutual.j10:15: warning: rcx is in the changes of even, but even never changes it
+    Remove it from the lists of even and odd together, as they call each other.
+tests/warnings/changes_mutual.j10:19: warning: idle is in the changes of odd, but odd never changes it
+    Remove it from the lists of even and odd together, as they call each other, or move it to uses if odd only reads it.
+tests/warnings/changes_mutual.j10:19: warning: rcx is in the changes of odd, but odd never changes it
+    Remove it from the lists of even and odd together, as they call each other.
+tests/warnings/changes_mutual.j10:24: warning: rdx is in the changes of one, but one never changes it
+    Remove it from the lists of one, two and three together, as they call each other.
+tests/warnings/changes_mutual.j10:27: warning: rdx is in the changes of two, but two never changes it
+    Remove it from the lists of one, two and three together, as they call each other.
+tests/warnings/changes_mutual.j10:30: warning: rdx is in the changes of three, but three never changes it
+    Remove it from the lists of one, two and three together, as they call each other.

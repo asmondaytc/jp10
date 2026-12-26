@@ -132,6 +132,7 @@ functions
 ```
 mov add_tax(100), total              # keep the result
 call add_tax(100)                    # throw it away
+if add_tax(100) > 900 { ... }        # only test it; on one side of a test
 preserve rcx, rdx { ... }            # put back at every way out
 ```
 

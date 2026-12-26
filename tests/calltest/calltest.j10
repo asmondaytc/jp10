@@ -1,0 +1,252 @@
+# A call in the test of an if (2.0, docs/papers/call-in-test.md): every kind of
+# function and result, on both sides.  After each if comes which branch ran and how
+# many calls there were.
+program calltest
+use print
+
+struct  Item { n : i64, size : i64 }
+
+data    calls : i64 = 0
+        total : i64 = 5
+        half  : f64 = 0.5
+        item  : Item = { n = 3, size = 8 }
+        at    : *Item = 0
+
+text    word = "abc"
+
+functions
+    same(rdi a: i64, rsi b: i64)
+        returns rax i32
+        changes calls
+    twice(rdi a: i64)
+        returns rax i64
+        changes calls
+    bump()
+        returns rcx i64
+        changes calls, total
+    low()                       # -56, with junk above its 8 bits
+        returns rdx i8
+        changes calls
+    where()
+        returns rax *Item
+        changes calls, item
+    quarter(xmm3 x: f64)
+        returns xmm1 f64
+        changes calls
+    small()
+        returns xmm0 f32
+        changes calls
+    first(rdi s: reads *u8)
+        returns rax u8
+        changes calls
+    down(rdi n: i64)
+        returns rax i64
+        changes rdi, calls
+    said(rdi what: reads *u8, rbx yes: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, calls
+    start()
+
+code
+function same {
+    inc calls
+    if a = b { return 1 }
+    return 0
+}
+
+function twice {
+    regs  rax r : i64
+    inc calls
+    mov a, r
+    add a, r
+    return r
+}
+
+function bump {
+    inc calls
+    add 10, total
+    return total
+}
+
+function low {
+    regs  rdx r : i8
+    inc calls
+    asm returns rdx {
+        movabsq $0x7FFFFFFFFFFFFFC8, %rdx
+    }
+    return r
+}
+
+function where {
+    regs  rax p : *Item
+    inc calls
+    lea item, p
+    return p
+}
+
+function quarter {
+    regs  xmm1 r : f64
+    inc calls
+    mov 0.25, r
+    mulsd x, r
+    return r
+}
+
+function small {
+    inc calls
+    return 1.5
+}
+
+function first {
+    inc calls
+    return s[0]
+}
+
+# Calls itself in its own test
+function down {
+    inc calls
+    if n = 0 { return 3 }
+    dec n
+    if down(n) = 3 { return 3 }
+    return 0
+}
+
+function said {
+    call print(what, ": ", yes, ", calls ", calls, "\n")
+    mov 0, calls
+}
+
+function start {
+    regs  rbx yes : i64
+          r12 n   : i64
+          r13 i   : i64
+          r14 w   : u32
+          r15 p   : *Item
+          rbp big : i64
+          xmm8 x  : f64
+          xmm9 s  : f32
+
+    mov 5, n
+    mov 1.0, x
+    mov 1.5, s
+    mov 5000000000, big
+    lea item, p
+    mov p, at
+
+    mov 0, yes
+    if same(n, 5) = 1 { mov 1, yes }
+    call said("a call on the left", yes)
+
+    mov 0, yes
+    if 1 = same(n, 5) { mov 1, yes }
+    call said("and on the right", yes)
+
+    mov 0, yes
+    if same(n, 6) = 1 { mov 1, yes } else { mov 2, yes }
+    call said("the else", yes)
+
+    # skipped, and not
+    mov 0, yes
+    if n > 9 && same(n, 5) = 1 { mov 1, yes }
+    call said("skipped by &&", yes)
+    mov 0, yes
+    if n = 5 || same(n, 5) = 1 { mov 1, yes }
+    call said("skipped by ||", yes)
+    mov 0, yes
+    if (n = 6 || same(n, 5) = 1) && (twice(n) = 11 || twice(n) = 10) { mov 1, yes }
+    call said("three of four", yes)
+
+    # else if: the calls of the tests before it were made
+    mov 0, yes
+    if twice(n) = 8 {
+        mov 1, yes
+    } else if twice(n) = 9 {
+        mov 2, yes
+    } else if 10 = twice(n) {
+        mov 3, yes
+    } else {
+        mov 4, yes
+    }
+    call said("the third of a chain", yes)
+
+    # the other side is read after the call, on whichever side it stands
+    mov 0, yes
+    if total = bump() { mov 1, yes }
+    call said("a variable it changes, on the left", yes)
+    mov 0, yes
+    if bump() = total { mov 1, yes }
+    call said("and on the right", yes)
+    mov 0, yes
+    if bump() > 34 && total < 36 { mov 1, yes }
+    call said("35, once more", yes)
+
+    # sizes and signs
+    mov 0, yes
+    if same(n, 5) < big { mov 1, yes }
+    call said("an i32 with an i64", yes)
+    mov 0, yes
+    if twice(big) > 9999999999 { mov 1, yes }
+    call said("a constant of 64 bits", yes)
+    mov 0, yes
+    if big > twice(n) { mov 1, yes }
+    call said("an i64 on the left", yes)
+    mov 1, w
+    mov 0, yes
+    if same(n, 5) as u32 = w { mov 1, yes }
+    call said("as u32", yes)
+    mov 0, yes
+    if twice(-3) as u64 > 5 { mov 1, yes }
+    call said("as u64: no sign", yes)
+    mov 0, yes
+    if first(word) = 'a' && first("b") = 'b' { mov 1, yes }
+    call said("texts, and a u8", yes)
+
+    mov 0, yes
+    if low() = -56 && -57 < low() && low() < big { mov 1, yes }
+    call said("an i8 with junk above it", yes)
+
+    # an address through r11 on the other side
+    mov 0, yes
+    if at.size = twice(4) && twice(1) < at.n { mov 1, yes }
+    call said("a field behind a pointer in memory", yes)
+
+    # pointers
+    mov 0, yes
+    if where() = p && where() != 0 && p = where() { mov 1, yes }
+    call said("pointers", yes)
+
+    # decimals
+    mov 0, yes
+    if quarter(x) = 0.25 && half > quarter(1.5) && quarter(4.0) >= x { mov 1, yes }
+    call said("decimals", yes)
+    mov 0, yes
+    if small() = s && small() < 1.75 { mov 1, yes }
+    call said("an f32", yes)
+
+    # the kernel, and print
+    mov 0, yes
+    if close(-1) = -9 { mov 1, yes }
+    call said("a system call", yes)
+    mov 0, yes
+    if print("n is ", n, "\n") = 0 && eprint("") = 0 { mov 1, yes }
+    call said("print", yes)
+
+    # itself, in a loop, and in a preserve block
+    mov 0, yes
+    if down(6) = 3 { mov 1, yes }
+    call said("down", yes)
+    mov 0, i
+    loop {
+        inc i
+        if twice(i) >= 9 { break }
+        if i = 20 { break }     # (a broken jp10 ends too)
+    }
+    call said("the loop ends at", i)
+    mov 0, yes
+    preserve r12 {
+        inc n
+        if twice(n) = 12 { mov 1, yes }
+    }
+    if twice(n) != 10 { mov 9, yes }
+    call said("in a preserve block, and after it", yes)
+    call exit(0)
+}

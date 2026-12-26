@@ -9,7 +9,7 @@
  * lines: moves, adds, compares, inc, shifts, calls (some keeping their
  * result), memory to memory moves through r11 and via, fit with je or
  * jne, two names for one register, jumps on blocks, else, if with && and
- * ||, loops with and without names, break, continue, return, preserve
+ * || and calls in the tests, loops with and without names, break, continue, return, preserve
  * blocks and preserve/restore pairs, of one or more registers or of every
  * named register, with restore by name, bare, or with except.  Stage 4
  * adds pointers made with lea, items of an odd size (3 bytes) reached
@@ -193,6 +193,7 @@ typedef struct {
 /* One test of an if: a REL b, each a name, or a constant when -1. */
 typedef struct {
     int a, b, rel, ka, kb;
+    int call, right;        /* a helper called on one side, or 0; is it the right one? */
 } Test;
 
 struct Node {
@@ -529,6 +530,12 @@ static Node *gen_if(int depth)
             t->ka = (int)rnd(9);
             t->a = -1;
         }
+        t->call = rnd(4) != 0 ? 0 : rnd(3) == 0 ? GETPID : G4;     /* on one side */
+        t->right = t->call && rnd(2);
+        if (t->call == GETPID && t->right)
+            t->a = -1;              /* an i32, with a constant: no r11 */
+        else if (t->call == GETPID)
+            t->b = -1;
     }
     n->has_else = (int)rnd(2);
     gen_list(&n->body, depth + 1);
@@ -720,9 +727,15 @@ static void write_node(FILE *f, Node *n, int d)
                 fprintf(f, " %s ", (i > n->group ? !n->joint : n->joint) ? "||" : "&&");
             if (i == n->group)
                 fprintf(f, "(");
-            write_operand(f, t->a, t->ka);
+            if (t->call && !t->right)
+                fprintf(f, "%s()", helpers[t->call].name);
+            else
+                write_operand(f, t->a, t->ka);
             fprintf(f, " %s ", rel_text[t->rel]);
-            write_operand(f, t->b, t->kb);
+            if (t->call && t->right)
+                fprintf(f, "%s()", helpers[t->call].name);
+            else
+                write_operand(f, t->b, t->kb);
         }
         if (n->group < n->ntests)
             fprintf(f, ")");
@@ -1226,12 +1239,22 @@ static int build_node(const Node *n, int tail)
     case K_IF: {
         int other = new_step(G_GOTO, 0);
 
-        /* Every operand of every test is read; the flags are destroyed. */
+        /* Every operand of every test is read; the flags are destroyed.  A call
+         * comes before the other side is read, and counts on every path, also
+         * where && or || skips it. */
         for (i = 0; i < n->ntests; i++) {
-            if (n->tests[i].a >= 0)
-                tail = chain(tail, new_step(G_READ, n->tests[i].a));
-            if (n->tests[i].b >= 0)
-                tail = chain(tail, new_step(G_READ, n->tests[i].b));
+            const Test *t = &n->tests[i];
+            int k;
+
+            if (t->call) {
+                for (k = 0; k < helpers[t->call].n; k++)
+                    tail = chain(tail, new_step(G_LOSE, helpers[t->call].changes[k]));
+                tail = chain(tail, new_step(G_LOSE, RAX));
+            }
+            if (t->a >= 0 && !(t->call && !t->right))
+                tail = chain(tail, new_step(G_READ, t->a));
+            if (t->b >= 0 && !(t->call && t->right))
+                tail = chain(tail, new_step(G_READ, t->b));
         }
         tail = chain(tail, new_step(G_FLAGS_LOSE, 0));
         j = chain(tail, new_step(G_FORK, 0));

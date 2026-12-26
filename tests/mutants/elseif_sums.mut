@@ -1,7 +1,7 @@
 # Two items whose index is a sum are taken for one.
 file check.c
 old
-    return same_place(*to, &s->places[1]) && same_sums(*to, &s->places[1]);
-new
     return same_place(*to, &s->places[1]);
+new
+    return (*to)->kind == P_MEM || same_place(*to, &s->places[1]);
 end

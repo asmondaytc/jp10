@@ -1,0 +1,7 @@
+# The r11 that changes two arguments of its own call round does not count.
+file regcheck.c
+old
+        lose_reg(w, st, R11, line, BY_CARRY, d, 1);
+new
+        lose_reg(w, st, R11, line, BY_CARRY, d, counts);
+end

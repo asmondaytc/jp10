@@ -1,0 +1,2 @@
+tests/errors/check_test_call_right_xmm.j10:48: error: x is in xmm7, which fx on line 48 destroys
+    Put it in a register fx keeps, such as rbx, or preserve it first.

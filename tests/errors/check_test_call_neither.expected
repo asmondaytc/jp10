@@ -1,0 +1,2 @@
+tests/errors/check_test_call_neither.j10:43: error: the result of small (i32) and w (u32) cannot be compared
+    Neither type holds every value of the other.  Keep the result with mov, and use fit to put one into a type that holds both.

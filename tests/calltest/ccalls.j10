@@ -1,0 +1,62 @@
+# Calls of C functions in a test, and nowhere else: arguments that C takes on the
+# stack, results of 8 bits with junk above them, and a callback handed over there.
+program ccalls
+use ccalled
+
+data    count : i64 = 0
+buffers room  : u8[100]
+
+functions
+    callback back()
+        changes count
+    # its only call of C is in a test, and its own numbers are on the stack
+    on_stack(rdi n: i64)
+        returns rax r: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, room
+    start()
+
+code
+function back { inc count }
+
+function on_stack {
+    stack one : i64
+          two : i64
+          six : i64[4]
+    regs  rcx i : i64
+
+    mov n, one
+    mov 2, two
+    mov 0, i
+    loop {
+        mov 3, six[i]
+        inc i
+        cmp 4, i
+    } jl
+    if snprintf(room, 100, "%d %d %d %d %d %d %d\n", 1, 2, 3, 4, 5, 6, 7) != 14 { mov 9, two }
+    mov one, r
+    add two, r
+    mov 0, i
+    loop {
+        add six[i], r
+        inc i
+        cmp 4, i
+    } jl
+}
+
+function start {
+    regs  rbx yes : i64
+          r12 e   : i32
+          rax r   : i64
+
+    mov 0, yes
+    if snprintf(room, 100, "%d %d %d %d %d %d %d\n", 1, 2, 3, 4, 5, 6, 7) = 14 { add 1, yes }
+    if room[12] = '7' { add 2, yes }
+    if abs(-300) = 44 && labs(511) = 255 { add 4, yes }
+    if 0 = atexit(back) { add 8, yes }
+    if yes = 15 && snprintf(room, 100, "%s", "ab") != 2 { add 16, yes }
+    mov on_stack(3), r
+    if r != 17 { mov 0, yes }
+    fit yes, e
+    je { trap }
+    call exit(e)
+}

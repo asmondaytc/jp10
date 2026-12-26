@@ -1,0 +1,2 @@
+tests/errors/check_test_call_left_kernel.j10:38: error: t reads cells, which is not in its uses or changes
+    Add cells to the uses of t, or to its changes if it also writes cells.

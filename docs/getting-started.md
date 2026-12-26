@@ -240,6 +240,8 @@ function start {
 
 **`preserve` puts registers back.** `fact` calls itself, and the inner call needs `rdi` for its own argument. The block saves `rdi` on the way in and restores it on every way out. Because `rdi` ends as it began, `fact` does not have to list it.
 
+**A result can be tested straight away.** When the number is not needed afterwards, `if fact(5) = 120 { ... }` does without a name for it. `mov` keeps it, as above.
+
 **Two kinds of result.** `add_tax` names its result, so you fill it like a variable and the closing brace returns it. `fact` does not, so it says `return rest`.
 
 ## 5. Cat: files and buffers

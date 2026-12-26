@@ -1089,6 +1089,148 @@ check_elseif() {            # JP10
     check_elseif_runs "$1" && check_elseif_lines "$1" && check_elseif_says "$1" && check_elseif_ways "$1"
 }
 
+# What the lists of functions that call each other do not need: random circles of
+# them get the warnings that tests/lists/random.awk works out, no more and no fewer;
+# with all of it off the lists jp10 takes the program, and with one more off not.
+# In a library the program has to reach them; and a callback can be in a circle.
+check_lists() {             # JP10 [SEEDS]
+    mkdir -p "$OUT/lists"
+    cp tests/lists/*.j10 "$OUT/lists/"
+    for seed in $(seq 1 "${2:-20}"); do
+        l=$OUT/lists
+        rm -f "$l/less.j10"
+        awk -v seed="$seed" -v dir="$l" -f tests/lists/random.awk
+        $1 check "$l/p.j10" 2> "$l/err" || { why="lists $seed: $(grep error "$l/err")"; return 1; }
+        sed -n 's/.*j10:\([0-9]*\): warning: \([a-z0-9]*\) is in the [a-z]* of \(f[0-9]*\), but f[0-9]* never .*/\1 \2 \3/p' "$l/err" | sort > "$l/got"
+        sort "$l/want" | cmp -s - "$l/got" || { why="lists $seed: $(sort "$l/want" | diff - "$l/got" | head -3 | tr '\n' ' ')"; return 1; }
+        $1 check "$l/off.j10" 2> "$l/err" || { why="lists $seed, all off: $(grep error "$l/err")"; return 1; }
+        if [ -f "$l/less.j10" ] && $1 check "$l/less.j10" 2> /dev/null; then
+            why="lists $seed: taken with one entry too few"; return 1
+        fi
+    done
+    [ -z "$($1 check "$OUT/lists/usering.j10" 2>&1)" ] || { why="a library's circle that nothing reaches gets a warning"; return 1; }
+    sed -i 's/call other()/call ping()/' "$OUT/lists/usering.j10"
+    [ "$($1 check "$OUT/lists/usering.j10" 2>&1 | grep -c 'kept is in the changes of p[io]ng, but')" = 2 ] \
+        || { why="a library's circle that the program reaches gets other warnings"; return 1; }
+    [ "$($1 check "$OUT/lists/callback.j10" 2>&1 | sed -n 's/.*warning: \(.*\), but.*/\1/p' | tr '\n' '.')" = "idle is in the changes of back.idle is in the changes of again." ] \
+        || { why="a callback in a circle: $($1 check "$OUT/lists/callback.j10" 2>&1 | head -1)"; return 1; }
+}
+
+# A call in the test of an if (2.0): the programs are in tests/calltest.
+calltest_start() {
+    elseif_start
+    cp tests/calltest/*.j10 "$OUT/elseif/"
+}
+
+# Every form runs, in all four builds, and one with C; the example of
+# docs/papers/call-in-test.md is as in the paper; and what only a test names is in
+# the program.
+check_calltest_runs() {     # JP10
+    calltest_start
+    e=$OUT/elseif
+    for how in build "build --check" test "test --check"; do
+        for name in calltest ccalls reached; do
+            elseif_build "$1" "$how" "$e/$name.j10" \
+                || { why="tests/calltest/$name.j10 does not build ($how): $(head -1 "$e/err")"; return 1; }
+        done
+        "$e/calltest" > "$e/out" 2>&1 && cmp -s "$e/out" tests/calltest/calltest.expected \
+            || { why="tests/calltest/calltest.j10 prints something else ($how): $(diff tests/calltest/calltest.expected "$e/out" | head -2 | tr '\n' ' ')"; return 1; }
+        "$e/ccalls"; status=$?
+        [ $status = 15 ] || { why="tests/calltest/ccalls.j10 ended with $status, not 15 ($how)"; return 1; }
+        "$e/reached"; status=$?
+        [ $status = 7 ] || { why="tests/calltest/reached.j10 ended with $status, not 7 ($how)"; return 1; }
+    done
+    elseif_build "$1" build "$e/paper.j10" \
+        || { why="tests/calltest/paper.j10 does not build: $(head -1 "$e/err")"; return 1; }
+    sed '/\.loc/d; /^\.Ljp10_/d' "$e/got.s" | sed -n '/cmpq\t\$2, %r12/,/^\.Lstart_if1_end:/p' > "$e/out"
+    cmp -s "$e/out" tests/calltest/paper.s \
+        || { why="the example of the paper: $(diff tests/calltest/paper.s "$e/out" | head -4 | tr '\n' ' ')"; return 1; }
+    [ "$(grep -c "^line .* $(grep -n 'same(n, 5)' tests/calltest/paper.j10 | cut -d: -f1)\$" "$e/paper.jplmap")" = 1 ] \
+        || { why="the line map has more than one range for a test with a call"; return 1; }
+}
+
+# Random programs: if f(a) = b has the instructions of mov f(a), r and if r = b,
+# in all four builds.  And random tests joined with && and || take the branches of
+# the same tests in C, and make its calls in its order.
+check_calltest_ways() {     # JP10 [SEEDS]
+    calltest_start
+    e=$OUT/elseif
+    for seed in $(seq 1 "${2:-3}"); do
+        awk -v seed="$seed" -v short="$e/short/p.j10" -v long="$e/long/p.j10" -f tests/calltest/ways.awk
+        awk -v seed="$seed" -v jp10="$e/one/c.j10" -v c="$e/one/c.c" -f tests/calltest/random.awk
+        gcc -w -O0 -o "$e/one/c_by_gcc" "$e/one/c.c" && "$e/one/c_by_gcc" > "$e/want" \
+            || { why="the C of random tests $seed does not build"; return 1; }
+        for how in build "build --check" test "test --check"; do
+            for way in long short; do
+                cp "$e/$way/p.j10" "$e/one/p.j10"
+                elseif_build "$1" "$how" "$e/one/p.j10" \
+                    || { why="calls in tests $seed ($way, $how) do not build: $(head -1 "$e/err")"; return 1; }
+                awk -f tests/calltest/level.awk "$e/got.s" > "$e/$way/level"
+            done
+            cmp -s "$e/short/level" "$e/long/level" \
+                || { why="calls in tests $seed ($how) are not the same as on two lines: $(diff "$e/long/level" "$e/short/level" | head -4 | tr '\n' ' ')"; return 1; }
+            elseif_build "$1" "$how" "$e/one/c.j10" \
+                || { why="random tests $seed ($how) do not build: $(head -1 "$e/err")"; return 1; }
+            "$e/one/c" > "$e/out" 2>&1 && cmp -s "$e/out" "$e/want" \
+                || { why="random tests $seed ($how) do not do as in C: $(diff "$e/want" "$e/out" | head -2 | tr '\n' ' ')"; return 1; }
+        done
+    done
+}
+
+# Many more random tests against C, each in one of the four builds, four at a time.
+check_calltest_many() {     # JP10 [IGNORED [PROGRAMS]]
+    calltest_start
+    e=$OUT/elseif
+    for part in 0 1 2 3; do
+        mkdir -p "$e/many$part"
+        (
+            m=$e/many$part n=0 seed=$part
+            check=$([ $((part % 2)) = 1 ] && echo --check)
+            while [ $seed -lt ${3:-40} ]; do
+                rm -f "$m/c" "$m/c_by_gcc"
+                awk -v seed=$((100 + seed)) -v jp10="$m/c.j10" -v c="$m/c.c" -f tests/calltest/random.awk
+                gcc -w -O0 -o "$m/c_by_gcc" "$m/c.c" && "$m/c_by_gcc" > "$m/want" || { echo "$seed: no C"; break; }
+                JP10_TEST_BUILD=$((part / 2)) $1 build $check "$m/c.j10" > "$m/err" 2>&1 || { echo "$seed: $(head -1 "$m/err")"; break; }
+                "$m/c" > "$m/out" 2>&1
+                cmp -s "$m/out" "$m/want" || { echo "$seed: $(diff "$m/want" "$m/out" | head -2 | tr '\n' ' ')"; break; }
+                seed=$((seed + 4)) n=$((n + 1))
+            done > "$m/said"
+            echo "$n" > "$m/count"
+        ) &
+    done
+    wait
+    [ "$(cat "$e"/many?/count | awk '{ n += $1 } END { print n }')" = "${3:-40}" ] \
+        || { why="random tests against C: $(cat "$e"/many?/said | head -2 | tr '\n' ' ')"; return 1; }
+}
+
+# What is refused, what is right and gets no message, and what jp10 regs and
+# jp10 names say.
+check_calltest_says() {     # JP10
+    calltest_start
+    e=$OUT/elseif
+    for one in tests/errors/*_test_call_*.j10; do
+        $1 check "$one" > /dev/null 2> "$e/err"
+        cmp -s "$e/err" "${one%.j10}.expected" || { why="$one says something else: $(head -1 "$e/err")"; return 1; }
+    done
+    $1 check tests/calltest/quiet.j10 > "$e/out" 2>&1 && [ ! -s "$e/out" ] \
+        || { why="tests/calltest/quiet.j10: $(head -1 "$e/out")"; return 1; }
+    # rcx holds c before the if, and nothing after it, though f may be skipped
+    line=$(grep -n 'if k = 2 || f(k) = 1' tests/calltest/quiet.j10 | cut -d: -f1)
+    [ "$($1 regs tests/calltest/quiet.j10 $line | awk -F '\t' '$1 == "reg" && $2 == "rcx" { print $6 }')" = good ] \
+        && [ "$($1 regs tests/calltest/quiet.j10 $((line + 1)) | awk -F '\t' '$1 == "reg" && $2 == "rcx" { print $6 }')" = destroyed ] \
+        || { why="jp10 regs around a test with a call"; return 1; }
+    # a name in a call in a test, and the function, count as in a call
+    sed 's/f(k) = 6 {/nope(cells[1], what) = 6 {/' tests/calltest/quiet.j10 > "$e/names.j10"
+    sed 's/f(k) = 6 {/k = 6 {/; s/^        mov 6, r$/        mov nope(cells[1], what), r/' tests/calltest/quiet.j10 > "$e/byhand.j10"
+    $1 names "$e/names.j10" 2>&1 | sed 's/^.*\.j10:[0-9]*: //' > "$e/out"
+    $1 names "$e/byhand.j10" 2>&1 | sed 's/^.*\.j10:[0-9]*: //' | cmp -s - "$e/out" && [ "$(grep -c 'nope\|what' "$e/out")" = 2 ] \
+        || { why="jp10 names with a call in a test: $(tr '\n' ' ' < "$e/out")"; return 1; }
+}
+
+check_calltest() {          # JP10
+    check_calltest_runs "$1" && check_calltest_says "$1" && check_calltest_ways "$1"
+}
+
 # ------------------------------------------------------------------
 # 5. Agreement with C
 # ------------------------------------------------------------------
@@ -1461,6 +1603,37 @@ for each in "ways:else if is else { if } to the byte: the .s, the program and th
         bad "${each#*:}" "$why"
     fi
 done
+# a call in a test
+for each in "runs:calls in tests: every kind of function and result, on both sides, in all four builds, and it is as the paper says" \
+            "ways:a call in a test is the two lines it stands for, and $(q 3 15) random programs with && and || do as C does, in all four builds" \
+            "many:$(q 40 400) more random programs with calls in tests do as in C, in one of the four builds each" \
+            "says:calls in tests: what is refused, what a skipped call still destroys, what is right, jp10 regs and jp10 names"; do
+    if check_calltest_${each%%:*} "$JP10" $(q 3 15) $(q 40 400); then
+        ok "${each#*:}"
+    else
+        bad "${each#*:}" "$why"
+    fi
+done
+if [ $HAVE_GDB = yes ]; then
+    # next goes over both calls of a line, and step into the first
+    calltest_start
+    sed 's/if m > 2 && same(n, 5) = 1 {/if same(n, 5) = 1 \&\& same(n, 5) = 1 {/' tests/calltest/paper.j10 > "$OUT/elseif/paper.j10"
+    elseif_build "$JP10" build "$OUT/elseif/paper.j10"
+    line=$(grep -n 'same(n, 5) = 1 &&' "$OUT/elseif/paper.j10" | cut -d: -f1)
+    for go in next step; do
+        gdb -q -nx -batch -ex 'set startup-with-shell off' -ex "break $line" -ex run -ex $go "$OUT/elseif/paper" 2>&1 \
+            | sed -n '$s/^\([0-9]*\)\t.*/\1/p'
+    done > "$OUT/elseif/out"
+    printf '%s\n' $((line + 1)) "$(grep -n 'if a = b' "$OUT/elseif/paper.j10" | cut -d: -f1)" > "$OUT/elseif/want"
+    if cmp -s "$OUT/elseif/out" "$OUT/elseif/want"; then
+        ok "gdb: next goes over the calls in a test, and step into the first"
+    else
+        bad "gdb: next goes over the calls in a test, and step into the first" "$(diff "$OUT/elseif/want" "$OUT/elseif/out")"
+    fi
+else
+    skip "gdb: next goes over the calls in a test, and step into the first" "$NEED_GDB"
+fi
+
 if [ $HAVE_GDB = yes ]; then
     # A breakpoint on an else if stops once, when its test is reached, and next shows
     # each test: in the function of the paper, also by hand with else { if }, and with
@@ -1667,6 +1840,11 @@ for src in tests/warnings/*.j10; do
     fi
     rm -f "$name"
 done
+if check_lists "$JP10" $(q 60 400); then
+    ok "functions that call each other: what their lists do not need, in $(q 60 400) random programs, a library and with a callback"
+else
+    bad "functions that call each other: what their lists do not need" "$why"
+fi
 
 fi      # section 7
 
@@ -2000,6 +2178,7 @@ check_errors() {
     done
     for src in tests/warnings/*.j10; do
         $1 check "$src" > /dev/null 2> "$OUT/err.out" || { why="${src#tests/warnings/} is refused"; return 1; }
+        cmp -s "$OUT/err.out" "${src%.j10}.expected" || { why="${src#tests/warnings/} gives another warning"; return 1; }
     done
     return 0
 }
@@ -2248,7 +2427,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors values trap elseif runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values trap elseif calltest lists runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -2258,7 +2437,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
@@ -4446,6 +4625,28 @@ for kind in normal check; do
     [ "$sb_ok" = yes ] && ok "strbuf: 3 x 100,000 random steps agree with a C model, the zero byte always there, nothing left on the heap ($kind build)" \
         || bad "strbuf agrees with a C model ($kind build)" "$sb_ok"
 done
+
+# bothwait ends programs that wait for each other for ever, and only those: a
+# sleep of three seconds, longer than it looks, is left alone.
+tests/tools/bothwait sleep 3 2> "$S9/bothwait.sleep" &
+slept=$!
+(sleep 3; echo late) | tests/tools/bothwait sh -c 'read x; exit 3' 2> "$S9/bothwait.late" &
+later=$!
+timeout 60 tests/tools/bothwait sh -c '{ read x < /proc/self/fd/1; } | { read y; }' 2> "$S9/bothwait.stuck"
+stuck=$?
+wait $slept; slept=$?
+wait $later; later=$?
+if [ "$slept" = 0 ] && [ "$later" = 3 ] && [ ! -s "$S9/bothwait.sleep" ] && [ ! -s "$S9/bothwait.late" ]; then
+    ok "bothwait leaves a sleep of three seconds alone, and a pipe another program writes to"
+else
+    bad "bothwait leaves a sleep of three seconds alone" "sleep 3 ended with $slept, the pipe with $later" \
+        "$(cat "$S9/bothwait.sleep" "$S9/bothwait.late")"
+fi
+if [ "$stuck" = 99 ]; then
+    ok "bothwait ends two programs that wait for each other for ever"
+else
+    bad "bothwait ends two programs that wait for each other" "ended with $stuck" "$(cat "$S9/bothwait.stuck")"
+fi
 
 # process: running other programs, against what sh and env (C's execvp) do;
 # after each run the same files are open, the same signals ignored, and no

@@ -1,0 +1,2 @@
+tests/errors/parse_test_call_field.j10:43: error: expected =, !=, <, <=, > or >= in the test, found '.'
+    Write a test as: c = 9

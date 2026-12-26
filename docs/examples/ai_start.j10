@@ -105,6 +105,7 @@ function start {
     mov 1, sum
     mov twice(4), x
     add x, sum
+    if twice(4) > 7 { inc sum }
     call print(sum, "\n")
 
     mov thrice(4), x

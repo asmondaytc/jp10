@@ -1,0 +1,7 @@
+# Two places with a variable index are never the same.
+file check.c
+old
+    return x->scale == y->scale && same_place(x->index, y->index);
+new
+    return 0;
+end

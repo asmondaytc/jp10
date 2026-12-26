@@ -1,0 +1,2 @@
+tests/errors/check_test_call_arguments.j10:37: error: f takes 1 argument (a), but 2 were given
+    Give exactly 1.

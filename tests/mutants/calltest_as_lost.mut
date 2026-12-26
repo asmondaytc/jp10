@@ -1,0 +1,9 @@
+# The as after a call in a test does nothing.
+file check.c
+old
+    if (s->result_as != NULL)
+        apply_as(ctx, &p, s->result_as, s->line);
+    return p;
+new
+    return p;
+end

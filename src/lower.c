@@ -2275,10 +2275,16 @@ static void lower_dec_test(Lower *L, IfState *st, const Cond *c, const char *t, 
     }
 }
 
+static void lower_block(Lower *L, const Block *b);
+
 static void lower_cond(Lower *L, IfState *st, const Cond *c, const char *t, const char *f)
 {
     int i;
 
+    /* The call first: the other side is read after it. */
+    for (i = 0; i < 2; i++)
+        if (c->call[i] != NULL)
+            lower_block(L, c->call[i]);
     if (c->kind == C_TEST && c->is_decimal) {
         lower_dec_test(L, st, c, t, f);
         return;
@@ -2724,6 +2730,21 @@ static void drop_jump_to(Lower *L, const char *label_text)
 }
 
 /* Is this register empty on entry to the function (chapter 5)? */
+static int out_slots(const Block *b);
+
+static int out_slots_in_cond(const Cond *c)
+{
+    int most = 0, i, n;
+
+    for (i = 0; i < 2; i++)
+        if (c->call[i] != NULL)
+            most = out_slots(c->call[i]);
+    for (i = 0; i < c->nkids; i++)
+        if ((n = out_slots_in_cond(c->kids[i])) > most)
+            most = n;
+    return most;
+}
+
 /* The most 8-byte stack slots a C call in this block takes (stage 8). */
 static int out_slots(const Block *b)
 {
@@ -2734,6 +2755,8 @@ static int out_slots(const Block *b)
 
         if (s->kind == S_CALL && s->decl != NULL && s->decl->is_c && s->decl->nstack > most)
             most = s->decl->nstack;
+        if (s->cond != NULL && (n = out_slots_in_cond(s->cond)) > most)
+            most = n;
         if ((n = out_slots(&s->body)) > most)
             most = n;
         if ((n = out_slots(&s->other)) > most)

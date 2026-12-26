@@ -1,0 +1,2 @@
+tests/errors/check_test_call_pointers.j10:43: error: the result of ptr (*u8) and s (*i64) cannot be compared
+    A pointer can only be compared with 0, or with another pointer to the same type.

@@ -1818,13 +1818,13 @@ functions
     var_write(rdi w: *UsesWalk, rsi nm: reads *u8, rdx line: i64)
         changes rax, rcx, rdx, rsi, rdi, r11
     var_address(rdi w: *UsesWalk, rsi pl: *Place, rdx line: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
     var_read_place(rdi w: *UsesWalk, rsi pl: *Place, rdx line: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
     var_write_place(rdi w: *UsesWalk, rsi pl: *Place, rdx line: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
     var_address_taken(rdi w: *UsesWalk, rsi pl: *Place, rdx ro: i64, rcx line: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
     var_cond(rdi w: *UsesWalk, rsi c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, edge_list, nedge, edge_room, working
@@ -2222,10 +2222,10 @@ functions
     stack_slot(rdi w: *RegWalk, rsi pl: *Place)
         returns rax slot: i64
     read_address(rdi w: *RegWalk, rsi st: *State, rdx pl: *Place, rcx line: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r8, r11
         uses    word_names, word_kinds, keep_order
     read_place(rdi w: *RegWalk, rsi st: *State, rdx pl: *Place, rcx line: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r8, r11
         uses    word_names, word_kinds, keep_order
     read_direct(rdi w: *RegWalk, rsi st: *State, rdx pl: *Place, rcx line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8, r11

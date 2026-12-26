@@ -1,0 +1,7 @@
+# jp10 names does not go through a call in a test.
+file check.c
+old
+                names_in_block(n, c->call[i]);
+new
+                (void)n;
+end

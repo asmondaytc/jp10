@@ -1,0 +1,71 @@
+# Functions that call each other in a circle: what only their lists say of each other
+# is not needed, in any of them, and comes off all the lists together.  What one of
+# them does itself, all of them need.
+program warn
+
+data    count : i64 = 0
+        idle  : i64 = 0
+        step  : i64 = 1
+
+functions
+    # rcx, idle: no one changes them; rdi: even loads it
+    even(rdi n: i64)
+        returns rax i64
+        uses    step
+        changes rdi, rcx, r8, count, idle
+    odd(rdi n: i64)
+        returns rax i64
+        uses    step
+        changes rdi, rcx, r8, count, idle
+
+    # three in a circle: only the last does something, and it calls out of it
+    one()
+        uses    count
+        changes rdx, r9
+    two()
+        uses    count
+        changes rdx, r9
+    three()
+        uses    count
+        changes rdx, r9
+    out()
+        changes r9
+
+    start()
+
+code
+function even {
+    regs  r8 m : i64
+
+    if n = 0 { return 1 }
+    mov n, m
+    sub step, m
+    return odd(m)
+}
+
+function odd {
+    if n = 0 { return 0 }
+    inc count
+    if n > 100 { return even(1) }
+    return even(0)
+}
+
+function one { call two() }
+function two { call three() }
+function three {
+    if count = 1 { call one() }
+    call out()
+}
+function out {
+    regs  r9 k : i64
+
+    mov 1, k
+}
+
+function start {
+    regs  rax r : i64
+
+    mov even(4), r
+    call one()
+    call exit(0)
+}

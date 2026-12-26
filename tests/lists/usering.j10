@@ -1,0 +1,12 @@
+# Reaches one function of its library.
+program usering
+use ring
+
+functions
+    start()
+
+code
+function start {
+    call other()
+    call exit(0)
+}

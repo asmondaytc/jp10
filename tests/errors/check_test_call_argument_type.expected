@@ -1,0 +1,2 @@
+tests/errors/check_test_call_argument_type.j10:37: error: argument 1 of f, a, is a number (i64), but s is a pointer (*i64)
+    To pass its bits as a number, write: s as u64

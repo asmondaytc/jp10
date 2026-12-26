@@ -1,0 +1,2 @@
+tests/errors/check_div_same_place_pointer.j10:19: error: the quotient and the remainder both go into p[3]
+    Give each answer its own place, or write _ for the one you do not want.

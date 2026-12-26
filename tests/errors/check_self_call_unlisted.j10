@@ -1,0 +1,18 @@
+# The argument of a function's own call is loaded like any other.
+program bad
+
+functions
+    load(rdi n: i64)
+
+    start()
+
+code
+function load {
+    if n = 0 { return }
+    call load(0)
+}
+
+function start {
+    call load(4)
+    call exit(0)
+}

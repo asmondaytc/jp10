@@ -1,0 +1,5 @@
+# The one line of C that callback.j10 needs.
+library cring
+
+functions
+    public c atexit(what: callback) returns i32

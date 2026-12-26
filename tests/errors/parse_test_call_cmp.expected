@@ -1,0 +1,2 @@
+tests/errors/parse_test_call_cmp.j10:37: error: only mov can keep the result of a call
+    Write: mov f(...), x, and then use x.

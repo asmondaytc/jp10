@@ -1,0 +1,2 @@
+tests/errors/check_test_call_right_result.j10:38: error: o is in rax, which f on line 38 destroys
+    Put it in a register f keeps, such as rbx, or preserve it first.

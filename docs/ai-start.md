@@ -120,7 +120,7 @@ mov 2, k                    # how far it is, as a number
 mov primes[k], x
 ```
 
-**7. Only `mov` keeps a call's result.** Calls do not nest, either.
+**7. Only `mov` and a test keep a call's result.** Calls do not nest, either.
 
 ```j10 wrong results
 add twice(4), total
@@ -129,6 +129,7 @@ add twice(4), total
 ```j10
 mov twice(4), x
 add x, sum
+if twice(4) > 7 { inc sum }
 ```
 
 **8. A named result is filled; an unnamed one is returned.** `returns rax r: i64` wants `mov VALUE, r` and a bare `return`. `returns rax i64` wants `return VALUE`.
@@ -157,7 +158,7 @@ loop {
 rbx k     : i64
 ```
 
-**10. List what your calls destroy.** `print` destroys `rax`, `rcx`, `rdx`, `rsi`, `rdi` and `r8`-`r11`, and `xmm0` with a decimal. A system call destroys `rax`, `rcx`, `r11` and the argument registers it loads. The flags are gone after either.
+**10. List what your calls destroy.** `print` destroys `rax`, `rcx`, `rdx`, `rsi`, `rdi` and `r8`-`r11`, and `xmm0` with a decimal. A system call destroys `rax`, `rcx`, `r11` and the argument registers it loads. The flags are gone after either. A call in a test destroys them on every path, also when `&&` or `||` skips it.
 
 ```j10 wrong lists
 show(rdi n: i64)

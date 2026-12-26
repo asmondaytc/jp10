@@ -1,0 +1,7 @@
+# What only a test calls in a library is left out of the program.
+file check.c
+old
+            mark_reached_in_cond(s->cond);
+new
+            (void)mark_reached_in_cond;
+end

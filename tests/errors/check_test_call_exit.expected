@@ -1,0 +1,2 @@
+tests/errors/check_test_call_exit.j10:37: error: exit never returns, so it has no result to compare
+    Write: call exit(...)

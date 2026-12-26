@@ -1,0 +1,7 @@
+# The call of a test is checked, and not written.
+file lower.c
+old
+            lower_block(L, c->call[i]);
+new
+            (void)c;
+end

@@ -1,0 +1,14 @@
+# Its library's function, and the text here, are named only in a test.
+program reached
+use onlylib
+
+text    here = "y"
+
+functions
+    start()
+
+code
+function start {
+    if yes(here) = 1 { call exit(7) }
+    call exit(0)
+}

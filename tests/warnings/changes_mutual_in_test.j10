@@ -1,0 +1,30 @@
+# A circle of functions that goes through calls in tests: rcx can come off both lists.
+program warn
+
+data    left : i64 = 9
+
+functions
+    even()
+        returns rax i64
+        changes rcx, left
+    odd()
+        returns rax i64
+        changes rcx, left
+    start()
+
+code
+function even {
+    dec left
+    if left < 0 || odd() = 1 { return 1 }
+    return 0
+}
+
+function odd {
+    if left > 0 && 1 != even() { return 1 }
+    return 0
+}
+
+function start {
+    if even() = 1 { call exit(1) }
+    call exit(0)
+}

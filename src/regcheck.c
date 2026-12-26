@@ -153,7 +153,6 @@ typedef struct {
     int nsettled;
     int oldest;             /* the one to go next, when there are MAX_SETTLED */
 
-    int touched[REG_COUNT]; /* changed somewhere, not counting calls to itself */
     int exits;              /* ways out seen */
     int all_original[REG_COUNT];   /* held its starting value at every way out */
 
@@ -228,11 +227,6 @@ int decl_changes_reg(const Decl *d, Reg r)
     return 0;
 }
 
-static int is_self_call(const Walk *w, const Stmt *s)
-{
-    return s->kind == S_CALL && s->decl == w->decl;
-}
-
 /* ------------------------------------------------------------------ */
 /* Changing the notes                                                 */
 /* ------------------------------------------------------------------ */
@@ -245,7 +239,7 @@ static void mark_changed(Walk *w, State *st, Reg r, int line, int counts)
     if (ri->changed_line == 0)
         ri->changed_line = line;
     if (counts && (int)r < REG_COUNT)
-        w->touched[r] = 1;
+        w->func->touched[r] = 1;
 }
 
 /* A name is written: its register now holds that name's value. */
@@ -1622,14 +1616,29 @@ static void walk_test(Walk *w, State *st, Cond *c)
             walk_test(w, st, c->kids[i]);
         return;
     }
-    read_place(w, st, &c->pleft, c->line);
-    read_place(w, st, &c->pright, c->line);
+    /* First the call: it may destroy what the other side needs.  Its own
+     * result has no name, and nothing comes between it and the compare. */
+    for (i = 0; i < 2; i++)
+        if (c->call[i] != NULL)
+            walk_block(w, c->call[i], st);
+    if (c->call[0] == NULL)
+        read_place(w, st, &c->pleft, c->line);
+    if (c->call[1] == NULL)
+        read_place(w, st, &c->pright, c->line);
+    /* A call in a later test may take an argument from them. */
+    if (c->takes_r11)
+        lose_reg(w, st, R11, c->line, BY_SCRATCH, NULL, 1);
+    if (c->takes_xmm15)
+        lose_reg(w, st, XMM15, c->line, BY_SCRATCH, NULL, 1);
 }
 
 static void walk_call(Walk *w, State *st, Stmt *s)
 {
     const Decl *d = s->decl;
-    int line = s->line, i, counts = !is_self_call(w, s);
+    int line = s->line, i;
+    /* In a call inside its group, the changes list alone says nothing about
+     * what is changed.  Loading the arguments is work of its own. */
+    int counts = !in_group(w->func, d);
     Reg dest_reg = (s->has_dest && s->dest_place.kind == P_REG) ? s->dest_place.reg : REG_NONE;
 
     /* Every argument is read before any parameter register is written. */
@@ -1643,7 +1652,7 @@ static void walk_call(Walk *w, State *st, Stmt *s)
     /* A circle between an xmm and a whole-number register carries one
      * value through r11. */
     if (s->carry_r11)
-        lose_reg(w, st, R11, line, BY_CARRY, d, counts);
+        lose_reg(w, st, R11, line, BY_CARRY, d, 1);
 
     /* Loading the parameter registers. */
     for (i = 0; i < d->nparams; i++) {
@@ -1654,13 +1663,13 @@ static void walk_call(Walk *w, State *st, Stmt *s)
             /* The argument is already there, under the caller's own name.
              * Extending it in place still changes the register. */
             if (v->place.type->bits < d->params[i].type->bits)
-                mark_changed(w, st, p, line, counts);
+                mark_changed(w, st, p, line, 1);
             continue;
         }
-        lose_reg(w, st, p, line, BY_ARGS, d, counts);
+        lose_reg(w, st, p, line, BY_ARGS, d, 1);
     }
     if (d->is_syscall)
-        lose_reg(w, st, RAX, line, BY_CALL, d, counts);    /* the number, last */
+        lose_reg(w, st, RAX, line, BY_CALL, d, 1);    /* the number, last */
 
     if (d->never_returns) {
         unreachable(st);
@@ -1668,13 +1677,15 @@ static void walk_call(Walk *w, State *st, Stmt *s)
     }
 
     /* What the call changes. */
+    if (!counts)
+        add_group_call(&w->func->reg_calls, &w->func->nreg_calls, d->def);
     for (i = 0; i < d->nchanges; i++)
         lose_reg(w, st, d->changes[i], line, BY_CALL, d, counts);
     if (d->has_result) {
         if (dest_reg == d->result_reg) {
-            write_reg(w, st, dest_reg, s->dest_place.name, line, counts);
+            write_reg(w, st, dest_reg, s->dest_place.name, line, 1);
         } else {
-            lose_reg(w, st, d->result_reg, line, BY_CALL, d, counts);
+            lose_reg(w, st, d->result_reg, line, BY_CALL, d, 1);
             /* The address it goes to is made after the call. */
             if (s->has_dest)
                 read_address(w, st, &s->dest_place, line);
@@ -2250,22 +2261,8 @@ void regcheck_function(Program *prog, FuncDef *f)
         check_exit(&w, &st, f->end_line, "the closing }");
     }
 
-    /* Registers listed in changes that did not need to be.  Inside a
-     * library, a contract may list registers for later versions. */
-    if (!never && !prog->is_library) {
-        for (i = 0; i < d->nchanges; i++) {
-            Reg r = d->changes[i];
-
-            if (!w.touched[r])
-                warning_at(w.path, d->change_line[i], "%s is in the changes of %s, but %s "
-                           "never changes it\n"
-                           "Remove it from the list.", reg_names[r], d->name, d->name);
-            else if (w.exits > 0 && w.all_original[r])
-                warning_at(w.path, d->change_line[i], "%s is in the changes of %s, but "
-                           "preserve or restore puts it back at every way out\n"
-                           "It can come off the list.", reg_names[r], d->name);
-        }
-    }
+    for (i = 0; i < REG_COUNT; i++)
+        f->put_back[i] = w.exits > 0 && w.all_original[i];
 
     for (i = 0; i < w.nsettled; i++)
         free(w.settled[i]);

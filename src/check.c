@@ -2845,15 +2845,28 @@ static void check_op_types(Ctx *ctx, Stmt *s)
     }
 }
 
-/* Are two places the same place?  Registers by register, memory by the
- * place as written. */
+/* Are two places the same place?  Registers by register, memory by its
+ * address: where it starts, the bytes added, and the variable index with the
+ * size it counts.  So cells[2 + 1] is cells[3], however they are written.  Two
+ * pointers may still hold one address: that is not known here. */
 static int same_place(const Place *a, const Place *b)
 {
-    if (a->kind == P_REG && b->kind == P_REG)
+    const Addr *x = &a->addr, *y = &b->addr;
+
+    if (a->kind != b->kind || a->kind == P_CONST)
+        return 0;
+    if (a->kind == P_REG)
         return a->reg == b->reg;
-    if (a->kind == P_MEM && b->kind == P_MEM)
-        return strcmp(a->name, b->name) == 0;
-    return 0;
+    if (x->base != y->base || x->disp != y->disp)
+        return 0;
+    if ((x->base == AB_SYM && strcmp(x->sym, y->sym) != 0)
+        || (x->base == AB_REG && x->reg != y->reg)
+        || (x->base == AB_STACK && x->stack != y->stack)
+        || (x->base == AB_LOAD && !same_place(x->load, y->load)))
+        return 0;
+    if (x->index == NULL || y->index == NULL)
+        return x->index == y->index;
+    return x->scale == y->scale && same_place(x->index, y->index);
 }
 
 static int place_is_decimal(const Place *p);
@@ -3440,6 +3453,41 @@ static int check_decimal_op(Ctx *ctx, Stmt *s)
 /* Pass 1: if                                                         */
 /* ------------------------------------------------------------------ */
 
+static void check_stmt(Ctx *ctx, Stmt *s);
+
+/* The call of a test, or NULL */
+static Block *test_call(const Cond *c)
+{
+    return c->call[0] != NULL ? c->call[0] : c->call[1];
+}
+
+/* The call of a test: its arguments, and that it has a result.  Its place is
+ * the register it comes back in. */
+static Place check_test_call(Ctx *ctx, Block *b)
+{
+    Stmt *s = &b->stmts[0];
+    const char *shown = s->callee;
+    const Decl *d;
+    char *name = xmalloc(strlen(shown) + sizeof "the result of ");
+    Place p;
+
+    check_stmt(ctx, s);
+    /* print's result is that of the print_end it ends with */
+    d = s->kind == S_PRINT ? s->body.stmts[s->body.n - 1].decl : s->decl;
+    if (d->never_returns)
+        error_at(ctx->path, s->line, "%s never returns, so it has no result to compare\n"
+                 "Write: call %s(...)", shown, shown);
+    if (!d->has_result)
+        error_at(ctx->path, s->line, "%s has no result to compare\n"
+                 "Write: call %s(...)", shown, shown);
+    p = result_of(d);
+    sprintf(name, "the result of %s", shown);
+    p.name = name;
+    if (s->result_as != NULL)
+        apply_as(ctx, &p, s->result_as, s->line);
+    return p;
+}
+
 static void check_test(Ctx *ctx, Cond *c, int *scratch, int *xscratch)
 {
     Place *l = &c->pleft, *r = &c->pright;
@@ -3453,8 +3501,23 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch, int *xscratch)
         return;
     }
 
-    *l = resolve(ctx, &c->left, c->line);
-    *r = resolve(ctx, &c->right, c->line);
+    /* The call comes first, on whichever side it stands. */
+    if (c->call[0] != NULL && c->call[1] != NULL) {
+        const char *one = c->call[0]->stmts[0].callee;
+
+        error_at(ctx->path, c->line, "a test can have a call on one side only, not %s(...) "
+                 "and %s(...)\n"
+                 "The first result would need a hidden place to wait.  Keep it: mov %s(...), x",
+                 one, c->call[1]->stmts[0].callee, one);
+    }
+    if (c->call[0] != NULL)
+        *l = check_test_call(ctx, c->call[0]);
+    if (c->call[1] != NULL)
+        *r = check_test_call(ctx, c->call[1]);
+    if (c->call[0] == NULL)
+        *l = resolve(ctx, &c->left, c->line);
+    if (c->call[1] == NULL)
+        *r = resolve(ctx, &c->right, c->line);
     if (l->kind == P_CONST && r->kind == P_CONST)
         error_at(ctx->path, c->line, "this test compares two constants\n"
                  "One of them must be a variable.");
@@ -3483,7 +3546,7 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch, int *xscratch)
         c->bits = var->type->bits;
         c->is_signed = 0;
         if (!in_xmm(reg_side))
-            *xscratch = 1;
+            *xscratch = c->takes_xmm15 = 1;
         {
             /* Both addresses are made before either value is read, and
              * r11 is all there is, as for whole numbers below. */
@@ -3496,7 +3559,7 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch, int *xscratch)
                          "Its addresses need them.  Put one of the values in an xmm register "
                          "first, with mov.");
             if (addr > 0)
-                *scratch = 1;
+                *scratch = c->takes_r11 = 1;
         }
         return;
     }
@@ -3523,7 +3586,7 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch, int *xscratch)
                      "Compare with cmp and a jump, which can name one with via, or put a "
                      "value in a register first.");
         if (addr + own > 0)
-            *scratch = 1;
+            *scratch = c->takes_r11 = 1;
     }
 
     if (l->kind == P_CONST || r->kind == P_CONST) {
@@ -3542,6 +3605,11 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch, int *xscratch)
                  "A pointer can only be compared with 0, or with another pointer to the "
                  "same type.", l->name, type_name(l->type), r->name, type_name(r->type));
 
+    if (!holds(l->type, r->type) && !holds(r->type, l->type) && test_call(c) != NULL)
+        error_at(ctx->path, c->line, "%s (%s) and %s (%s) cannot be compared\n"
+                 "Neither type holds every value of the other.  Keep the result with mov, "
+                 "and use fit to put one into a type that holds both.",
+                 l->name, type_name(l->type), r->name, type_name(r->type));
     if (!holds(l->type, r->type) && !holds(r->type, l->type))
         error_at(ctx->path, c->line, "%s and %s cannot be compared\n%s\n"
                  "Neither type holds every value of the other.  "
@@ -3550,6 +3618,20 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch, int *xscratch)
     v = holds(l->type, r->type) ? r : l;    /* the larger type */
     c->is_signed = is_signed(v->type);
     c->bits = v->type->bits;
+}
+
+/* The result of a call may not be in REG, which this if needs itself. */
+static void result_clash(Ctx *ctx, const Cond *c, Reg reg)
+{
+    const Block *b = test_call(c);
+    const Place *p = c->call[0] != NULL ? &c->pleft : &c->pright;
+
+    if (b != NULL && p->reg == reg)
+        error_at(ctx->path, c->line, "this if %s %s as its scratch register, but the result "
+                 "of %s is in %s\n"
+                 "Keep the result in another register first: mov %s(...), x",
+                 reg == R11 ? "needs" : "uses", reg_names[reg], b->stmts[0].callee,
+                 reg_names[reg], b->stmts[0].callee);
 }
 
 /* No test of an if that uses xmm15 may compare a value in xmm15. */
@@ -3562,6 +3644,7 @@ static void check_test_xclash(Ctx *ctx, Cond *c)
             check_test_xclash(ctx, c->kids[i]);
         return;
     }
+    result_clash(ctx, c, XMM15);
     if ((c->pleft.kind == P_REG && c->pleft.reg == XMM15)
         || (c->pright.kind == P_REG && c->pright.reg == XMM15))
         error_at(ctx->path, c->line, "this if uses xmm15 as its scratch register, and compares "
@@ -3579,6 +3662,7 @@ static void check_test_clash(Ctx *ctx, Cond *c)
             check_test_clash(ctx, c->kids[i]);
         return;
     }
+    result_clash(ctx, c, R11);
     scratch_clash(ctx, c->line, R11, &c->pleft, "this if");
     scratch_clash(ctx, c->line, R11, &c->pright, "this if");
 }
@@ -4832,7 +4916,7 @@ static int chain_test(const Cond *c, const Place **reg)
                 return 0;
         return 1;
     }
-    if (c->kind != C_TEST || strcmp(c->rel, "=") != 0)
+    if (c->kind != C_TEST || strcmp(c->rel, "=") != 0 || test_call(c) != NULL)
         return 0;
     v = c->pleft.kind == P_CONST ? &c->pright : &c->pleft;
     k = c->pleft.kind == P_CONST ? &c->pleft : &c->pright;
@@ -4843,19 +4927,9 @@ static int chain_test(const Cond *c, const Place **reg)
     return v->reg == (*reg)->reg;
 }
 
-/* Do two places written with the same words lie in one place?  Their names say
- * so, but for the sums in them, which a name has as [...]. */
-static int same_sums(const Place *a, const Place *b)
-{
-    if (a == NULL || b == NULL)
-        return a == b;
-    return a->kind != P_MEM || (a->addr.disp == b->addr.disp
-                                && same_sums(a->addr.load, b->addr.load)
-                                && same_sums(a->addr.index, b->addr.index));
-}
-
 /* Is this block one mov of a constant, to the place that all the others set?
- * That is *TO, which the first one sets (NULL before it). */
+ * That is *TO, which the first one sets (NULL before it).  A place in memory
+ * has to be written the same way too (docs/papers/else-if.md). */
 static int chain_block(const Block *b, const Place **to)
 {
     const Stmt *s = b->stmts;
@@ -4864,7 +4938,9 @@ static int chain_block(const Block *b, const Place **to)
         return 0;
     if (*to == NULL)
         *to = &s->places[1];
-    return same_place(*to, &s->places[1]) && same_sums(*to, &s->places[1]);
+    if (s->places[1].kind == P_MEM && strcmp((*to)->name, s->places[1].name) != 0)
+        return 0;
+    return same_place(*to, &s->places[1]);
 }
 
 /* A chain of 5 branches or more that only turns one value into another gets a
@@ -5004,8 +5080,7 @@ static int in_listed(const Listed *list, int n, const char *name)
 /* What the walk of one function's variables found. */
 typedef struct {
     Ctx *ctx;
-    int *read_uses;         /* each uses entry was read */
-    int *wrote_changes;     /* each changes variable was written */
+    int counts;             /* 0: only a list of its own group says so */
     const Decl *handed_to;  /* a callback's lists are being followed: the C
                                function it was handed to (stage 8) */
 } VarWalk;
@@ -5018,7 +5093,7 @@ static void var_read(VarWalk *vw, const char *name, int line, const Decl *via)
 
     for (i = 0; i < d->nuses; i++)
         if (strcmp(d->uses[i].name, name) == 0)
-            vw->read_uses[i] = 1;
+            vw->ctx->func->read_uses[i] |= vw->counts;
     if (in_listed(d->uses, d->nuses, name) || in_listed(d->change_vars, d->nchange_vars, name))
         return;
     if (via != NULL && vw->handed_to != NULL)
@@ -5045,7 +5120,7 @@ static void var_write(VarWalk *vw, const char *name, int line, const Decl *via)
 
     for (i = 0; i < d->nchange_vars; i++)
         if (strcmp(d->change_vars[i].name, name) == 0) {
-            vw->wrote_changes[i] = 1;
+            vw->ctx->func->wrote_changes[i] |= vw->counts;
             return;
         }
     if (via != NULL && vw->handed_to != NULL)
@@ -5105,6 +5180,8 @@ static void var_address_taken(VarWalk *vw, const Place *p, int reads, int line)
     }
 }
 
+static void var_block(VarWalk *vw, const Block *b);
+
 static void var_cond(VarWalk *vw, const Cond *c)
 {
     int i;
@@ -5114,8 +5191,20 @@ static void var_cond(VarWalk *vw, const Cond *c)
             var_cond(vw, c->kids[i]);
         return;
     }
+    if (test_call(c) != NULL)
+        var_block(vw, test_call(c));
     var_read_place(vw, &c->pleft, c->line);
     var_read_place(vw, &c->pright, c->line);
+}
+
+/* What d's lists say comes next: inside the group, it does not count yet. */
+static void in_group_call(VarWalk *vw, const Decl *d)
+{
+    FuncDef *f = vw->ctx->func;
+
+    vw->counts = !in_group(f, d);
+    if (!vw->counts)
+        add_group_call(&f->var_calls, &f->nvar_calls, d->def);
 }
 
 static void var_block(VarWalk *vw, const Block *b)
@@ -5166,10 +5255,12 @@ static void var_block(VarWalk *vw, const Block *b)
              * variables.) */
             if (!s->decl->is_syscall && s->decl != vw->ctx->decl
                 && !s->decl->never_returns) {
+                in_group_call(vw, s->decl);
                 for (j = 0; j < s->decl->nuses; j++)
                     var_read(vw, s->decl->uses[j].name, s->line, s->decl);
                 for (j = 0; j < s->decl->nchange_vars; j++)
                     var_write(vw, s->decl->change_vars[j].name, s->line, s->decl);
+                vw->counts = 1;
             }
             /* A callback handed to C counts as called here (chapter 9). */
             for (j = 0; j < s->decl->nparams; j++) {
@@ -5179,11 +5270,13 @@ static void var_block(VarWalk *vw, const Block *b)
                 if (s->values[j].kind != V_FUNC || cb == vw->ctx->decl || cb->never_returns)
                     continue;
                 vw->handed_to = s->decl;
+                in_group_call(vw, cb);
                 for (k = 0; k < cb->nuses; k++)
                     var_read(vw, cb->uses[k].name, s->line, cb);
                 for (k = 0; k < cb->nchange_vars; k++)
                     var_write(vw, cb->change_vars[k].name, s->line, cb);
                 vw->handed_to = NULL;
+                vw->counts = 1;
             }
             if (s->has_dest)
                 var_write_place(vw, &s->dest_place, s->line);
@@ -5206,39 +5299,333 @@ static void var_block(VarWalk *vw, const Block *b)
     }
 }
 
-/* Every variable the function reads or writes is listed, and everything
- * listed is touched.  start, and a function declared returns never, may
+/* Every variable the function reads or writes is listed.  start, and a function declared returns never, may
  * read and write any variable. */
 static void check_vars(Ctx *ctx)
 {
     Decl *d = ctx->decl;
     VarWalk vw;
-    int i;
+    FuncDef *f = ctx->func;
 
     if (strcmp(d->name, "start") == 0 || d->never_returns)
         return;
     vw.ctx = ctx;
     vw.handed_to = NULL;
-    vw.read_uses = xmalloc((size_t)d->nuses * sizeof(int) + 1);
-    vw.wrote_changes = xmalloc((size_t)d->nchange_vars * sizeof(int) + 1);
-    memset(vw.read_uses, 0, (size_t)d->nuses * sizeof(int) + 1);
-    memset(vw.wrote_changes, 0, (size_t)d->nchange_vars * sizeof(int) + 1);
+    vw.counts = 1;
+    f->read_uses = xmalloc((size_t)d->nuses * sizeof(int) + 1);
+    f->wrote_changes = xmalloc((size_t)d->nchange_vars * sizeof(int) + 1);
+    memset(f->read_uses, 0, (size_t)d->nuses * sizeof(int) + 1);
+    memset(f->wrote_changes, 0, (size_t)d->nchange_vars * sizeof(int) + 1);
+    var_block(&vw, &f->body);
+}
 
-    var_block(&vw, &ctx->func->body);
+/* ------------------------------------------------------------------ */
+/* What the lists do not need                                         */
+/* ------------------------------------------------------------------ */
 
+/*
+ * A function that calls another changes what that one lists.  When the two
+ * call each other, each list would so be the reason for the other, and
+ * nothing in them could ever come off.  So the functions that call each
+ * other in a circle are one group, and a call inside it counts only for
+ * what the other one was found to change: from its own instructions and the
+ * calls out of the group, on to those that call it, until nothing is added.
+ * What is left can come off all the lists together.
+ */
+int in_group(const FuncDef *f, const Decl *d)
+{
+    /* (an imported function has an origin: a group is inside one file) */
+    return d->origin == NULL && d->def != NULL && d->def->group == f->group;
+}
+
+void add_group_call(FuncDef ***list, int *n, FuncDef *f)
+{
+    int i;
+
+    for (i = 0; i < *n; i++)
+        if ((*list)[i] == f)
+            return;
+    *list = xrealloc(*list, (size_t)(*n + 1) * sizeof **list);
+    (*list)[(*n)++] = f;
+}
+
+/* The functions of a program that each one calls, by their places in it. */
+typedef struct {
+    int *to;
+    int n, room;
+    int next;               /* the walk below: the next one to follow */
+    int seen, low;          /* when it was come to, and the oldest it reaches */
+    int open;               /* its group is not known yet */
+    int group;              /* the first function of its group */
+} Calls;
+
+static void add_callee(Program *prog, Calls *c, const char *name)
+{
+    int i = decl_at(prog, name);
+    FuncDef *f = i < 0 || prog->decls[i].origin != NULL ? NULL : prog->decls[i].def;
+
+    if (f == NULL || prog->decls[i].never_returns)
+        return;
+    if (c->n == c->room) {
+        c->room = c->room * 2 + 4;
+        c->to = xrealloc(c->to, (size_t)c->room * sizeof *c->to);
+    }
+    c->to[c->n++] = (int)(f - prog->funcs);
+}
+
+static void find_calls(Program *prog, Calls *c, const Block *b);
+
+static void find_calls_in_cond(Program *prog, Calls *c, const Cond *cond)
+{
+    int i;
+
+    for (i = 0; i < cond->nkids; i++)
+        find_calls_in_cond(prog, c, cond->kids[i]);
+    for (i = 0; i < 2; i++)
+        if (cond->call[i] != NULL)
+            find_calls(prog, c, cond->call[i]);
+}
+
+static void find_calls(Program *prog, Calls *c, const Block *b)
+{
+    int i, j;
+
+    for (i = 0; i < b->n; i++) {
+        const Stmt *s = &b->stmts[i];
+
+        if (s->kind == S_CALL) {
+            add_callee(prog, c, s->callee);
+            for (j = 0; j < s->nargs; j++)      /* a callback handed to C */
+                if (s->args[j].kind == A_NAME)
+                    add_callee(prog, c, s->args[j].name);
+        }
+        if (s->cond != NULL)
+            find_calls_in_cond(prog, c, s->cond);
+        find_calls(prog, c, &s->body);
+        find_calls(prog, c, &s->other);
+    }
+}
+
+/* Puts every function in its group: Tarjan's strongly connected components,
+ * with a list in place of a function that calls itself, as a chain of calls
+ * can be as long as the program. */
+static void find_groups(Program *prog)
+{
+    int n = prog->nfuncs, i, count = 0, nopen = 0, depth = 0;
+    Calls *all = xmalloc((size_t)n * sizeof *all + 1);
+    int *open = xmalloc((size_t)n * sizeof *open + 1);
+    int *path = xmalloc((size_t)n * sizeof *path + 1);
+
+    memset(all, 0, (size_t)n * sizeof *all + 1);
+    for (i = 0; i < n; i++)
+        find_calls(prog, &all[i], &prog->funcs[i].body);
+    for (i = 0; i < n; i++) {
+        if (all[i].seen)
+            continue;
+        path[depth++] = i;
+        while (depth > 0) {
+            int at = path[depth - 1];
+            Calls *c = &all[at];
+
+            if (!c->seen) {
+                c->seen = c->low = ++count;
+                c->open = 1;
+                open[nopen++] = at;
+            }
+            if (c->next < c->n) {
+                Calls *to = &all[c->to[c->next]];
+
+                if (!to->seen) {
+                    path[depth++] = c->to[c->next];
+                    continue;       /* and then this call once more */
+                }
+                c->next++;
+                if (to->open && to->low < c->low)
+                    c->low = to->low;
+                continue;
+            }
+            depth--;
+            if (c->low == c->seen) {
+                int first = at, from = nopen, k;    /* a whole group is open */
+
+                do {
+                    from--;
+                    if (open[from] < first)
+                        first = open[from];
+                } while (open[from] != at);
+                for (k = from; k < nopen; k++) {
+                    all[open[k]].open = 0;
+                    all[open[k]].group = first;
+                }
+                nopen = from;
+            }
+        }
+    }
+    /* In the file's order, so that the messages are too. */
+    for (i = n - 1; i >= 0; i--) {
+        FuncDef *f = &prog->funcs[i], *g = &prog->funcs[all[i].group];
+
+        f->group = g;
+        if (f != g) {
+            f->next = g->next;
+            g->next = f;
+        }
+        g->left++;
+        free(all[i].to);
+    }
+    free(all);
+    free(open);
+    free(path);
+}
+
+static int find_listed(const Listed *list, int n, const char *name)
+{
+    int i;
+
+    for (i = 0; i < n; i++)
+        if (strcmp(list[i].name, name) == 0)
+            return i;
+    return -1;
+}
+
+/* What g was found to touch is touched by f too, which calls it.  1 if
+ * anything was new. */
+static int add_touched(FuncDef *f, const FuncDef *g)
+{
+    const Decl *d = f->decl, *e = g->decl;
+    int i, at, more = 0;
+
+    for (i = 0; i < f->nreg_calls; i++) {
+        if (f->reg_calls[i] != g)
+            continue;
+        for (at = 0; at < e->nchanges; at++)
+            if (g->touched[e->changes[at]] && !f->touched[e->changes[at]])
+                more = f->touched[e->changes[at]] = 1;
+    }
+    for (i = 0; i < f->nvar_calls; i++) {
+        int k;
+
+        if (f->var_calls[i] != g)
+            continue;
+        for (k = 0; k < e->nuses; k++) {
+            at = find_listed(d->uses, d->nuses, e->uses[k].name);
+            if (g->read_uses[k] && at >= 0 && !f->read_uses[at])
+                more = f->read_uses[at] = 1;
+        }
+        for (k = 0; k < e->nchange_vars; k++) {
+            at = find_listed(d->change_vars, d->nchange_vars, e->change_vars[k].name);
+            if (g->wrote_changes[k] && at >= 0 && !f->wrote_changes[at])
+                more = f->wrote_changes[at] = 1;
+        }
+    }
+    return more;
+}
+
+static void solve_group(FuncDef *group)
+{
+    FuncDef *f;
+    int i, more;
+
+    do {
+        more = 0;
+        for (f = group; f != NULL; f = f->next) {
+            for (i = 0; i < f->nreg_calls; i++)
+                more |= add_touched(f, f->reg_calls[i]);
+            for (i = 0; i < f->nvar_calls; i++)
+                more |= add_touched(f, f->var_calls[i]);
+        }
+    } while (more);
+}
+
+/* The functions of f's group that list something none of them needs: the
+ * advice, as one of the lists alone would then be refused.  "" when it is
+ * only f.  WHICH: 0 a register, 1 a changed variable, 2 a used one. */
+static const char *all_lists(const FuncDef *f, int which, Reg r, const char *name)
+{
+    static char text[512];
+    const FuncDef *g;
+    const char *names[4];
+    int n = 0, i;
+    size_t at;
+
+    for (g = f->group; g != NULL; g = g->next) {
+        const Decl *d = g->decl;
+        int found = 0;
+
+        if (which == 0)
+            for (i = 0; i < d->nchanges; i++)
+                found |= d->changes[i] == r && !g->touched[r];
+        else if (which == 1)
+            found = (i = find_listed(d->change_vars, d->nchange_vars, name)) >= 0
+                    && !g->wrote_changes[i];
+        else
+            found = (i = find_listed(d->uses, d->nuses, name)) >= 0 && !g->read_uses[i];
+        if (found && n++ < 4)
+            names[n - 1] = d->name;
+    }
+    if (n < 2)
+        return "";
+    at = (size_t)snprintf(text, sizeof text, " of ");
+    for (i = 0; i < n && i < 4 && at < sizeof text; i++)
+        at += (size_t)snprintf(text + at, sizeof text - at, "%s%.80s",
+                               i == 0 ? "" : i == n - 1 ? " and " : ", ", names[i]);
+    if (n > 4 && at < sizeof text)
+        at += (size_t)snprintf(text + at, sizeof text - at, " and %d more", n - 4);
+    if (at < sizeof text)
+        snprintf(text + at, sizeof text - at, " together, as they call each other");
+    return text;
+}
+
+static void warn_vars(const char *path, const FuncDef *f)
+{
+    const Decl *d = f->decl;
+    int i;
+
+    if (strcmp(d->name, "start") == 0 || d->never_returns)
+        return;
     for (i = 0; i < d->nuses; i++)
-        if (!vw.read_uses[i] && !in_listed(d->change_vars, d->nchange_vars, d->uses[i].name))
-            warning_at(ctx->path, d->uses[i].line, "%s is in the uses of %s, but %s never "
-                       "reads it\nRemove it from the list.", d->uses[i].name, d->name,
-                       d->name);
+        if (!f->read_uses[i] && !in_listed(d->change_vars, d->nchange_vars, d->uses[i].name)) {
+            const char *all = all_lists(f, 2, REG_NONE, d->uses[i].name);
+
+            warning_at(path, d->uses[i].line, "%s is in the uses of %s, but %s never "
+                       "reads it\nRemove it from the list%s%s.", d->uses[i].name, d->name,
+                       d->name, *all ? "s" : "", all);
+        }
     for (i = 0; i < d->nchange_vars; i++)
-        if (!vw.wrote_changes[i])
-            warning_at(ctx->path, d->change_vars[i].line, "%s is in the changes of %s, but "
-                       "%s never changes it\nRemove it from the list, or move it to uses "
+        if (!f->wrote_changes[i]) {
+            const char *all = all_lists(f, 1, REG_NONE, d->change_vars[i].name);
+
+            warning_at(path, d->change_vars[i].line, "%s is in the changes of %s, but "
+                       "%s never changes it\nRemove it from the list%s%s, or move it to uses "
                        "if %s only reads it.", d->change_vars[i].name, d->name, d->name,
-                       d->name);
-    free(vw.read_uses);
-    free(vw.wrote_changes);
+                       *all ? "s" : "", all, d->name);
+        }
+}
+
+/* Registers listed in changes that did not need to be.  Inside a library, a
+ * contract may list registers for later versions. */
+static void warn_regs(const Program *prog, const FuncDef *f)
+{
+    const Decl *d = f->decl;
+    int i;
+
+    if (strcmp(d->name, "start") == 0 || d->never_returns || prog->is_library)
+        return;
+    for (i = 0; i < d->nchanges; i++) {
+        Reg r = d->changes[i];
+
+        if (!f->touched[r]) {
+            const char *all = all_lists(f, 0, r, NULL);
+
+            warning_at(prog->src->path, d->change_line[i], "%s is in the changes of %s, "
+                       "but %s never changes it\nRemove it from the list%s%s.",
+                       reg_names[r], d->name, d->name, *all ? "s" : "", all);
+        } else if (f->put_back[r]) {
+            warning_at(prog->src->path, d->change_line[i], "%s is in the changes of %s, "
+                       "but preserve or restore puts it back at every way out\n"
+                       "It can come off the list.", reg_names[r], d->name);
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -5258,7 +5645,24 @@ static void check_body(Program *prog, FuncDef *f)
     collect_locals(&ctx);
     check_block(&ctx, &f->body);
     check_vars(&ctx);
+    if (f->group->next == NULL)         /* alone: its lists are done */
+        warn_vars(ctx.path, f);
     regcheck_function(prog, f);
+    if (f->group->next == NULL) {
+        warn_regs(prog, f);
+    } else if (--f->group->left == 0) { /* the last one of its group */
+        FuncDef *g;
+
+        solve_group(f->group);
+        for (g = f->group; g != NULL; g = g->next) {
+            char **held = hold_warnings(NULL);
+
+            hold_warnings(held != NULL ? &g->warnings : NULL);
+            warn_vars(ctx.path, g);
+            warn_regs(prog, g);
+            hold_warnings(held);
+        }
+    }
     free(ctx.loops);
 }
 
@@ -5461,6 +5865,18 @@ static void check_public_types(Program *lib)
 #undef PRIVATE
 }
 
+static void mark_reached(const Block *b);
+
+static void mark_reached_in_cond(const Cond *c)
+{
+    int i;
+
+    if (test_call(c) != NULL)
+        mark_reached(test_call(c));
+    for (i = 0; i < c->nkids; i++)
+        mark_reached_in_cond(c->kids[i]);
+}
+
 /* Mark what a function calls in a library as reached, following copies
  * back to the library's own declaration. */
 static void mark_reached(const Block *b)
@@ -5481,6 +5897,8 @@ static void mark_reached(const Block *b)
                     (s->values[j].func->origin != NULL ? s->values[j].func->origin
                                                        : s->values[j].func)->reached = 1;
         }
+        if (s->cond != NULL)
+            mark_reached_in_cond(s->cond);
         mark_reached(&s->body);
         mark_reached(&s->other);
     }
@@ -5499,6 +5917,7 @@ static void check_names(Program *p)
     check_consts_and_data(p);
     if (p->is_library)
         check_public_types(p);
+    find_groups(p);
     p->checked_names = 1;
 }
 
@@ -5712,6 +6131,8 @@ static void names_in_value(Names *n, const DataValue *v)
         names_in_value(n, &v->values[i]);
 }
 
+static void names_in_block(Names *n, const Block *b);
+
 static void names_in_cond(Names *n, const Cond *c)
 {
     int i;
@@ -5719,8 +6140,12 @@ static void names_in_cond(Names *n, const Cond *c)
     if (c == NULL)
         return;
     if (c->kind == C_TEST) {
-        names_in_arg(n, &c->left, c->line);
-        names_in_arg(n, &c->right, c->line);
+        for (i = 0; i < 2; i++) {
+            if (c->call[i] != NULL)
+                names_in_block(n, c->call[i]);
+            else
+                names_in_arg(n, i == 0 ? &c->left : &c->right, c->line);
+        }
     }
     for (i = 0; i < c->nkids; i++)
         names_in_cond(n, c->kids[i]);
