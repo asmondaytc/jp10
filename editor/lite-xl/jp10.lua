@@ -21,9 +21,8 @@
 --
 --  The editor never works out JP10's rules itself: names, types and registers
 --  come from jp10.  It never changes your text, except what you type at the
---  declare key.  It works without nasmkit, and both work when installed
---  together: every JP10 command applies only to .j10 files and JP10's own
---  panels, and is put in front of nasmkit's on the keys they share.
+--  declare key.  Every JP10 command applies only to .j10 files and JP10's own
+--  panels, and is put in front of others on its key.
 --
 --  Settings (in your init.lua):
 --      config.plugins.jp10.jp10 = "/path/to/jp10"   default: the jp10 next to

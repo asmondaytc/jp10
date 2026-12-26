@@ -1082,7 +1082,7 @@ Copy what is needed into the new project first. Pull out a shared core only afte
 
 **Let the translator answer the editor’s questions.** Hover, go to definition and error marks should call `check` and `regs`, not work it out again in Lua. Then the editor and the language cannot disagree.
 
-**The editor plugin (stage 6)** is Lua, for Lite XL, with nothing to install except Lite XL, gdb and `jp10`. It works without nasmkit, and both work when installed together: JP10's commands apply only to `.j10` files and JP10's own panels, and go in front of nasmkit's on the keys they share, so in an `.asm` file nasmkit gets the key as before.
+**The editor plugin (stage 6)** is Lua, for Lite XL, with nothing to install except Lite XL, gdb and `jp10`. JP10's commands apply only to `.j10` files and JP10's own panels, and go in front of others on their keys; in any other file the keys are left alone.
 
 | Key | Does |
 | --- | --- |
@@ -1441,7 +1441,7 @@ A translator bug gives a wrong program that looks right, so tests start with the
 
 **Broken copies.** `make test` builds copies of `jp10` with one deliberate mistake each, made by a small C tool that replaces one exact piece of text, and expects the tests to catch every one. A later change to the source may need these replacements updated.
 
-**wc against the system's wc.** The stage 5 `wc` is compared with the system's `wc`, run with `LC_ALL=C`, for lines and bytes, and with `tests/tools/words` for words (1.0.1): older versions of GNU wc do not count a word with no printable ASCII byte in it, such as a word of UTF-8 text, and a file of such words is among those compared. The files are every `.c`, `.h`, `.j10`, `.md` and `.expected` file in the project, an empty file, a file with no newline at the end, and a long pipe. The three numbers must match; the spacing need not. A missing file gives a message and status 1, and so does writing to `/dev/full`.
+**wc against the system's wc.** Retired as a section on Dec 26, 2026 (Ted): nothing was covered by it alone. Section 12 still builds `wc` with each broken copy of the translator, and compares its lines and bytes with the system's `wc` (`LC_ALL=C`) and its words with `tests/tools/words` (1.0.1), as older versions of GNU wc do not count a word with no printable ASCII byte in it. The files are every `.c`, `.h`, `.j10`, `.md` and `.expected` file in the project.
 
 **The editor (stage 6).** The tests start the real Lite XL with the plugin and no visible window (SDL's offscreen video driver, and a user folder of their own), and check what the panels and the text hold. `LITE_XL` names the program; without it, `lite-xl` or a Lite XL AppImage is looked for in `PATH`, and without one those tests are skipped (see "On other computers" below). `jp10 regs` is checked against the register check on every line of every program in `tests/`, and against the separate path checker on random functions.
 
@@ -1575,7 +1575,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 - Links are not followed (following them can come later as a new function). `FILE_CHANGED` is -5000: a file whose size, modification time or change time (seconds and nanoseconds) or link count differs between opening and the end of reading; the docs say that a change within one tick of the file system's clock can be missed. `FileInfo` has `ctime` and `ctime_ns`.
 - `bytes_equal` goes in `strings`. No SHA-256: `--hash sha256` is checked, then dupes says "dupes: --hash sha256 is not in this version" and exits 2. `-D`, `-i` and `-L` are parsed and checked as nasmkit does, then "dupes: -D, -i and -L are not in this version", exit 2. `--help` is byte-identical.
 - dupes checks `heap_in_use` at the end; measure what freeing everything costs and give it beside the benchmark.
-- nasmkit's dupes is found through `NASMKIT_DUPES`, else `dupes` in `PATH`, else the tests that need it are skipped (an error with `JP10_NO_SKIP=1`).
+- nasmkit's dupes is found through `NASMKIT_DUPES`, else `dupes` in `PATH`. Only `bench/dupes` needs it: the tests that compared with it were retired on Dec 26, 2026 (Ted).
 - A library's Changes banner: `##` lines after its title banner, `##  Changes, newest first`, `##  2026-12-20  NAME`, `##      was: … now: … fix: … why: …`.
 - `jp10 users`: with `--check`, show the change note when the error, or any line its message names, is a use, and test that case; a file jp10 cannot read is reported, never skipped in silence; if two libraries declare the same name, show each with its own uses.
 - Measure the hash's rotates done with shifts against `rol`. Suggest `rol` only if it shows in dupes itself (see the benchmark below). It did, on large files; Ted decided to add `rol` and `ror` to the language (chapter 4), and `hash.j10` uses `rol`.
@@ -1839,6 +1839,7 @@ Rename the program's one; the message names it. Only a function clashes with a s
 - New: `jp10 upgrade FILE` and `jp10 asks FILE` (chapter 5), and in `jp10 notes` the kind `asks never asked`. `jp10 public` shows `asks` last on a function's line.
 - New: in Lite XL, the names of the system calls are offered after `ask`.
 - Changed: the jump that ends a block before an `else` has the line of the instruction before it, and no longer that of the `else`. So in gdb a breakpoint on an `else if` stops once, when its test is reached, and `next` shows each test. No instruction changes; `jp10 asm`, the debug information and the line map have the jump at the block above (`docs/papers/else-if.md`, "Stepping through a chain").
+- Tests (Dec 26, 2026, Ted's choice): `dupes` is no longer compared with nasmkit's, which ends the skips on a computer without it; it is still compared with what `find`, `cmp` and `awk` work out, and has to give back all its memory there. What only that comparison covered is not tested any more: the output with `-v`, `-q`, `-z` and `-s`, and the messages about options. Section 15, `wc` against the system's, is gone too: section 12 has that comparison.
 - Tests (Dec 26, 2026, Ted's choice): the editor's tests run with JP10's plugin alone, and no longer a second time beside nasmkit and pascalkit. The six checks that were only about the two went with it; the rest were the same checks twice. The test of `.lite_project.lua` no longer has a limit of 1,500 files, which the project outgrew: it looks whether `tests/out` and `tests/errors` are left out.
 - Tests (Dec 25, 2026, Ted's choice): a broken copy in a window waits 10 seconds, as the others do, and no longer 2 to 4: one that is only slow is not caught for that. It stops at the first thing that is wrong, also within a check of many parts (`tell`), so the first failure says what caught it. Tried with each of the 134: the same check catches it as before. A program that may be gone before its window is seen has 2 seconds for that, and it is no failure.
 

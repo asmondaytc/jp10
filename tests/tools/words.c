@@ -1,6 +1,6 @@
 /*
- * words.c - count words the way tests/wc.j10 does, for the wc test
- * (chapter 13).  It shares no code with jp10.
+ * words.c - count words the way tests/wc.j10 does, for the comparison
+ * of wc in section 12 (chapter 13).  It shares no code with jp10.
  *
  *   words [FILE]        (standard input without FILE)
  *

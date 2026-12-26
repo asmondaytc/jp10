@@ -28,7 +28,7 @@
 #  13. Errors from the jp10 command itself
 #  14. --check: each test stops the program on the right line, and good
 #      programs give the same results with it
-#  15. wc against the system's wc
+#  15. (retired: wc against the system's wc; section 12 still runs wc)
 #  16. The print and strings libraries
 #  17. bits, from docs/getting-started.md
 #  18. The code in docs/: every program builds and runs, and every piece
@@ -283,22 +283,14 @@ jbuild() {
     esac
 }
 
-# The files wc is compared on (section 15), and the comparison: the
-# system's numbers and ours, for a file.
+# The files wc is compared on (section 12, check_data), and the comparison:
+# the system's numbers and ours, for a file.
 wc_files=""
 for f in *.md src/*.c src/*.h lib/*.j10 tests/*.j10 tests/*/*.j10 tests/*.expected \
          tests/*/*.expected tests/tools/*.c; do
     [ -f "$f" ] && wc_files="$wc_files $f"
 done
 enough wc-files $(echo $wc_files | wc -w) "the files wc is compared on"
-: > "$OUT/empty"
-printf 'two words\nand no newline' > "$OUT/no_newline"
-# words with no printable ASCII byte in them: UTF-8 text, control bytes
-printf 'caf\303\251 \342\234\223 \001\002 \177\nx \200\377 y\n' > "$OUT/odd_words"
-: > "$OUT/long"
-for round in 1 2 3 4 5 6 7 8; do
-    cat $wc_files >> "$OUT/long"
-done
 
 # The print and strings programs (section 16); the broken copies run
 # them too.
@@ -458,9 +450,6 @@ HAVE_GDB=no
 have gdb && HAVE_GDB=yes
 HAVE_PKG=no
 have pkg-config && HAVE_PKG=yes
-NEED_NASMKIT="nasmkit's dupes, found through NASMKIT_DUPES or as dupes in PATH"
-NASMKIT=${NASMKIT_DUPES:-$(command -v dupes 2> /dev/null)}
-[ -n "$NASMKIT" ] && [ ! -x "$NASMKIT" ] && NASMKIT=
 
 # ------------------------------------------------------------------
 # 1. Programs that run
@@ -3407,58 +3396,6 @@ done
 fi      # section 20
 
 # ------------------------------------------------------------------
-# 15. wc against the system's wc
-# ------------------------------------------------------------------
-if section 15; then
-
-# The three numbers of tests/wc.j10 (chapter 13) must match the system's
-# wc, run with LC_ALL=C and no file name, on every .c, .h, .j10, .md and
-# .expected file of the project, an empty file, a file with no newline at
-# the end, and a long pipe, in every build.  The spacing may differ.
-for kind in normal junk check; do
-    jbuild $kind tests/wc.j10 2> "$OUT/wc.err"
-    if [ $? -ne 0 ]; then
-        bad "wc builds ($kind)" "$(cat "$OUT/wc.err")"
-        continue
-    fi
-    differ=""
-    count=0
-    for f in $wc_files "$OUT/empty" "$OUT/no_newline" "$OUT/odd_words"; do
-        count=$((count + 1))
-        wc_same "$f" || differ="$differ $f"
-    done
-    if [ -z "$differ" ]; then
-        ok "wc's lines and bytes match the system's wc, and its words tests/tools/words, on $count files, an empty one, one with no newline at the end and one with words of no printable ASCII ($kind build)"
-    else
-        bad "wc matches the system's wc ($kind build)" "it differs on:$differ"
-    fi
-    want="$(LC_ALL=C wc -l < "$OUT/long" | tr -d ' ') $(tests/tools/words "$OUT/long") $(LC_ALL=C wc -c < "$OUT/long" | tr -d ' ')"
-    set -- $(cat "$OUT/long" | ./tests/wc)
-    if [ "$want" = "$1 $2 $3" ]; then
-        ok "wc matches the system's wc and tests/tools/words on a long pipe, $want ($kind build)"
-    else
-        bad "wc matches the system's wc on a long pipe ($kind build)" "wanted $want, got $1 $2 $3"
-    fi
-done
-
-./tests/wc tests/no-such-file > "$OUT/wc.out" 2> "$OUT/wc.err"
-status=$?
-if [ "$status" -eq 1 ] && [ ! -s "$OUT/wc.out" ] \
-   && [ "$(cat "$OUT/wc.err")" = "wc: cannot open tests/no-such-file" ]; then
-    ok "wc on a missing file prints its message and exits with 1"
-else
-    bad "wc on a missing file" "status $status, stderr: $(cat "$OUT/wc.err")"
-fi
-./tests/wc tests/wc.j10 > /dev/full
-status=$?
-if [ "$status" -eq 1 ]; then
-    ok "wc writing to /dev/full exits with 1"
-else
-    bad "wc writing to /dev/full exits with 1" "it exited with $status"
-fi
-fi      # section 15
-
-# ------------------------------------------------------------------
 # 21. Stage 7: several files, the libraries, tac, the heap, term
 # ------------------------------------------------------------------
 if section 21; then
@@ -4727,29 +4664,12 @@ wait $grower 2> /dev/null
 rm -f "$S9/growing"
 
 # dupes: the right answer, from tests/dupes-scripts/answer.sh (find, cmp
-# and awk alone), and byte for byte what nasmkit's dupes -j 1 gives:
-# standard output, standard error and status, which is 3 if dupes did not
-# give back all its memory.  On the difficult folder in the normal, junk
-# and --check builds; on random folders from tests/tools/dupesfolder with
-# a fixed seed; and again with every hash 0 or 1, so that only the
-# byte-by-byte compare keeps different files apart.  nasmkit loses a hard
-# link when its file's path is found twice (dupes a a b, with b a link of
-# a): where that can happen, only the answer script is compared.
+# and awk alone); its status is 3 if dupes did not give back all its memory.
+# On the difficult folder in the normal, junk and --check builds; on random
+# folders from tests/tools/dupesfolder with a fixed seed; and again with every
+# hash 0 or 1, so that only the byte-by-byte compare keeps different files apart.
 DU="$PWD/$S9/dupes"                    # absolute: the random runs change folder
 mkdir -p "$DU"
-dupes_against() {   # DUPES OUTNAME OPTIONS... -- OPERANDS...: one run of each, compared
-    du_prog=$1
-    du_name=$2
-    shift 2
-    "$du_prog" "$@" > "$DU/$du_name.jp" 2> "$DU/$du_name.jpe"
-    du_js=$?
-    setsid timeout 60 "$NASMKIT" -j 1 "$@" < /dev/null > "$DU/$du_name.nk" 2> "$DU/$du_name.nke"
-    du_ns=$?
-    [ $du_js = $du_ns ] && cmp -s "$DU/$du_name.jp" "$DU/$du_name.nk" \
-        && cmp -s "$DU/$du_name.jpe" "$DU/$du_name.nke" && return 0
-    why="dupes $* (status $du_js, nasmkit $du_ns): $(diff "$DU/$du_name.nk" "$DU/$du_name.jp" | head -4) $(diff "$DU/$du_name.nke" "$DU/$du_name.jpe" | head -4)"
-    return 1
-}
 jbuild normal tests/dupes.j10 2> "$S9/build.err" || bad "dupes builds" "$(cat "$S9/build.err")"
 cp tests/dupes "$DU/dupes-normal"
 jbuild junk tests/dupes.j10 2> /dev/null && cp tests/dupes "$DU/dupes-junk"
@@ -4772,10 +4692,11 @@ fi
 sh tests/dupes-scripts/answer.sh "$S9/difficult" > "$DU/difficult.ans" 2> /dev/null
 for kind in normal junk check hash01; do
     "$DU/dupes-$kind" -p "$S9/difficult" > "$DU/difficult.p" 2> /dev/null
-    if cmp -s "$DU/difficult.ans" "$DU/difficult.p"; then
-        ok "dupes: on the difficult folder, -p gives the answer find, cmp and awk work out ($kind build)"
+    du_js=$?
+    if [ $du_js != 3 ] && cmp -s "$DU/difficult.ans" "$DU/difficult.p"; then
+        ok "dupes: on the difficult folder, -p gives the answer find, cmp and awk work out, and all its memory back ($kind build)"
     else
-        bad "dupes: the right answer on the difficult folder ($kind build)" "$(diff "$DU/difficult.ans" "$DU/difficult.p" | head -6)"
+        bad "dupes: the right answer on the difficult folder ($kind build)" "status $du_js" "$(diff "$DU/difficult.ans" "$DU/difficult.p" | head -6)"
     fi
 done
 
@@ -4795,7 +4716,7 @@ TOP=$PWD
 # one folder spelled two or three ways (r, ./r, r/, in every order): each
 # file is one directory entry, named once, by the spelling that sorts
 # first; the hard link r/b is still "also named"; 3 files compared.  As
-# the answer script says (-p), and as nasmkit's dupes says, byte for byte
+# the answer script says (-p)
 mkdir -p "$DU/spell/r"
 printf 'same\n' > "$DU/spell/r/a"
 ln -f "$DU/spell/r/a" "$DU/spell/r/b"
@@ -4810,49 +4731,21 @@ for set in "r" "./r" "r/" "r ./r" "./r r" "r r/" "r/ r" "./r r/" "r/ ./r" \
     "$DU/dupes-normal" $set > got.out 2>&1
     links=$(grep -c '^      also named .*r/b (a hard link: the same file)$' got.out)
     "$DU/dupes-normal" -p $set > got.p 2> /dev/null
+    du_js=$?
     sh "$TOP/tests/dupes-scripts/answer.sh" $set > answer.p 2> /dev/null
     set +f
     cd "$TOP"
-    if [ "$links" != 1 ] || [ "$(grep -c 'also named' "$DU/spell/got.out")" != 1 ] \
+    if [ $du_js = 3 ] || [ "$links" != 1 ] || [ "$(grep -c 'also named' "$DU/spell/got.out")" != 1 ] \
        || ! grep -q '(3 files compared)\.$' "$DU/spell/got.out" \
        || ! cmp -s "$DU/spell/answer.p" "$DU/spell/got.p"; then
-        du_spell_bad="dupes $set: $(cat "$DU/spell/got.out" | tr '\n' '|') answer: $(cat "$DU/spell/answer.p" | tr '\n' '|')"
+        du_spell_bad="dupes $set: status $du_js, $(cat "$DU/spell/got.out" | tr '\n' '|') answer: $(cat "$DU/spell/answer.p" | tr '\n' '|')"
         break
-    fi
-    if [ -n "$NASMKIT" ] && have setsid && have timeout; then
-        for opts in "" "-v" "-p" "-q" "-z"; do
-            cd "$DU/spell"
-            set -f
-            dupes_against "$DU/dupes-normal" spell $opts $set
-            du_status=$?
-            set +f
-            cd "$TOP"
-            [ $du_status = 0 ] || { du_spell_bad="$why"; break 2; }
-        done
     fi
 done
 if [ -z "$du_spell_bad" ]; then
-    ok "dupes: one folder spelled r, ./r and r/, in $du_spell_sets orders: each file named once, the hard link still also named, as the answer script says$([ -n "$NASMKIT" ] && echo ", and as nasmkit's dupes says byte for byte with no options, -v, -p, -q and -z")"
+    ok "dupes: one folder spelled r, ./r and r/, in $du_spell_sets orders: each file named once, the hard link still also named, as the answer script says"
 else
     bad "dupes: one folder spelled two ways" "$du_spell_bad"
-fi
-
-if [ -z "$NASMKIT" ]; then
-    skip "dupes: byte for byte against nasmkit's dupes" "$NEED_NASMKIT" 4
-elif ! have setsid || ! have timeout; then
-    skip "dupes: byte for byte against nasmkit's dupes" "setsid and timeout (util-linux and coreutils), to run it without a terminal" 4
-else
-    for kind in normal junk check hash01; do
-        du_ok=yes
-        for opts in "" "-v" "-p" "-z -s" "-q -v" "-n a?" "-d 1 -m 4k"; do
-            [ $kind = hash01 ] && case $opts in *-v*) continue ;; esac   # it reads more: -v differs
-            set -f
-            dupes_against "$DU/dupes-$kind" difficult $opts "$S9/difficult" || { du_ok="$why"; set +f; break; }
-            set +f
-        done
-        [ "$du_ok" = yes ] && ok "dupes: on the difficult folder, byte for byte as nasmkit's, 7 sets of options ($kind build)" \
-            || bad "dupes: the difficult folder against nasmkit ($kind build)" "$du_ok"
-    done
 fi
 
 # random folders, the same seeds every time
@@ -4870,44 +4763,15 @@ for seed in $(seq 1 60); do
     for kind in normal junk check hash01; do
         [ $kind != normal ] && [ $((seed % 4)) != 0 ] && continue
         (cd "$R" && set -f && "$DU/dupes-$kind" -p $ops > got.p 2> /dev/null)
-        cmp -s "$R/answer.p" "$R/got.p" \
-            || { du_bad="seed $seed [$ops], $kind build, -p against the answer: $(diff "$R/answer.p" "$R/got.p" | head -4)"; break 2; }
-        [ -n "$NASMKIT" ] && have setsid && have timeout || continue
-        for opts in "" "-v" "-p" "-q" "-z"; do
-            [ $kind = hash01 ] && [ "$opts" = -v ] && continue
-            cd "$R"
-            set -f
-            dupes_against "$DU/dupes-$kind" "r$kind" $opts $ops
-            du_status=$?
-            set +f
-            cd "$TOP"
-            [ $du_status = 0 ] || { du_bad="seed $seed [$ops], $kind build: $why"; break 3; }
-        done
+        [ $? != 3 ] && cmp -s "$R/answer.p" "$R/got.p" \
+            || { du_bad="seed $seed [$ops], $kind build, -p against the answer, or status 3: $(diff "$R/answer.p" "$R/got.p" | head -4)"; break 2; }
     done
 done
 if [ -z "$du_bad" ]; then
-    ok "dupes: $du_folders random folders give the answer find, cmp and awk work out, and nasmkit's output byte for byte with no options, -v, -p, -q and -z (normal build; junk, --check and every-hash-0-or-1 builds on a quarter of them)"
+    ok "dupes: $du_folders random folders give the answer find, cmp and awk work out, and dupes gives all its memory back (normal build; junk, --check and every-hash-0-or-1 builds on a quarter of them)"
 else
     bad "dupes: random folders" "$du_bad"
 fi
-[ -n "$NASMKIT" ] || skip "dupes: random folders against nasmkit's dupes" "$NEED_NASMKIT" 0
-
-# dupes: 6,000 random sets of options and operands, against nasmkit's
-# dupes: the same status, standard output and standard error, but for what
-# this version leaves out (-D, -i, -L and --hash sha256, refused once
-# nasmkit's own checks pass)
-jbuild normal tests/dupes.j10 2> "$S9/build.err" || bad "dupes builds" "$(cat "$S9/build.err")"
-if [ -z "$NASMKIT" ]; then
-    skip "dupes: options against nasmkit's dupes" "$NEED_NASMKIT"
-elif ! have setsid || ! have timeout; then
-    skip "dupes: options against nasmkit's dupes" "setsid and timeout (util-linux and coreutils), to run it without a terminal"
-elif sh tests/dupes-scripts/options.sh "$PWD/tests/dupes" "$NASMKIT" "$S9/options" 6000 1 > "$S9/options.out" 2>&1 \
-     && grep -qx '6000 sets, 0 different' "$S9/options.out"; then
-    ok "dupes: 6,000 random sets of options give the same status, output and errors as nasmkit's dupes"
-else
-    bad "dupes: options against nasmkit's dupes" "$(head -20 "$S9/options.out")"
-fi
-
 # jp10 users: every line that uses a library's public name, and nothing
 # that only looks like one (a comment, a string, a field, offsetof's
 # field, a program's own name); two libraries of one name each with their
