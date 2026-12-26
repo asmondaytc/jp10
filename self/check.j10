@@ -651,8 +651,10 @@ struct  Spot {
             put_back: i64[REG_N]         # but has back at every way out
             read_at: *i64                # each uses entry: it is read
             wrote_at: *i64               # each changes variable: it is written
+            asked_at: *i64               # each asks entry: it is asked for
             reg_calls: MemberList        # the calls inside the group, for registers
             var_calls: MemberList        # and for variables, callbacks for C too
+            ask_calls: MemberList        # and for asks, the same
             msg: *u8                     # in a library: its warnings so far
         }
         # The walk of one function.  fit_old is the notes from before fit
@@ -1896,9 +1898,14 @@ functions
     ask_block(rdi w: *UsesWalk, rsi b: *Block)
         changes hit_lib, rax, rcx, rdx, rsi, rdi, r11, grown, r8, r9, r10
         uses    growing
-    check_asks(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef)
-        changes hit_lib, hold_buf, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, nnotes, note_room, note_list, grown
-        uses    hold_on, growing
+    # The names it finds missing are an error; those that nothing asks for wait for
+    # warn_asks, as those of a group are only known together.
+    check_asks(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx m: *Member)
+        changes hit_lib, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, grown
+        uses    growing
+    warn_asks(rdi p: *Prog, rsi m: *Member)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, hold_buf, nnotes, note_room, note_list
+        uses    hold_on
     text_order(rdi a: reads *u8, rsi b: reads *u8)
         returns rax d: i64
         changes rcx, rsi, rdi, r11
@@ -2034,8 +2041,11 @@ functions
     add_vars(rdi m: *Member, rsi g: *Member)
         returns rax more: i64
         changes rcx, rdx, rsi, rdi, r8, r9
+    add_asks(rdi m: *Member, rsi g: *Member)
+        returns rax more: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10
     solve_group(rdi first: *Member)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9
+        changes rax, rcx, rdx, rsi, rdi, r8-r10
     lists_unneeded(rdi m: *Member, rsi which: i64, rdx r: i64, rcx name: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi
@@ -2052,7 +2062,7 @@ functions
         uses    hold_on, word_names, word_kinds
     warn_group(rdi p: *Prog, rsi first: *Member, rdx now: *Member)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, hold_buf, nnotes, note_room, note_list
-        uses    hold_on, word_names, word_kinds
+        uses    hold_on, word_names, word_kinds, askcall_on
     check_vars(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx m: *Member)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -18877,7 +18887,11 @@ function place_funcs {
                 mov at.group, first via rcx
                 mov first, at
                 if at.next = 0 { call warn_vars(prog, m) }      # alone: its lists are done
-                if askcall_on = 1 { call check_asks(prog, dc, fn) }
+                if askcall_on = 1 {
+                    call check_asks(prog, dc, fn, m)
+                    mov first, at
+                    if at.next = 0 { call warn_asks(prog, m) }
+                }
                 call regcheck_function(prog, fn, dc, m)
                 mov first, at
                 if at.next = 0 {
@@ -21074,7 +21088,7 @@ function ask_for {
             lea rows[i], one
             mov eq(one.name, name), y
             if y != 0 {
-                if w0.prog = growing { return }
+                if w0.prog = growing || w0.counts = 0 { return }
                 mov w0.read_at, flags
                 mov 1, flags[i]
                 return
@@ -21116,6 +21130,10 @@ function ask_apply {
           rax y : i64
           rcx one : *Listed
           rcx home0 : *Prog
+          rax mine : *Member
+          rax inside : *Member
+          rsi other : *Member
+          rdi calls : *MemberList
     stack line0 : i64
 
     preserve rbx, r12, r13 {
@@ -21123,10 +21141,18 @@ function ask_apply {
         mov cal, cal0
         mov line, line0
         mov home, home0
-        if cal0 = w0.dcl { return }
         if home0 != 0 {
             mov begins(home0.path, lib_dir), y
             if y != 0 { return }
+        }
+        # Inside the group, what it lists does not count yet.
+        mov in_group(w0.mem, cal0), inside
+        if inside != 0 {
+            mov inside, other
+            mov 0, w0.counts
+            mov w0.mem, mine
+            lea mine.ask_calls, calls
+            call add_member(calls, other)
         }
         mov cal0, w0.by
         mov 0, i
@@ -21139,6 +21165,7 @@ function ask_apply {
             inc i
         }
         mov 0, w0.by
+        mov 1, w0.counts
     }
 }
 
@@ -21641,31 +21668,29 @@ function asm_kernel {
 function check_asks {
     regs rbx p0 : *Prog
           r12 d0 : *Decl
-          r13 i : i64
-          r14 one : *Listed
+          r13 m0 : *Member
           rax raw : *u8
           rax y : i64
-          rax flags : *i64
-          rax rows : *Listed
           rdi wp : *UsesWalk
           rsi bp : *Block
           rsi n : i64
           rax fp : *FuncDef
-          r15 bs : *StrBuf
     stack f0 : *FuncDef
-          sb : StrBuf
           wk : UsesWalk
 
-    preserve rbx, r12-r15 {
+    preserve rbx, r12, r13 {
         mov p, p0
         mov d, d0
         mov f, f0
-        mov eq(d0.name, "start"), y
-        if y != 0 || d0.never_returns != 0 { return }
+        mov m, m0
+        mov lists_nothing(d0), y
+        if y != 0 { return }
         lea wk, wp
         call zero_bytes(wp as *u8, sizeof(UsesWalk))
         mov p0, wk.prog
         mov d0, wk.dcl
+        mov m0, wk.mem
+        mov 1, wk.counts
         mov p0.path, wk.path via rax
         mov d0.nasked, n
         imul 8, n
@@ -21673,6 +21698,7 @@ function check_asks {
         mov heap_alloc(n), raw
         if raw = 0 { call stop() }
         mov raw as *i64, wk.read_at
+        if m0 != 0 { mov raw as *i64, m0.asked_at }
         mov d0.nasked, n
         imul 8, n
         call zero_bytes(raw, n)
@@ -21680,12 +21706,33 @@ function check_asks {
         mov f0, fp
         lea fp.body, bp
         call ask_block(wp, bp)
-        if p0 = growing { return }
+    }
+}
+
+# What is in its asks, and it was not found to ask for.
+function warn_asks {
+    regs rbx p0 : *Prog
+          r12 d0 : *Decl
+          r13 i : i64
+          r14 one : *Listed
+          r15 bs : *StrBuf
+          rbp m0 : *Member
+          rax y : i64
+          rax flags : *i64
+          rax rows : *Listed
+    stack sb : StrBuf
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, p0
+        mov m, m0
+        mov m0.decl, d0
+        mov lists_nothing(d0), y
+        if y != 0 { return }
         mov 0, i
         loop {
             cmp d0.nasked, i
             jge break
-            mov wk.read_at, flags
+            mov m0.asked_at, flags
             if flags[i] = 0 {
                 mov d0.asked, rows
                 lea rows[i], one
@@ -21697,7 +21744,9 @@ function check_asks {
                 call buf_add(bs, d0.name)
                 call buf_add(bs, ", but ")
                 call buf_add(bs, d0.name)
-                call buf_add(bs, " never asks for it\n    Remove it from the list.  What JP10's own libraries ask for is not listed.\n")
+                call buf_add(bs, " never asks for it\n    Remove it from the list")
+                call put_lists(bs, m0, 3, 0, one.name)
+                call buf_add(bs, ".  What JP10's own libraries ask for is not listed.\n")
                 call note_warn(p0.path, one.line, sb.p)
                 call add_note(p0, one.line, N_ASKS, i, one.name, d0)
             }
@@ -22204,6 +22253,21 @@ function add_vars {
     }
 }
 
+# And the same for its asks.
+function add_asks {
+    regs r9 list : *Listed
+          r10 k : i64
+          rcx to : *i64
+          r8 d : *Decl
+
+    mov m.asked_at, to
+    mov m.decl, d
+    mov d.asked, list
+    mov d.nasked, k
+    mov g.decl, d
+    mov add_marks(g.asked_at, d.asked, d.nasked, to, list, k), more
+}
+
 function solve_group {
     regs rbx m : *Member
           r12 i : i64
@@ -22238,6 +22302,16 @@ function solve_group {
                     mov m.var_calls.at, row
                     mov row[i] as *Member, g
                     mov add_vars(m, g), y
+                    or y, more
+                    inc i
+                }
+                mov 0, i
+                loop {
+                    cmp m.ask_calls.n, i
+                    jge break
+                    mov m.ask_calls.at, row
+                    mov row[i] as *Member, g
+                    mov add_asks(m, g), y
                     or y, more
                     inc i
                 }
@@ -22277,6 +22351,9 @@ function lists_unneeded {
         if which = 1 {
             mov find_listed(d.ch_vars, d.nch_vars, name), k
             mov m0.wrote_at, marks
+        } else if which = 3 {
+            mov find_listed(d.asked, d.nasked, name), k
+            mov m0.asked_at, marks
         } else {
             mov find_listed(d.used, d.nused, name), k
             mov m0.read_at, marks
@@ -22517,6 +22594,7 @@ function warn_group {
             je break
             mov g.msg, hold_buf via rax
             call warn_vars(prog, g)
+            if askcall_on = 1 { call warn_asks(prog, g) }
             call warn_regs(prog, g)
             mov hold_buf, g.msg via rax
             mov g.next, g
@@ -39988,7 +40066,7 @@ function upgrade_report {
                 mov find_decl(p0, fd.name), d
                 mov p0.body, bodies
                 mov bodies[i], fd
-                call check_asks(p0, d, fd)
+                call check_asks(p0, d, fd, 0)
                 inc i
             }
             cmp 0, grown

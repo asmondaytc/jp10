@@ -1068,6 +1068,94 @@ printf 'program p\nuse print\n\nfunctions\n    start()\n\ncode\nfunction start {
 on "$tr" check p.j10 > out 2> err
 is "an old call in lib/" "0" "$?$(cat err)"
 
+# Functions that call each other: two lists are not each other's reason
+cat > top << 'END'
+program p
+
+functions
+    even(rdi n: i32)
+        changes rax, rcx, rdi, r11
+        asks    close
+    odd(rdi n: i32)
+        changes rax, rcx, rdi, r11
+        asks    close
+    start()
+
+code
+function even {
+    if n = 0 { return }
+    dec n
+    call odd(n)
+}
+function odd {
+    BODY
+    dec n
+    call even(n)
+}
+function start {
+    call even(4)
+    ask exit(0)
+}
+END
+# circle NAME BODY WANT: what is said of asks when BODY is in odd
+circle() {
+    B=$2 awk '$0 == "    BODY" { print ENVIRON["B"]; next } { print }' top > p.j10
+    on "$tr" check p.j10 > out 2> err
+    is "a circle: $1" "$3" "$(grep -A 1 'is in the asks of\|which asks' err | grep -v '^--$')"
+}
+circle "nobody asks" "    if n = 0 { return }" "p.j10:6: warning: close is in the asks of even, but even never asks for it
+    Remove it from the lists of even and odd together, as they call each other.  What JP10's own libraries ask for is not listed.
+p.j10:9: warning: close is in the asks of odd, but odd never asks for it
+    Remove it from the lists of even and odd together, as they call each other.  What JP10's own libraries ask for is not listed."
+on "$tr" notes p.j10 > out 2> err
+is "a circle: the notes" "p.j10:6: asks never asked: close
+p.j10:9: asks never asked: close" "$(grep asks out)$(cat err)"
+circle "one asks" "    if ask close(n) = 0 { return }" ""
+circle "an asm block asks" "    asm asks close {
+        nop
+    }" ""
+sed -i 's/^    start()$/    out(rdi n: i32)\n        changes rax, rcx, rdi, r11\n        asks    close\n&/; s/^function start {$/function out { mov ask close(n), _ }\n&/' top
+circle "one outside asks" "    call out(n)" ""
+circle "one outside asks, in a test" "    call out(n)
+    if n = 0 { return }" ""
+sed 's/^        asks    close$/&, dup/' top > two && mv two top
+sed -i 's/^function out { mov ask close(n), _ }$/function out {\n    mov ask close(n), _\n    mov ask dup(n), _\n}/' top
+circle "a list only one needs less of" "    if ask close(n) = 0 { return }" "p.j10:6: warning: dup is in the asks of even, but even never asks for it
+    Remove it from the lists of even and odd together, as they call each other.  What JP10's own libraries ask for is not listed.
+p.j10:9: warning: dup is in the asks of odd, but odd never asks for it
+    Remove it from the lists of even and odd together, as they call each other.  What JP10's own libraries ask for is not listed."
+# What is missing is an error inside a group as well
+sed -i '0,/^        asks    close, dup$/{/^        asks    close, dup$/d}' top
+circle "a name one list lacks" "    if ask close(n) = 0 { return }" "p.j10:18: error: even calls odd, which asks for close, but close is not in the asks of even
+    Add a line to even: asks close"
+
+# Random circles: tests/lists/random.awk, where each register of a list, and of an asm
+# block, stands for a system call as well.  Then the warnings about asks are those about
+# registers, function by function, with the same lists.
+circles=0
+for seed in $(seq 1 "${KTEST_CIRCLES:-60}"); do
+    awk -v seed="$seed" -v dir="$t" -f "$root/tests/lists/random.awk"
+    awk 'BEGIN { n = split("rdi getpid rcx getuid r8 getppid rsi fork rdx fsync r9 dup r10 close r11 unlink rax lseek", w, " ")
+            for (i = 1; i < n; i += 2) as[w[i]] = w[i + 1] }
+        { print }
+        # one line for the registers of a contract, below it
+        /^        changes / { k = split(substr($0, 17), e, /, */); s = ""
+            for (i = 1; i <= k; i++) if (e[i] in as) s = s (s == "" ? "" : ", ") as[e[i]]
+            if (s != "") print "        asks    " s }' "$t/p.j10" |
+    awk 'BEGIN { n = split("rdi getpid rcx getuid r8 getppid rsi fork rdx fsync r9 dup r10 close r11 unlink rax lseek", w, " ")
+            for (i = 1; i < n; i += 2) as[w[i]] = w[i + 1] }
+        /^    asm changes / && $3 in as { sub(/ \{$/, " asks " as[$3] " {") } { print }' > p.j10
+    on "$tr" check p.j10 > out 2> err
+    is "circles, seed $seed: status" 0 $?
+    awk 'BEGIN { n = split("rdi getpid rcx getuid r8 getppid rsi fork rdx fsync r9 dup r10 close r11 unlink rax lseek", w, " ")
+            for (i = 1; i < n; i += 2) as[w[i]] = w[i + 1] }
+        / is in the changes of / && $3 in as { r = as[$3]; f = $NF == "it" ? $9 : ""; getline; sub(/\.$/, ""); print r, f, $0 }' err | sort > regs.said
+    awk '/ is in the asks of / { r = $3; f = $9; getline; sub(/\.  What JP10.*/, ""); print r, f, $0 }' err | sort > asks.said
+    is "circles, seed $seed" "$(cat regs.said)" "$(cat asks.said)"
+    circles=$((circles + $(grep -c together asks.said)))
+done
+[ -n "${KTEST_CIRCLES:-}" ] || [ "$circles" -ge 20 ] || is "circles" "20 warnings with several lists" "$circles"
+
 # Two kinds on a line, in the order of the kinds; and a name in asks that is too many
 cat > p.j10 << 'END'
 program p
