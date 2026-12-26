@@ -1,0 +1,9 @@
+# For tests/notes/asked.j10: a function that it calls, and it asks for dup too.
+library nboth
+
+functions
+    public dup()
+
+code
+function dup {
+}

@@ -1,0 +1,9 @@
+# For tests/notes/asked.j10: a function with the name of a system call it asks for.
+library nask
+
+functions
+    public getpid()      # listed
+
+code
+function getpid {
+}

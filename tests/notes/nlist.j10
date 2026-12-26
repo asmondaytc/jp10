@@ -1,0 +1,9 @@
+# For tests/notes/asked.j10: a function with a name that stands in an asks line.
+library nlist
+
+functions
+    public getuid()      # listed
+
+code
+function getuid {
+}

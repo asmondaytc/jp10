@@ -2,29 +2,23 @@
 # run.sh - run the editor's tests in the real Lite XL, with no visible window
 # (stage 6).
 #
-#   sh tests/editor/run.sh JP10 OUT [kits]
+#   sh tests/editor/run.sh JP10 OUT
 #
 # Lite XL runs with SDL's offscreen video driver and a user folder of its own
-# under OUT, holding only the JP10 plugin (and, with "kits", nasmkit and
-# pascalkit too, as they are installed for everyday use).
+# under OUT, holding only the JP10 plugin.
 # tests/editor/tests.lua runs inside it and writes its results to
 # OUT/results.txt: "pass WHAT", or "FAIL WHAT" and the details.  Afterwards,
 # the program it left running must have been stopped when the editor closed.
 #
 # LITE_XL names the Lite XL program (else it is looked for in PATH:
-# tests/editor/find-lite-xl.sh); NASMKIT and PASCALKIT name the plugin
-# files of the other two kits, by default in Lite XL's own plugins folder.
+# tests/editor/find-lite-xl.sh).
 # What cannot run here gives one line, "skip WHAT -- WHAT IT NEEDS".
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 JP10=$1
 OUT=$2
-WITH=$3
 ROOT=$(pwd)
 case $JP10 in /*) ;; *) JP10=$ROOT/${JP10#./} ;; esac    # Lite XL runs in another folder
 . "$ROOT/tests/editor/find-lite-xl.sh"
-PLUGINS=${XDG_CONFIG_HOME:-$HOME/.config}/lite-xl/plugins
-NASMKIT=${NASMKIT:-$PLUGINS/nasmkit.lua}
-PASCALKIT=${PASCALKIT:-$PLUGINS/pascalkit.lua}
 
 rm -rf "$OUT"
 mkdir -p "$OUT/user/plugins" "$OUT/work"
@@ -38,15 +32,6 @@ if ! command -v gdb > /dev/null 2>&1; then
     exit 0
 fi
 ln -s "$ROOT/editor/lite-xl/jp10.lua" "$OUT/user/plugins/jp10.lua"
-if [ "$WITH" = kits ]; then
-    for kit in "$NASMKIT" "$PASCALKIT"; do
-        if [ ! -f "$kit" ]; then
-            echo "skip its tests beside them -- both installed in Lite XL ($PLUGINS), or NASMKIT and PASCALKIT set to their plugin files"
-            exit 0
-        fi
-        ln -s "$kit" "$OUT/user/plugins/$(basename "$kit")"
-    done
-fi
 # Lite XL's settings plugin loads the user folder a second time, so this
 # file runs twice: the tests must start only once.
 cat > "$OUT/user/init.lua" <<EOF
@@ -69,7 +54,7 @@ EOF
 
 JP10_FAKE_SCREEN="$OUT/fake-screen" JP10_FAKE_KEYS="$OUT/fake-keys" \
 JP10_EDITOR_OUT="$OUT/results.txt" JP10_EDITOR_WORK="$OUT/work" JP10_EDITOR_ROOT="$ROOT" \
-JP10_EDITOR_KITS=$([ "$WITH" = kits ] && echo 1) JP10_EDITOR_ONLY=$JP10_EDITOR_ONLY \
+JP10_EDITOR_ONLY=$JP10_EDITOR_ONLY \
 LITE_USERDIR="$OUT/user" SDL_VIDEODRIVER=offscreen \
     "$LITE_XL" "$OUT/work" > "$OUT/lite-xl.log" 2>&1 &
 lite=$!

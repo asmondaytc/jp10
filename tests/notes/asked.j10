@@ -1,0 +1,35 @@
+# A library's name that is only a system call's name in this file does not need the library.
+program asked
+use nask                        # listed: ask getpid is the kernel
+use nlist                       # listed: getuid is in an asks line
+use nclause                     # listed: getppid is in the asks of an asm block
+use nboth                       # dup is asked for, and called
+
+functions
+    start()
+    ask(rdi n: i32)
+    both()
+        returns rax i32
+        changes rcx, rdi, r11
+        asks    dup, getuid
+
+code
+function ask {
+    call dup()
+}
+function both {
+    if ask getuid() = 0 { return 0 }
+    return ask dup(1)
+}
+function start {
+    regs  rax got : i32
+
+    mov ask getpid(), got
+    call ask(got)
+    asm changes rax, rcx, r11 asks uname, getppid {
+        movl $110, %eax
+        syscall
+    }
+    if both() < 0 { call exit(1) }
+    call exit(0)
+}

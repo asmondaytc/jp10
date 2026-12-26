@@ -1,0 +1,7 @@
+# The name after ask is taken for one of a library: it is not listed as unneeded.
+file notes.c
+old
+        if (is_word_at(&t, i - 1, "ask") && is_punct_at(&t, i + 1, "("))
+new
+        if (0)
+end

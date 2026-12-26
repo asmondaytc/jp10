@@ -1,0 +1,7 @@
+# The names in an asks list are taken for those of a library.
+file notes.c
+old
+        if (in_asks(&t, i))
+new
+        if (0)
+end

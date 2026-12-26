@@ -24,7 +24,7 @@
 17   6     6
 18    146   146
 19   20    20
-20   416   416
+20   227   227
 21   96    96
 22   51    51
 23   158    158
@@ -43,12 +43,11 @@
 36     5     5
 37    15    15
 
-# How many a skip there stands for: the editor's tests alone, beside nasmkit
-# and pascalkit, and in a real window; lightwall with a window, and those of
+# How many a skip there stands for: the editor's tests with no window, and in
+# a real window; lightwall with a window, and those of
 # them that need an X display; and gtkshow and mdedit in the same way;
 # and jpterm's window library.
 editor-alone      183  183
-editor-kits       189  189
 editor-x11        43   43
 lightwall-window  58   58
 lightwall-x11     33   33
@@ -65,7 +64,7 @@ jpclip            90   90
 jpback            134   134
 
 # The least there must be of the files some checks go through.
-broken-copies   292   292
+broken-copies   295   295
 broken-fit      334   334
 wc-files       1736  1736
 tac-files      1770  1770

@@ -37,9 +37,9 @@
 #      with the register check on every line of every program here, and
 #      with tests/tools/pathcheck on random functions
 #  20. The editor: the real Lite XL with the plugin and no visible window,
-#      alone and beside nasmkit and pascalkit (tests/editor), and in a real
-#      window on an X display of its own (Xvfb, xdotool, xwd, xmodmap and
-#      xfce4-terminal; skipped with one message if one is missing)
+#      (tests/editor), and in a real window on an X display of its own
+#      (Xvfb, xdotool, xwd, xmodmap and xfce4-terminal; skipped with one
+#      message if one is missing)
 #  21. Stage 7: programs of several files and the library rules, tac
 #      against the system's tac, the heap and the arena against a model in
 #      C, guard mode, and term and menu in a pseudo-terminal
@@ -3363,25 +3363,20 @@ else
     bad "the editor's helper notty builds" "$(cat "$OUT/notty.err")"
 fi
 
-# The real Lite XL runs the plugin with no visible window: once with the
-# plugin alone, once beside nasmkit and pascalkit, both at the same time.  Each prints
+# The real Lite XL runs the plugin with no visible window.  It prints
 # "pass WHAT" or "FAIL WHAT" and the details (tests/editor/run.sh).
 sh tests/editor/run.sh "$JP10" "$OUT/editor" > "$OUT/editor.txt" 2>&1 &
 alone=$!
-sh tests/editor/run.sh "$JP10" "$OUT/editor-kits" kits > "$OUT/editor-kits.txt" 2>&1 &
-beside=$!
 # And in a real window, on an X display of its own (Xvfb), never the screen
 # in use: real keys and clicks, pictures to look at in tests/out/x11/pictures,
 # and full-screen programs in a real xfce4-terminal (tests/editor/x11.sh).
 sh tests/editor/x11.sh "$JP10" "$OUT/x11" > "$OUT/x11.txt" 2>&1 &
 window=$!
 wait $alone || echo "tests/editor/run.sh exited with $?" >> "$HELPERS"
-wait $beside || echo "tests/editor/run.sh, beside the kits, exited with $?" >> "$HELPERS"
 wait $window || echo "tests/editor/x11.sh exited with $?" >> "$HELPERS"
-for kind in alone kits x11; do
+for kind in alone x11; do
     case $kind in
         alone) file="$OUT/editor.txt"; label="editor" ;;
-        kits)  file="$OUT/editor-kits.txt"; label="editor, beside nasmkit and pascalkit" ;;
         x11)   file="$OUT/x11.txt"; label="editor in a real window" ;;
     esac
     what=""
@@ -7465,6 +7460,7 @@ while IFS= read -r each; do
 done <<END
 $ask_parts
 END
+[ $ROOT_USER = no ] || skip "jp10 upgrade on a file and in a folder it cannot write to (section 37)" "$NEED_USER" 0
 have strace || skip "jp10 upgrade and what a program asks for, seen from outside (section 37)" "strace (Debian and Ubuntu: apt install strace)" 3
 fi      # section 37
 

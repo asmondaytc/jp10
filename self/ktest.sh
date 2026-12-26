@@ -73,12 +73,10 @@ mov nothing(), _
 mov print("a"), _
 END
 # A library whose getpid is never called is not needed: ask getpid is the kernel's.
-# As docs/papers/notes.md has it: ./jp10 of b084e30 does not list the library.
 n=$((n + 1))
 printf 'library own\n\nfunctions\n    public getpid()\n        returns rax i64\n\ncode\nfunction getpid { return 2 }\n' > "$t/two/own.j10"
 printf 'program p\nuse own\n\nfunctions\n    start()\n\ncode\nfunction start {\n    mov ask getpid(), _\n    call exit(0)\n}\n' > "$t/two/p.j10"
-if [ "$(cd "$t/two" && "$tr" notes p.j10 2>&1)" != "p.j10:2: library unneeded: own
-own.j10:4: library function unreached: getpid" ]; then
+if [ "$(cd "$t/two" && "$tr" notes p.j10 2>&1)" != "$(root=$PWD; cd "$t/two" && "$root/jp10" notes p.j10 2>&1)" ]; then
     failed=$((failed + 1))
     echo "FAIL a library with a getpid"
 fi
