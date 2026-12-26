@@ -242,7 +242,7 @@ A table holds what is the same question for every instruction. These are rules, 
 
 ## The command: jp10 instructions
 
-`jp10 instructions` prints what the translator knows of its words, for programs to read. It takes no file, reads none and writes none. The status is 0, and with anything after it the usage is printed, with 1. When it cannot write, as on a full disk, the status is 1 and it says:
+`jp10 instructions` prints what the translator knows of its words, for programs to read. It takes no file, reads none and writes none. The status is 0, and with anything after it the usage is printed, with 2. When it cannot write, as on a full disk, the status is 1 and it says:
 
 ```
 jp10: error: cannot write the instructions
@@ -301,6 +301,28 @@ The version of JP10 is not in it. `jp10 --version` says that, and with it here t
 `./jp10` is what people install, until 2.0 is `self/check`. So a command that only `self/check` has cannot be used by a plugin, or by anyone else. **Both have it,** as with every other command, and the gate compares the two to the byte.
 
 The C side has no table, and gets none. It prints from what it has: the lists in `src/parse.c`, and for the other fields what its own functions answer (`flags_after_op`, `writes_only`, `sse_size`, the pairs of jumps). Only `does` has to be written there a second time, beside the lists. So the C side stays an independent check, and a better one than before: it says right away that a field is wrong, and which. That is about 200 lines of C.
+
+## When a command cannot write
+
+Decided by Ted on December 26, 2026, for every command that writes, in both translators. A failed write is said, with status 1:
+
+```
+jp10: error: cannot write to standard output
+    Check that it is open, and that the disk is not full.
+```
+
+- **A full disk, only a part written, a closed output:** the same message. What was written stays. A write that failed counts, also when a later one works.
+- **Nothing to write:** no message, and the status is what it was, also when everything is closed.
+- **Standard error cannot be written,** and a warning or a message is lost: status 1, and nothing is said. The usage ends with 1 then too, not 2.
+- **`jp10 upgrade`** changes the file before it writes its report. When the file was changed and the report cannot be written, there is a third line, with `FILE` as it was given:
+
+  ```
+      FILE was upgraded; the list of changes could not be written.
+  ```
+
+- **`jp10 instructions`** keeps its own message, above.
+- **`jp10 run`:** a write that fails in the program is the program's own business.
+- **When 0, 1 or 2 is closed,** `jp10` holds it with `/dev/null`, opened the wrong way round: 0 for writing, 1 and 2 for reading. Reading or writing it gives `EBADF` as before, and no file opened later gets the number. The program of `jp10 run` gets it so too: it sees the same errors, and can only notice that the number is taken.
 
 ## What is made from it
 
