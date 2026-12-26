@@ -23,7 +23,7 @@ fi
 part=${JP10_PART:-0 1}
 parts=${part#* }
 part=${part% *}
-unset JP10_TEST_BUILD JP10_ASK JP10_CALLTEST JP10_NOTES
+unset JP10_TEST_BUILD JP10_ASK JP10_NOTES
 
 t=$(mktemp -d "$TMPDIR/g.XXXXXX") || exit 2
 trap 'chmod -R u+w "$t"; rm -rf "$t"' EXIT
@@ -40,7 +40,7 @@ is() {
     printf 'FAIL %s\n    wanted: %s\n    got:    %s\n' "$1" "$2" "$3"
     fail "$1"
 }
-on() { JP10_ASK=1 JP10_CALLTEST=1 "$@"; }
+on() { JP10_ASK=1 "$@"; }
 
 # ---- Small files
 

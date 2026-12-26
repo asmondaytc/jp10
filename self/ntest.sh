@@ -565,7 +565,7 @@ function dead {
     return 0
 }
 END
-JP10_CALLTEST=1 list "2.0" p << 'END'
+list "2.0" p << 'END'
 p.j10:2: library unneeded: print
 p.j10:4: data never read: one
 p.j10:6: data never read: three

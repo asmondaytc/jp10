@@ -1081,7 +1081,7 @@ functions
         changes ask_on, ask_mine, ask_name, ask_from, ask_line
         changes hit_lib
         changes test_on
-        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path, calltest_on, askcall_on
+        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path, askcall_on
     named_use(rdi prog: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi
@@ -1115,7 +1115,7 @@ functions
         changes hit_lib
         changes test_on
         uses    word_names, word_kinds, syscall_file, check_on, stdin_path
-        uses    allow_lib, calltest_on, askcall_on
+        uses    allow_lib, askcall_on
     add_char(rdi b: *StrBuf, rsi ch: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     type_add(rdi b: *StrBuf, rsi ty: *Type)
@@ -2793,7 +2793,7 @@ functions
         changes ask_line
         changes link_lines
         changes test_on
-        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path, calltest_on, askcall_on
+        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path, askcall_on
     swap_child(rdi p: *Prog, rsi old: *Prog, rdx neu: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
@@ -42119,11 +42119,6 @@ function start {
           built : i64
           shown0 : reads *u8
 
-    mov env_text("JP10_CALLTEST"), spell
-    if spell != 0 {
-        mov eq(spell, "1"), y
-        if y != 0 { mov 1, calltest_on }
-    }
     mov env_text("JP10_ASK"), spell
     if spell != 0 {
         mov eq(spell, "1"), y

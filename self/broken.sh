@@ -278,7 +278,7 @@ rows() {
     row notes start 'if nnotes = 1 { call eprint("1 note\n") }' 'if nnotes = 1 { call eprint("1 notes\n") }'
     row notes start 'if y = 0 && notes_on = 1 { call take_notes(prog) }' ''
     # A call in a test, behind its switch
-    row calltest at_call 'if yes = 1 || calltest_on = 0 { return }' 'if yes = 1 { return }'
+    row ask at_call 'if yes = 1 { return }' ''
     row calltest add_kid 'if kidp.has_call != 0 { mov 1, cc.has_call }' ''
     row calltest test_callee 'mov stmts[last - 1], s' 'mov stmts[0], s'
     row calltest resolve 'if st.result_as != 0 { call apply_as(prog, out0, st.result_as, line0) }' ''

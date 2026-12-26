@@ -242,6 +242,20 @@ static void dump_value(const DataValue *v, int d)
     }
 }
 
+static void dump_given(const Stmt *s, int d);
+
+/* One side of a test */
+static void dump_side(const Arg *a, const Stmt *call, int d)
+{
+    if (call == NULL) {
+        dump_arg(a, d);
+        return;
+    }
+    indent(d);
+    printf("call %d %s\n", call->line, call->callee);
+    dump_given(call, d + 1);
+}
+
 static void dump_cond(const Cond *c, int d)
 {
     int i;
@@ -249,13 +263,27 @@ static void dump_cond(const Cond *c, int d)
     indent(d);
     if (c->kind == C_TEST) {
         printf("cond %d test %s\n", c->line, c->rel);
-        dump_arg(&c->left, d + 1);
-        dump_arg(&c->right, d + 1);
+        dump_side(&c->left, c->call[0], d + 1);
+        dump_side(&c->right, c->call[1], d + 1);
     } else {
         printf("cond %d %s\n", c->line, c->kind == C_AND ? "and" : "or");
         for (i = 0; i < c->nkids; i++)
             dump_cond(c->kids[i], d + 1);
     }
+}
+
+/* What a call is given, and the type its result is read as */
+static void dump_given(const Stmt *s, int d)
+{
+    int i;
+
+    if (s->result_as != NULL) {
+        indent(d);
+        printf("as\n");
+        dump_type(s->result_as, d + 1);
+    }
+    for (i = 0; i < s->nargs; i++)
+        dump_arg(&s->args[i], d);
 }
 
 static void dump_block(const Block *b, int d)
@@ -341,13 +369,7 @@ static void dump_stmt(const Stmt *s, int d)
     printf("stmt %d ", s->line);
     if (s->kind == S_CALL) {
         printf("call %s\n", s->callee);
-        if (s->result_as != NULL) {
-            indent(d + 1);
-            printf("as\n");
-            dump_type(s->result_as, d + 2);
-        }
-        for (i = 0; i < s->nargs; i++)
-            dump_arg(&s->args[i], d + 1);
+        dump_given(s, d + 1);
         if (s->has_dest) {
             indent(d + 1);
             printf("dest\n");

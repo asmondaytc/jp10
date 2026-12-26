@@ -150,7 +150,7 @@ echo "starting values for structs"
 report vtest 1
 echo "else if"
 report etest 1
-echo "a call in a test, with its switch on"
+echo "a call in a test"
 report qtest 1
 report ntest 1
 report ktest 1

@@ -3,7 +3,7 @@
 #   awk -v k=KIND -v n=N [-v to=up] -f nested.awk
 #
 # The constants and structs each need the next one: further down, or with to=up
-# the one above.  chain, braces and calls are for the switches.
+# the one above.  chain, braces and calls came later.
 function many(text,    i) { for (i = 0; i < n; i++) printf "%s", text }
 function entries(    i, at) {
     print "program deep\n\n" (k == "struct" ? "struct" : "const")

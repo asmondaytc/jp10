@@ -23,7 +23,7 @@ if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
     ./jp10 build self/check.j10 || exit 2
 fi
-unset JP10_TEST_BUILD JP10_CALLTEST
+unset JP10_TEST_BUILD
 ulimit -S -s 8192
 
 d=$(mktemp -d "$TMPDIR/x.XXXXXX") || exit 2
@@ -81,7 +81,7 @@ deep() {
     [ $js = 0 ] || return
     [ "$2" -gt 5000 ] || [ "$1" = preserve ] || same "$2 of $1" 60 asm "$d/p.j10"
 }
-for kind in if else jump chain '(' - + '*+' '*' 'sizeof(' test '&&'; do
+for kind in if else jump chain calls '(' - + '*+' '*' 'sizeof(' test '&&'; do
     deep "$kind" 5000 0
     deep "$kind" 5001 1
 done
@@ -107,21 +107,6 @@ for kind in sum sizeof offsetof; do deep $kind 2499 0; deep $kind 2500 1; done
 for n0 in 4999 5000 5001; do deep braces $n0 1; done
 # One after another, each needs one that is done.
 for kind in name sum struct; do deep $kind 6000 0 up; done
-
-# ---- Behind a switch: a call in a test
-# on SWITCH KIND N STATUS MESSAGE
-on() {
-    awk -v k="$2" -v n="$3" -f self/deep/nested.awk > "$d/p.j10"
-    n=$((n + 1))
-    (export "$1=1"; ulimit -c 0; ulimit -S -t 20; exec "./$J" check "$d/p.j10") > "$d/j.out" 2> "$d/j.err"
-    js=$?
-    spent $js "$3 of $2"
-    [ $js = "$4" ] || { bad "$3 of $2: status $js, not $4"; return; }
-    [ -z "$5" ] || grep -qF "$5" "$d/j.err" || bad "$3 of $2: another message"
-}
-too="error: this is nested more than 5000 deep"
-on JP10_CALLTEST calls 5000 0 ''
-on JP10_CALLTEST calls 5001 1 "$too"
 
 echo "deep-cases $n"
 echo "deep-fail $failed"

@@ -23,8 +23,6 @@ if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     ./jp10 build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
-# main has a call in a test in two of its programs
-export JP10_CALLTEST=1
 
 t=$(mktemp -d "$TMPDIR/s.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT

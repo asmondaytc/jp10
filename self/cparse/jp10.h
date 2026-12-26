@@ -322,6 +322,7 @@ typedef enum {
     A_EXPR,     /* a constant sum: 100 * sizeof(Item) */
     A_BYTES,    /* lea's byte form: p + n*8 + 4 */
     A_RESULT,   /* return f(x): the result of the function it is in */
+    A_CALL,     /* a call in a test: the result of what it calls (Cond.call) */
     A_DECIMAL   /* a decimal constant (stage 8): text as written, and negative */
 } ArgKind;
 
@@ -543,6 +544,7 @@ typedef struct Cond {
     int nkids;
     Arg left, right;            /* C_TEST: left REL right */
     char *rel;                  /* C_TEST: = != < <= > >= */
+    struct Stmt *call[2];       /* C_TEST: the call on the left and on the right, or NULL */
 
     /* Filled in by check.c, for C_TEST: */
     Place pleft, pright;

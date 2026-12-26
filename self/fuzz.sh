@@ -3,7 +3,7 @@
 #
 #   sh self/fuzz.sh KIND [COUNT] [SEED]
 #
-# KIND is c, calls of C with arguments of every size and from every place,
+# KIND is c, calls of C with arguments of every size and from every place, in tests too,
 # math, the instructions on whole numbers and chains of else ifs, dec, all that takes decimals:
 # instructions, tests, those chains, preserve, and calls of C and of our own, or vals, the
 # starting values of data, in braces and out of them (self/vals/fuzz.awk).  COUNT is 500
@@ -179,6 +179,7 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
         }
         line = line ")"
         t = rtyp[f]
+        if (t != "" && t != "*u8" && r(5) == 0) { tested(ind, line, t); split("", wrote); return }
         settle(ind)
         split("", wrote)
         if (t == "" || r(15) == 0) { body = body ind "call " line "\n"; return }
@@ -273,6 +274,18 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
         body = body ind "}" (r(2) ? " else {\n" ind "    mov " number(t) ", " d "\n" ind "}" : "") "\n"
     }
 
+    # A call in a test, CALL with a result of type t, on either side of it
+    function tested(ind, call, t,    other, body0, one) {
+        body0 = body; body = ""
+        other = r(3) ? number(t) : value(t)
+        one = r(2) ? call " " pick("= != < <= > >=") " " other : other " " pick("= != < <= > >=") " " call
+        if (r(4) == 0) one = "small = 1 " pick("&& ||") " " one
+        if (r(4) == 0) one = one " " pick("&& ||") " ix > 1"
+        settle(ind)
+        chg["d_u8"] = 1
+        body = body0 body ind "if " one " {\n" ind "    mov 1, d_u8\n" ind "}" (r(3) ? "" : " else {\n" ind "    mov 2, d_u8\n" ind "}") "\n"
+    }
+
     # A register, read as the type wanted, or else any value
     function in_reg(t,    i, k) {
         for (k = 0; k < 12; k++) {
@@ -290,6 +303,7 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
         line = "own_" f "("
         # Mostly from registers, which then wait for each other
         for (i = 1; i <= onp[f]; i++) line = line (i > 1 ? ", " : "") (r(4) ? in_reg(otype[f, i]) : value(otype[f, i]))
+        if (r(4) == 0) { tested(ind, line ")", ortyp[f]); return }
         settle(ind)
         dst = place(r(6) ? ortyp[f] : pick(types), 1)
         body = body ind "mov " line "), " dst "\n"

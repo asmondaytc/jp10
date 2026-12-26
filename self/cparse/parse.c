@@ -1766,6 +1766,31 @@ static void parse_jump(Parser *p, Stmt *s)
     expect_stmt_end(p, "}");
 }
 
+static void parse_call(Parser *p, Stmt *s);
+
+/* One side of a test: a value, or a call, whose result is compared. */
+static void parse_side(Parser *p, Arg *a, Stmt **call)
+{
+    Token *t = peek(p);
+    Stmt *s;
+
+    if (t->kind != T_WORD || is_word(t, "sizeof") || is_word(t, "offsetof")
+        || !is_punct(peek_at(p, 1), '(')) {
+        parse_operand(p, a, "a value to compare");
+        return;
+    }
+    memset(a, 0, sizeof *a);
+    a->kind = A_CALL;
+    a->line = t->line;
+    *call = s = xmalloc(sizeof *s);
+    *s = new_stmt(S_CALL, t->line);
+    parse_call(p, s);
+    if (is_word(peek(p), "as")) {
+        next(p);
+        s->result_as = parse_type(p, 1);
+    }
+}
+
 /* One test of an if: a = b, a != b, a < b ... */
 static Cond *parse_test(Parser *p)
 {
@@ -1775,7 +1800,7 @@ static Cond *parse_test(Parser *p)
     memset(c, 0, sizeof *c);
     c->kind = C_TEST;
     c->line = peek(p)->line;
-    parse_operand(p, &c->left, "a value to compare");
+    parse_side(p, &c->left, &c->call[0]);
 
     t = next(p);
     if (t->kind != T_PUNCT || !(strcmp(t->text, "=") == 0 || strcmp(t->text, "!=") == 0
@@ -1784,7 +1809,7 @@ static Cond *parse_test(Parser *p)
         error_at(p->path, t->line, "expected =, !=, <, <=, > or >= in the test, found %s\n"
                  "Write a test as: c = 9", describe(t));
     c->rel = t->text;
-    parse_operand(p, &c->right, "a value to compare");
+    parse_side(p, &c->right, &c->call[1]);
     if (c->left.kind == A_STRING || c->right.kind == A_STRING)
         error_at(p->path, c->line, "a string cannot be compared\n"
                  "Tests compare numbers.");

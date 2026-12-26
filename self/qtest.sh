@@ -1,20 +1,19 @@
 #!/bin/sh
-# self/qtest.sh - a call inside a test, behind its switch.
+# self/qtest.sh - a call inside a test, against ./jp10.
 #
 #   sh self/qtest.sh [TRANSLATOR]
 #
-# JP10_CALLTEST=1 turns it on in self/check and self/parse
-# (self/ptest.sh has the tree).  ./jp10 does not have it yet.  But
 #     if f(n) = 1 { ... }
-# is to be the same as
+# is the same as
 #     mov f(n), r
 #     if r = 1 { ... }
 # with r in the function's own register, and a && of them the same as one if in
 # another.  So random programs from self/calltest/two.awk are written both ways, and
-# ./jp10 is given the long one.  self/calltest/truth.awk makes programs with ||,
+# ./jp10 is given both: the long one has to give the same instructions, and the short
+# one the same .s, program, line map and messages, to the byte.  So do main's own random
+# programs, tests/calltest/random.awk.  self/calltest/truth.awk makes programs with ||,
 # parentheses and else if, and works out what they have to say.  The messages are
-# written down here, from the paper on a call in a test.  When main has the C side
-# the switch goes, and self/atest.sh and self/ctest.sh compare the two.
+# written down here, from the paper on a call in a test, and held against ./jp10 too.
 # DTEST_FIRST=1 stops at the first failure.
 
 cd "$(dirname "$0")/.." || exit 2
@@ -26,7 +25,7 @@ if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
     ./jp10 build self/check.j10 || exit 2
 fi
-unset JP10_TEST_BUILD JP10_CALLTEST
+unset JP10_TEST_BUILD
 
 t=$(mktemp -d "$TMPDIR/q.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
@@ -45,9 +44,8 @@ is() {
     printf 'FAIL %s\n    wanted: %s\n    got:    %s\n' "$1" "$2" "$3"
     fail "$1"
 }
-on() { JP10_CALLTEST=1 "$@"; }
 
-mkdir "$t/bin" "$t/by" "$t/hand"
+mkdir "$t/bin" "$t/by" "$t/hand" "$t/c"
 cat > "$t/bin/as" << 'END'
 #!/bin/sh
 for a in "$@"; do
@@ -65,13 +63,29 @@ chmod +x "$t/bin/as"
 cut_said() { sed 's/p\.j10:\([0-9]*\)[0-9]:/p.j10:\1x:/g; s/ line \([0-9]*\)[0-9]\([ ,]\)/ line \1x\2/g; s/ line \([0-9]*\)[0-9]$/ line \1x/'; }
 # The modes of a build: JUNK FLAG
 modes='0: 0:--check 1: 1:--check'
+# as_c NAME MODE: by/p.j10, to the byte what ./jp10 makes of it, in the same folder
+as_c() {
+    for who in "$root/jp10" "$tr"; do
+        # shellcheck disable=SC2086
+        (cd "$t/by" && rm -f p p.s p.jplmap && AS_SAVE=p.s PATH="$t/bin:$PATH" JP10_TEST_BUILD=${2%:*} "$who" build ${2#*:} p.j10 > said 2>&1; echo $? >> said
+         [ "$who" = "$tr" ] || { rm -f ../c/*; for f in said p p.s p.jplmap; do [ ! -f $f ] || cp $f ../c/; done; })
+    done
+    n=$((n + 1))
+    for f in said p p.s p.jplmap; do
+        [ -f "$t/c/$f" ] || [ -f "$t/by/$f" ] || continue
+        cmp "$t/c/$f" "$t/by/$f" > "$t/cmp" 2>&1 && continue
+        echo "FAIL $1, mode $2: ./jp10 has another $f: $(cat "$t/cmp")"
+        fail "$1"
+        break
+    done
+}
 both_ways() {
     for mode in $modes; do
+        as_c "$1" "$mode"
         flag=${mode#*:}
         # shellcheck disable=SC2086
         (cd "$t/hand" && rm -f p p.s && AS_SAVE=p.s PATH="$t/bin:$PATH" JP10_TEST_BUILD=${mode%:*} "$root/jp10" build $flag p.j10 2>&1 | cut_said > said)
-        # shellcheck disable=SC2086
-        (cd "$t/by" && rm -f p p.s && AS_SAVE=p.s PATH="$t/bin:$PATH" JP10_TEST_BUILD=${mode%:*} on "$tr" build $flag p.j10 2>&1 | cut_said > said)
+        sed '$d' "$t/by/said" | cut_said > "$t/by/cut" && mv "$t/by/cut" "$t/by/said"
         n=$((n + 1))
         if ! cmp -s "$t/hand/said" "$t/by/said"; then
             echo "FAIL $1, mode $mode: what is said"
@@ -98,6 +112,12 @@ for seed in $(seq 1 "${QTEST_SEEDS:-8}"); do two "$seed" 0; both_ways "seed $see
 is "none of these is refused" 0 "$refused"
 for seed in $(seq 1 "${QTEST_LOOSE:-30}"); do two "$seed" 1; both_ways "loose seed $seed"; done
 is "some of these are refused" yes "$([ "$refused" -ge 5 ] && echo yes)"
+
+# main's, which has them in every place of a test
+for seed in $(seq 1 "${QTEST_MAIN:-8}"); do
+    awk -v seed="$seed" -v jp10="$t/by/p.j10" -v c=/dev/null -f tests/calltest/random.awk
+    for mode in $modes; do as_c "main's seed $seed" "$mode"; done
+done
 
 # With C: arguments on the stack and no other call that has them, narrow results,
 # and a callback handed over in a test.
@@ -262,7 +282,7 @@ truths() {   # FROM: every fourth seed
     for seed in $(seq "$1" 4 "${QTEST_TRUTHS:-24}"); do
         awk -v seed="$seed" -v by="$t/truth$1/p.j10" -f self/calltest/truth.awk > "$t/truth$1/want"
         for mode in $modes; do
-            (cd "$t/truth$1" && rm -f p && JP10_TEST_BUILD=${mode%:*} on "$tr" build ${mode#*:} p.j10 > said 2>&1
+            (cd "$t/truth$1" && rm -f p && JP10_TEST_BUILD=${mode%:*} "$tr" build ${mode#*:} p.j10 > said 2>&1
              ./p > got 2>&1)
             cmp -s "$t/truth$1/want" "$t/truth$1/got" || { echo "FAIL truth, seed $seed, mode $mode"; head -n 3 "$t/truth$1/said"; diff "$t/truth$1/want" "$t/truth$1/got" | head -n 6; }
         done
@@ -296,7 +316,7 @@ function start {
     call exit(0)
 }
 END
-(cd "$t" && AS_SAVE=p.s PATH="$t/bin:$PATH" on "$tr" build p.j10)
+(cd "$t" && AS_SAVE=p.s PATH="$t/bin:$PATH" "$tr" build p.j10)
 is "it is as in the paper" '	cmpq	$2, %r12
 	jle	.Lstart_if1_end
 	movq	%rbx, %rdi
@@ -409,7 +429,12 @@ END
     } | sed 's/y_is/a/' > "$t/p.j10"
 }
 line=$(in_f 'HERE'; grep -n HERE "$t/p.j10" | cut -d: -f1)
-says_all() { (cd "$t" && on "$tr" check p.j10 2>&1); }
+: > "$t/other"
+says_all() {
+    (cd "$t" && "$root/jp10" check p.j10 > c.said 2>&1; "$tr" check p.j10 > said 2>&1
+     cmp -s c.said said || { echo "FAIL ./jp10 says another thing:"; diff c.said said | head -n 6; } >> other
+     cat said)
+}
 # Without the warnings: t lists more than most of these need.
 says() { says_all | sed '/: warning: /,+1d'; }
 # error NAME MESSAGE LINE...: in the first of the lines
@@ -531,11 +556,11 @@ is "all listed, and no more: not a word" "" "$(says_all)"
 # ---- jp10 regs and names, and what only a test names is in the program
 
 in_f '    mov 1, c' '    if k = 1 && f(k) = 1 { }' '    mov 2, e'
-state() { (cd "$t" && on "$tr" regs p.j10 2>&1) | awk -F '\t' -v at="$1" '$1 == "at" { on = $2 == at } on && $1 == "reg" && $2 == "rcx" { print $6; exit }'; }
+state() { (cd "$t" && "$tr" regs p.j10 2>&1) | awk -F '\t' -v at="$1" '$1 == "at" { on = $2 == at } on && $1 == "reg" && $2 == "rcx" { print $6; exit }'; }
 is "regs before the if" good "$(state $((line + 1)))"
 is "regs after the if" destroyed "$(state $((line + 2)))"
 in_f '    if k = 1 && nope(cells[1], what) = 1 { }'
-is "names" "$(sed 's/if k = 1 .. nope(cells\[1\], what) = 1 { }/mov nope(cells[1], what), o/' "$t/p.j10" > "$t/hand/p.j10"; cd "$t/hand" && "$root/jp10" names p.j10 2>&1)" "$(cd "$t" && on "$tr" names p.j10 2>&1)"
+is "names" "$(sed 's/if k = 1 .. nope(cells\[1\], what) = 1 { }/mov nope(cells[1], what), o/' "$t/p.j10" > "$t/hand/p.j10"; cd "$t/hand" && "$root/jp10" names p.j10 2>&1)" "$(cd "$t" && "$tr" names p.j10 2>&1)"
 cat > "$t/onlylib.j10" << 'END'
 library onlylib
 text    word = "yes"
@@ -556,7 +581,7 @@ function yes {
 function never_named { }
 END
 printf 'program p\nuse onlylib\ntext here = "y"\nfunctions\n    start()\ncode\nfunction start {\n    if yes(here) = 1 { call exit(7) }\n    call exit(0)\n}\n' > "$t/p.j10"
-on "$tr" build "$t/p.j10"; "$t/p"
+"$tr" build "$t/p.j10"; "$t/p"
 is "a library function and a text that only a test names" 7 $?
 
 # ---- A table is not better than a call
@@ -566,10 +591,9 @@ awk 'BEGIN { print "program p\nfunctions\n    f(rdi a: i64)\n        returns rax
     print "    }\n    call f(r)\n    call exit(0)\n}" }' > "$t/p.j10"
 is "no warning for a chain with calls" "" "$(says_all)"
 
-# ---- The switch
-
-in_f '    if f(k) = 1 { }'
-is "the switch is off" "$(cd "$t" && "$root/jp10" check p.j10 2>&1)" "$(cd "$t" && "$tr" check p.j10 2>&1)"
+n=$((n + 1))
+cat "$t/other"
+[ ! -s "$t/other" ] || fail "what ./jp10 says"
 
 echo "calltest-checked $n"
 echo "calltest-same $same"
