@@ -1033,18 +1033,11 @@ functions
     exists_file(rdi path: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-    loading(rdi nm: reads *u8)
-        returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r11
-        uses    nload, load_names
     push_load(rdi nm: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes nload, load_room, load_names
     pop_load()
         changes nload
-    find_lib(rdi from: reads *u8, rsi nm: reads *u8)
-        returns rax path: *u8
-        changes rcx, rdx, rsi, rdi, r8-r11
     got_find(rdi nm: reads *u8)
         returns rax got: *LibGot
         changes rcx, rdx, rsi, rdi, r11
@@ -1458,10 +1451,6 @@ functions
     count_lens(rdi d: *Decl)
         returns rax n: i64
         changes r11
-    place_cond(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
     verb(rdi p: *Prog, rsi s: *Stmt)
         returns rax reads *u8
         changes rcx, rdx, rsi, rdi, r11, hit_lib
@@ -1760,9 +1749,6 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     buf_add_u64(rdi b: *StrBuf, rsi n: u64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-    known_size(rdi ty: *Type)
-        returns rax n: i64
-        changes rdx, r11
     copy_name(rdi s: reads *u8)
         returns rax p: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2403,9 +2389,6 @@ functions
         uses    word_names, word_kinds, keep_order, hold_on
     loop_at(rdi base: *LoopState, rsi i: i64)
         returns rax out: *LoopState
-    loop_state(rdi w: *RegWalk, rsi head: *Stmt)
-        returns rax found: *LoopState
-        changes rdi, rsi
     jump_sides(rdi w: *RegWalk, rsi jump: reads *u8, rdx in: *State, rcx taken: *State, r8 fall: *State)
         changes rax, rcx, rdx, rsi, rdi, r11
     find_loop(rdi w: *RegWalk, rsi s: *Stmt)
@@ -3939,34 +3922,6 @@ function exists_file {
     }
 }
 
-function loading {
-    regs rbx i : i64
-          r12 w : *u8
-          r13 y : i64
-          r14 name : reads *u8
-          r15 ro : reads *u8
-    stack ans : i64
-
-    preserve rbx, r12-r15 {
-        mov nm, name
-        mov 0, ans
-        mov 0, i
-        loop {
-            cmp nload, i
-            jge break
-            mov load_names[i], w
-            mov w as reads *u8, ro
-            mov eq(ro, name), y
-            if y = 1 {
-                mov 1, ans
-                break
-            }
-            inc i
-        }
-        mov ans, yes
-    }
-}
-
 function push_load {
     stack np : *i64
           rp : *i64
@@ -3981,37 +3936,6 @@ function push_load {
 
 function pop_load {
     sub 1, nload
-}
-
-function find_lib {
-    regs rbx fromp : reads *u8
-          r12 name : reads *u8
-          r13 dir : *u8
-          r14 path0 : *u8
-          r15 y : i64
-          rbp rd : reads *u8
-    stack found : *u8
-
-    preserve rbx, rbp, r12-r15 {
-        mov from, fromp
-        mov nm, name
-        mov 0, found
-        mov dir_prefix(fromp), dir
-        mov dir as reads *u8, rd
-        mov join_lib(rd, name), path0
-        mov path0 as reads *u8, rd
-        mov exists_file(rd), y
-        if y = 1 {
-            mov path0, found
-            mov found, path
-            return
-        }
-        mov join_lib(lib_dir, name), path0
-        mov path0 as reads *u8, rd
-        mov exists_file(rd), y
-        if y = 1 { mov path0, found }
-        mov found, path
-    }
 }
 
 function import_consts {
@@ -5149,60 +5073,6 @@ function array_note {
         call buf_add(bp, " pointers.  A pointer to a whole array is not supported: point to its item type, or to a struct that holds the array.")
         mov b.p, raw
         mov raw, s
-    }
-}
-
-function known_size {
-    regs rbx ty0 : *Type
-          r12 k : i64
-          r13 elem : i64
-          r14 c : i64
-          r15 q : i64
-    stack rem : i64
-          kind : i64
-
-    preserve rbx, r12-r15, rdi {
-        mov 0, q
-        if ty = 0 {
-            mov -1, n
-            return
-        }
-        mov ty, ty0
-        mov ty0.letter, kind
-        if kind = '*' {
-            mov 8, n
-            return
-        }
-        mov 0, k
-        if kind = 'i' { mov 1, k }
-        if kind = 'u' { mov 1, k }
-        if kind = 'f' { mov 1, k }
-        if k = 1 {
-            mov ty0.bits, elem
-            idiv 8, elem -> n, rem
-            return
-        }
-        if kind = 'a' {
-            mov known_size(ty0.to), elem
-            if elem < 0 {
-                mov -1, n
-                return
-            }
-            mov ty0.count, c
-            if c <= 0 {
-                mov -1, n
-                return
-            }
-            idiv c, MAX_OBJECT -> q, rem
-            if elem > q {
-                mov -1, n
-                return
-            }
-            mov elem, n
-            imul c, n
-            return
-        }
-        mov -1, n
     }
 }
 
@@ -6680,7 +6550,6 @@ function number_text {
 function range_low {
     regs rbx ty0 : *Type
           r12 bits : i64
-          r13 raw : *u8
     stack sh : u64
           k : i64
 
@@ -6710,7 +6579,6 @@ function range_low {
 function range_high {
     regs rbx ty0 : *Type
           r12 bits : i64
-          r13 raw : *u8
     stack sh : u64
           k : i64
 
@@ -8449,13 +8317,9 @@ function check_decl {
           bits : i64
           num : i64
           agg : i64
-          sc : *Decl
           ulist : *Listed
-          one : *Listed
-          other : *Listed
           un : reads *u8
           rlabel : reads *u8
-          clist : *Listed
 
     preserve rbx, rbp, r12-r15 {
         mov p, prog
@@ -10004,7 +9868,6 @@ function resolve_name {
           negp : *i64
           textp : *reads *u8
           valp : *u64
-          c0 : *ConstEntry
           sh : *StructDef
           ent : *BufEntry
           idx : i64
@@ -10982,7 +10845,6 @@ function resolve_bytes {
           ty : *Type
           ex : *Expr
           cent : *ConstEntry
-          lit : *TextEntry
           ix : *Arg
           raw : *u8
           held : Place
@@ -11377,50 +11239,6 @@ function count_lens {
     }
 }
 
-function place_cond {
-    regs rbx prog : *Prog
-          r12 d0 : *Decl
-          r13 f0 : *FuncDef
-          r14 c0 : *Cond
-          r15 kids : **Cond
-          rbp i : i64
-          r10 ap : *Arg
-    stack n : i64
-          k : i64
-          line0 : i64
-          kid : *Cond
-          outp : *Place
-          slot : Place
-
-    preserve rbx, rbp, r12-r15 {
-        mov p, prog
-        mov d, d0
-        mov f, f0
-        mov c, c0
-        if c0 = 0 { return }
-        mov c0.kind, k
-        if k != C_TEST {
-            mov c0.nkids, n
-            mov c0.kids, kids
-            mov 0, i
-            loop {
-                cmp n, i
-                jge break
-                mov kids[i], kid
-                call place_cond(prog, d0, f0, kid)
-                inc i
-            }
-            return
-        }
-        lea slot, outp
-        mov c0.line, line0
-        lea c0.left, ap
-        call resolve(prog, d0, f0, ap, line0, 0, outp)
-        lea c0.right, ap
-        call resolve(prog, d0, f0, ap, line0, 0, outp)
-    }
-}
-
 # An unsigned type of the given width, for a cast print builds.
 function unsigned_type {
     regs rbx n : i64
@@ -11560,7 +11378,6 @@ function add_slot {
           r12 ent0 : *BufEntry
           r13 room : i64
           r14 n0 : i64
-          r15 base : *BufEntry
           rbp neu : *BufEntry
     stack bytes : i64
           raw : *u8
@@ -11738,7 +11555,6 @@ function check_print {
           pk : i64
           neg0 : i64
           big : i64
-          letter : i64
           bitsw : i64
           an : i64
           bytes : i64
@@ -11748,7 +11564,6 @@ function check_print {
           call_room : i64
           last : i64
           val0 : u64
-          top : u64
           bits : u64
           tx : *Decl
           lit : *TextEntry
@@ -12282,7 +12097,6 @@ function copy_c_decl {
           r14 n0 : i64
           r15 src : *u8
     stack bytes : i64
-          dst : *u8
           params : *Param
 
     preserve rbx, r12-r15 {
@@ -12644,7 +12458,6 @@ function needs_carrier {
           regn : i64
           pk : i64
           kindk : i64
-          r : i64
           lim : i64
           bytes : i64
           saved_src : i64
@@ -13039,7 +12852,6 @@ function varargs_decl {
           dst : *u8
           base : *Param
           pa : *Param
-          oldp : *Param
           ap : *Arg
           args : *Arg
           ty : *Type
@@ -14482,7 +14294,6 @@ function holds {
           r12 b0 : *Type
           r13 ans : i64
           r14 y : i64
-          r15 k : i64
     stack pa : i64
           pb : i64
           either : i64
@@ -14787,7 +14598,6 @@ function dec_kind {
 
 # Does it need a whole-number register of its own?
 function dec_scratch {
-    regs rax y : i64
 
     if kind = DEC_FIT { return 1 }
     if kind = DEC_MOV && b.kind = P_MEM {
@@ -15400,7 +15210,6 @@ function check_op_types {
           bn : reads *u8
           pn : reads *u8
           spell : reads *u8
-          which : reads *u8
           both : *u8
           lined : *u8
           num : *u8
@@ -17765,7 +17574,6 @@ function check_value {
           low : *u8
           high : *u8
           hint : reads *u8
-          what : reads *u8
           ty : *Type
           pty : *Type
           aty : *Type
@@ -18220,7 +18028,6 @@ function check_dest {
           pty : *Type
           aty : *Type
           ap : *Arg
-          outp : *Place
           slot : Place
           got : Place
           asks : reads *u8
@@ -18552,7 +18359,6 @@ function check_chain {
           r13 n : i64
           r14 prog : *Prog
           r15 ch : *Chain
-          rax stmts : **Stmt
           rax y : i64
           rsi bp : *Block
           rsi c1 : *Cond
@@ -23567,11 +23373,9 @@ function names_in_block {
           nm : reads *u8
           base : *Arg
           ap : *Arg
-          ty : *Type
           dc : *Decl
           list : *Listed
           one : *Listed
-          skip : i64
           cond : *Cond
 
     preserve rbx, rbp, r12-r15 {
@@ -24651,7 +24455,6 @@ function public_decl {
           ty : *Type
           m : i64
           wide : i64
-          k : i64
 
     preserve rbx, rbp, r12-r15 {
         mov p, prog
@@ -25483,7 +25286,6 @@ function merge_state {
           stmp : i64
           reach : i64
           base : *RegInfo
-          raw : *u8
 
     preserve rbx, r12-r15 {
         mov a, a0
@@ -25577,7 +25379,6 @@ function same_state {
           pb : *Stmt
           need : i64
           base : *RegInfo
-          raw : *u8
 
     preserve rbx, r12-r15 {
         mov a, a0
@@ -29207,7 +29008,6 @@ function div_need {
           nafter : i64
           after : i64
           i : i64
-          y : i64
           pa : Place
           pb : Place
           ans : Place
@@ -30740,32 +30540,6 @@ function loop_at {
         add off, raw
         mov raw as *LoopState, out0
         mov out0, out
-    }
-}
-
-# The loop the walk is inside, from the innermost one.
-function loop_state {
-    regs rbx w0 : *RegWalk
-          r12 head0 : *Stmt
-          r13 i : i64
-          r14 cur : *LoopState
-          r15 base : *LoopState
-
-    preserve rbx, r12-r15 {
-        mov w, w0
-        mov head, head0
-        mov w0.loops, base
-        mov w0.nloops, i
-        loop {
-            if i <= 0 { break }
-            sub 1, i
-            mov loop_at(base, i), cur
-            if cur.head = head0 {
-                mov cur, found
-                return
-            }
-        }
-        mov 0, found
     }
 }
 
@@ -32870,7 +32644,6 @@ function regs_places {
           units : i64
           nslot : i64
           sbase : *BufEntry
-          ent : *BufEntry
           offs : *i64
           bp : *Block
           sp : *i64
@@ -32880,7 +32653,6 @@ function regs_places {
           tsp : reads *u8
           raw : *u8
           arr : **u8
-          v : *DataEntry
           basev : *DataEntry
 
     preserve rbx, rbp, r9, r10, r12-r15 {
@@ -35747,16 +35519,11 @@ function emit_decimal {
           r14 r : i64
           r15 size : i64                 # of the answer
           rbp from : i64
-          rax d : *Decl
-          rax fd : *FuncDef
           rax ty : *Type
           rax num : u64
           rax y : i64
-          rdi p : *Prog
-          rcx args : *Arg
           rsi a : *Place
           rdx b : *Place
-          rsi op : reads *u8
           r10 out : *Place
           rdi pl : *Place
     stack sa : Place
@@ -35965,10 +35732,7 @@ function emit_fit_decimal {
           r15 size : i64
           rbp w : i64
           rax ty : *Type
-          rax y : i64
-          rcx v : u64
           rdx c : *Place
-          rsi one : u64
           rdi pl : *Place
           rcx to : *Lab
     stack x : Place
@@ -36044,7 +35808,6 @@ function fit_bound {
           rdx one : u64
           rsi v : u64
           rax sig : i64
-          rdi pl0 : *Place
     stack upper0 : i64
 
     preserve rbx, r12-r14 {
@@ -37038,7 +36801,6 @@ function lower_test {
           d0 : *Decl
           p0 : *Prog
           fd0 : *FuncDef
-          raw : *u8
           a0 : *Arg
           nm : reads *u8
           line : i64
@@ -37307,7 +37069,6 @@ function lower_branch {
     stack enda : Lab
           othera : Lab
           at : IfAt
-          num : i64
 
     preserve rbx, r12-r15 {
         mov lo, lo0
@@ -38978,7 +38739,6 @@ function lower_func {
 function put_head {
     regs rbx nm : reads *u8
           r12 n : i64
-          rdx al : i64
 
     preserve rbx, r12 {
         mov name, nm
@@ -39944,7 +39704,6 @@ function upgrade_report {
           r12 p0 : *Prog
           r13 i : i64
           r15 d : *Decl
-          rax list : **u8
           rax bodies : **FuncDef
           rax fd : *FuncDef
           rax y : i64
@@ -41218,14 +40977,9 @@ function lower_all {
           r12 p0 : *Prog
           r13 i : i64
           r14 k : i64
-          r15 fd : *FuncDef
-          rax bodies : **FuncDef
           rax arr : **u8
-          rax y : i64
-          rdi bp : *Block
           rdi b : *StrBuf
-    stack n : i64
-          kept : i64
+    stack kept : i64
 
     preserve rbx, r12-r15 {
         mov lo, lo0
@@ -41522,9 +41276,7 @@ function add_s_line {
           r15 one : *StrBuf
           rbp q : *u8
           rax m : i64
-          rax c : u8
           rax st : i64
-          rcx marks : *i64
           rcx n : i64
           rdi s : *u8
     stack hold : StrBuf
@@ -41699,7 +41451,6 @@ function as_refused {
           best_line : i64
           best_file : i64
           path : *u8
-          text0 : *u8
           hold : StrBuf
 
     mov lo, lo0

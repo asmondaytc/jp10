@@ -2201,7 +2201,6 @@ function find_names {
           rsi k     : i64
           rdx all   : **u8
     stack parts : *u8[PARTS]
-          at    : i64
           name  : *u8
 
     preserve rbx, rbp, r12-r15 {
@@ -2674,14 +2673,11 @@ function read_preprocessed {
           r12 n    : i64               # of the line
           r13 q    : i64
           r14 from : i64
-          r15 name : *u8
-          rbp hc   : *HConst
           rcx c    : u8
           rdx e    : u8
           rax y    : i64
           rax t    : *u8
           rdi s    : *u8
-          rdi l    : *List
           rsi k    : i64
 
     preserve rbx, rbp, r12-r15 {
@@ -2766,7 +2762,6 @@ function read_directive {
           r14 from : i64
           r15 name : *u8
           rbp hc   : *HConst
-          rcx c    : u8
           rax y    : i64
           rax t    : *u8
           rdi s    : *u8
@@ -3084,9 +3079,7 @@ function new_struct {
     regs  rbx name0 : reads *u8
           r12 type0 : reads *u8
           r13 h     : *HStruct
-          rax at    : i64
           rax raw   : *u8
-          rcx all   : **u8
           rdi l     : *List
 
     preserve rbx, r12, r13 {
@@ -3533,11 +3526,9 @@ function probe_structs {
           rax p    : *u8
           rax v    : i64
           rdx n    : i64
-          rdi l    : *List
     stack a : i64
           b : i64
           c : i64
-          any : i64
 
     preserve rbx, rbp, r12-r15 {
         mov 0, lines.n
@@ -4083,7 +4074,6 @@ function probe_values {
           rcx all  : **u8
           rax p    : *u8
           rax n    : i64
-          rcx q    : *u8
           rdi from : *u8
           rsi k    : i64
     stack value : *u8
@@ -4342,7 +4332,6 @@ function write_consts {
           r15 first : reads *u8
           rcx all   : **u8
           rax y     : i64
-          rax s     : *HStruct
           rdi l     : *List
 
     preserve rbx, r12-r15 {
@@ -4410,7 +4399,6 @@ function write_structs {
           rcx all   : **u8
           rax w     : reads *u8
           rax n     : i64
-          rdx left_over : i64
           rdi l     : *List
           rdi x     : i64
     stack first : reads *u8
@@ -4615,7 +4603,6 @@ function write_funcs {
           r15 result : reads *u8
           rbp name : *u8
           rcx all  : **u8
-          rcx k    : i64
           rax y    : i64
           rax t    : reads *u8
           rdi l    : *List
@@ -4815,11 +4802,9 @@ function check_names {
 function package {
     regs  rbx name : *u8
           r12 p    : *u8
-          r13 e    : i64
           rax st   : i64
           rax y    : i64
           rdi l    : *List
-          rcx c    : u8
           rsi dir  : *u8
           rax t    : *u8
 
@@ -5218,7 +5203,6 @@ function header_again {
           r13 fd    : i32
           r14 tmp   : *u8
           rax p     : *u8
-          rcx k     : i64
           rax r     : i32
           rdi a     : *u8
           rsi b     : *u8

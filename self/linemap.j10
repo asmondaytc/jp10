@@ -9,11 +9,9 @@
 library linemap
 use drive
 use where
-use sh
 use heap
 use files
 use strbuf
-use strings
 use print
 
 const   SHF_EXCLUDE = 0x80000000
@@ -963,7 +961,6 @@ function symbol_value {
           rcx n : u64
           rdi s : reads *u8
     stack head : *Shdr
-          size : u64
 
     preserve rbx, r12-r15 {
         mov whole, text0

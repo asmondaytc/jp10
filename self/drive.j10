@@ -470,7 +470,6 @@ function program_name {
           r13 end   : reads *u8
           rax y     : i64
           rax at    : i64
-          rax c     : u8
 
     preserve rbx, r12, r13 {
         mov path, path0
@@ -1212,7 +1211,6 @@ function run_program {
           rdi line  : reads *u8
     stack hold : StrBuf
           name : reads *u8
-          one  : u8[8]
           got  : i32
 
     preserve rbx, r12-r14 {

@@ -17,7 +17,6 @@
 library ptree
 use print
 use heap
-use files
 use strbuf
 use strings
 use scan
@@ -6188,7 +6187,6 @@ function parse_op {
           wk : i64
           ln : i64
           what : reads *u8
-          ex : *Expr
           opline : i64
           ty : *Type
           name : reads *u8
@@ -7367,8 +7365,6 @@ function parse_if {
     regs rbx slot : *Stmt
           r12 c : *Cond
           r13 bb : *Block
-          r14 y : i64
-          r15 ln : i64
 
     preserve rbx, r12-r15 {
         mov st, slot
@@ -8744,7 +8740,6 @@ function dump_stmt {
           k : i64
           ln : i64
           nm : reads *u8
-          ty : *Type
           n : i64
           f : i64
           known : i64

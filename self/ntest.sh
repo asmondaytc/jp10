@@ -727,8 +727,12 @@ for p in apps/jpterm/jpterm apps/mdedit/mdedit games/lightwall/lightwall games/l
     is "$p: status" 0 "$?$(cat "$t/err")"
     is "$p" "$(sort "$t/${p##*/}")" "$(grep ': library unneeded: \|: data never read: ' "$t/out" | sort)"
 done
-on "$tr" notes self/check.j10 > "$t/out" 2> "$t/err"
-is "self/check.j10" "loading find_lib place_cond known_size loop_state " "$(sed -n 's/^.*: function never called: //p' "$t/out" | tr '\n' ' ')"
+# self/ itself has nothing left over: what is in ptree.j10 and scan.j10 for another program only.
+for p in check parse read; do
+    on "$tr" notes self/$p.j10 > "$t/out" 2> "$t/err"
+    is "self/$p.j10: status" 0 "$?$(cat "$t/err")"
+    is "self/$p.j10" "" "$(grep -v ': library function unreached: ' "$t/out")"
+done
 
 # ---- What is listed can be taken out: ./jp10 builds the program
 # without all of it, and in games/ without each alone.
@@ -754,7 +758,7 @@ without() {
     (cd "$t/w" && "$root/jp10" build "$b") > /dev/null 2> "$t/err"
     is "$2 without $1" 0 "$?$(grep error "$t/err")"
 }
-for p in apps/jpterm/jpterm apps/jpterm/xdemo apps/mdedit/mdedit apps/mdedit/mdshow games/lightwall/lightwall games/lightwall/walltext self/check self/parse self/asm/small docs/examples/reference; do
+for p in apps/jpterm/jpterm apps/jpterm/xdemo apps/mdedit/mdedit apps/mdedit/mdshow games/lightwall/lightwall games/lightwall/walltext self/asm/small docs/examples/reference; do
     on "$tr" notes $p.j10 | sed -n "s,^${p%/*}/\(.*:[0-9]*\): \(library unneeded\|name never used\): .*$,\1,p" > "$t/list"
     is "$p has some" yes "$([ -s "$t/list" ] && echo yes)"
     without "all of them" $p.j10

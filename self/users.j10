@@ -12,7 +12,6 @@ use drive
 use files
 use heap
 use print
-use ptree
 use sh
 use sort
 use strbuf
