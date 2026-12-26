@@ -1,0 +1,7 @@
+# print tries again when the output is full.
+file lib/print.j10
+old
+        cmp -4, sent                    # a signal came first, and nothing is
+new
+        cmp -11, sent                   # a signal came first, and nothing is
+end

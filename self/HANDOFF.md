@@ -20,7 +20,7 @@ Nothing of the language is later: every function is lowered.
 
 The frame is the slots of C's arguments, those of `preserve`, and then the named stack, rounded up to 8 bytes. In a program that uses C, `start` is `main`, and every frame is 8 past a multiple of 16.
 
-`jp10 learn` is not in `self/check`. It says so, with status 2. It waits until after 2.0. The last section of `self/SLICE4.md` has what else is open.
+`jp10 learn` and `jp10 instructions` are not in `self/check`. Both are in its usage, and say so with status 2. `learn` waits until after 2.0, and `instructions` until C is out of `self/check`: its paper is `docs/papers/instructions.md`. The last section of `self/SLICE4.md` has what else is open.
 
 `self/linemap.j10` is the line map and the build ID of `self/LINEMAP.md`. Every build writes one, as `./jp10` does. `self/atest.sh` compares the program and the map of both byte for byte, for every program in all four modes. Where they differ the paper decides. `tests/mapcheck.sh` checks a map against tools that know nothing of it: `make test` runs it on `./jp10`, and `self/ltest.sh` on `self/check` for a few programs. `self/ltest.sh` also has what is left when a build stops. `sh tests/build-files.sh self/check DIR` runs main's checks of the files a build leaves; what `jp10 learn` leaves fails there until it is ported.
 

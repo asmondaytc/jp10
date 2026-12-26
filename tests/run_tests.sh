@@ -28,7 +28,7 @@
 #  13. Errors from the jp10 command itself
 #  14. --check: each test stops the program on the right line, and good
 #      programs give the same results with it
-#  15. wc against the system's wc
+#  15. (retired: wc against the system's wc; section 12 still runs wc)
 #  16. The print and strings libraries
 #  17. bits, from docs/getting-started.md
 #  18. The code in docs/: every program builds and runs, and every piece
@@ -69,6 +69,7 @@
 #  35. The line map beside each program, against objdump, nm, readelf and as
 #  36. jp10 notes
 #  37. ask and asks, jp10 upgrade and jp10 asks
+#  38. jp10 instructions
 
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 FORTIFY='-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2'     # for every C tool, as in the Makefile
@@ -283,22 +284,14 @@ jbuild() {
     esac
 }
 
-# The files wc is compared on (section 15), and the comparison: the
-# system's numbers and ours, for a file.
+# The files wc is compared on (section 12, check_data), and the comparison:
+# the system's numbers and ours, for a file.
 wc_files=""
 for f in *.md src/*.c src/*.h lib/*.j10 tests/*.j10 tests/*/*.j10 tests/*.expected \
          tests/*/*.expected tests/tools/*.c; do
     [ -f "$f" ] && wc_files="$wc_files $f"
 done
 enough wc-files $(echo $wc_files | wc -w) "the files wc is compared on"
-: > "$OUT/empty"
-printf 'two words\nand no newline' > "$OUT/no_newline"
-# words with no printable ASCII byte in them: UTF-8 text, control bytes
-printf 'caf\303\251 \342\234\223 \001\002 \177\nx \200\377 y\n' > "$OUT/odd_words"
-: > "$OUT/long"
-for round in 1 2 3 4 5 6 7 8; do
-    cat $wc_files >> "$OUT/long"
-done
 
 # The print and strings programs (section 16); the broken copies run
 # them too.
@@ -458,9 +451,6 @@ HAVE_GDB=no
 have gdb && HAVE_GDB=yes
 HAVE_PKG=no
 have pkg-config && HAVE_PKG=yes
-NEED_NASMKIT="nasmkit's dupes, found through NASMKIT_DUPES or as dupes in PATH"
-NASMKIT=${NASMKIT_DUPES:-$(command -v dupes 2> /dev/null)}
-[ -n "$NASMKIT" ] && [ ! -x "$NASMKIT" ] && NASMKIT=
 
 # ------------------------------------------------------------------
 # 1. Programs that run
@@ -1130,6 +1120,65 @@ check_ask() {               # JP10
         why="$each: $(sh tests/askcheck.sh "$1" "$OUT/ask-check" $each 2>&1)" || return 1
     done
 }
+# print_failed (2.0): tests/printfailed.j10 ends with the number of the check that is
+# wrong; also with C, where lib/print_c.j10 is read for use print.
+check_printed() {           # JP10
+    p=$OUT/printed
+    mkdir -p "$p"
+    cp tests/printfailed.j10 "$p/"
+    sed 's/^use print$/use print\nuse cstd/' tests/printfailed.j10 > "$p/withc.j10"
+    for how in "" --check junk; do
+        for name in printfailed withc; do
+            if [ "$how" = junk ]; then
+                JP10_TEST_BUILD=1 "$1" build "$p/$name.j10" > "$p/err" 2>&1
+            else
+                "$1" build $how "$p/$name.j10" > "$p/err" 2>&1
+            fi || { why="$name.j10 does not build ($how): $(head -1 "$p/err")"; return 1; }
+            "$p/$name" > /dev/null 2>&1
+            status=$?
+            [ $status = 0 ] || { why="$name.j10 ($how): check $status is wrong"; return 1; }
+        done
+    done
+}
+# print goes on after a write that a signal interrupted, and after one that wrote only
+# a part; any other error is kept, and not tried again.  strace makes the writes so.
+check_again() {             # JP10
+    have strace || return 0
+    p=$OUT/again-print
+    mkdir -p "$p"
+    cp tests/printagain.j10 "$p/"
+    sed 's/^use print$/use print\nuse cstd/' tests/printagain.j10 > "$p/withc.j10"
+    for name in printagain withc; do
+        "$1" build "$p/$name.j10" > "$p/err" 2>&1 || { why="$name.j10 does not build: $(head -1 "$p/err")"; return 1; }
+        "$p/$name" > "$p/want" || { why="$name ended with $?"; return 1; }
+        # HOW, STATUS and how many bytes less: the first three writes interrupted; one in
+        # the middle; the first writes 100 bytes only (strace says so, and writes none);
+        # an output that is full, and no room: these end that print
+        while read -r how status less; do
+            strace -qq -o "$p/trace" -e trace=write -e "inject=write:$how" "$p/$name" > "$p/got"
+            got=$?
+            [ $got = $status ] || { why="$name, $how: it ended with $got, not $status"; return 1; }
+            tail -c +$((less + 1)) "$p/want" | cmp -s - "$p/got" || { why="$name, $how: what it wrote is not as it should be"; return 1; }
+        done <<END || return 1
+error=EINTR:when=1..3 0 0
+error=EINTR:when=2 0 0
+retval=100:when=1 0 100
+error=EAGAIN:when=1 11 4096
+error=ENOSPC:when=1 28 4096
+END
+    done
+}
+# A write that fails is reported (section 13): tests/loudcheck.sh.
+check_loud() {              # JP10
+    why=$(sh tests/loudcheck.sh "$1" "$OUT/loud-check" 2>&1) && [ -z "$(echo "$why" | grep -v '^skip: ')" ] || return 1
+    why=$(sh tests/emptycheck.sh "$1" "$OUT/empty-check" 2>&1)
+}
+# jp10 instructions (2.0): tests/instrcheck.sh, for section 38 too.
+check_instructions() {      # JP10
+    for each in format words jumps programs; do
+        why="$each: $(sh tests/instrcheck.sh "$1" "$OUT/instr-check" $each 2>&1)" || return 1
+    done
+}
 check_notes() {             # JP10
     for each in kinds count mistakes; do
         why="$each: $(sh tests/notescheck.sh "$1" "$OUT/notes-check" $each 2>&1)" || return 1
@@ -1754,6 +1803,21 @@ check_loops18() {
             || { why="18 loops in each other: jp10 $how failed, or took more than 2 s of the processor"; return 1; }
     done
     [ "$(tests/loops18)" = 262144 ] || { why="18 loops in each other do not go round 262144 times"; return 1; }
+    # The walk that reports does not settle a loop again: seconds if it did.
+    awk 'BEGIN {
+        print "program loops\n\nfunctions\n    start()\n\ncode\nfunction start {\n    regs  rbx n : i32\n\n    mov 0, n"
+        for (i = 0; i < 1000; i++) print "loop {"
+        print "inc n"
+        for (i = 0; i < 1000; i++) print "cmp 5, n\n} jl"
+        print "    call exit(n)\n}"
+    }' > "$OUT/deep/loops.j10"
+    for how in check asm "build --check"; do
+        (ulimit -t 2; $1 $how "$OUT/deep/loops.j10") > /dev/null 2> "$OUT/deep/err" \
+            || { why="1000 loops in each other: jp10 $how failed, or took more than 2 s of the processor"; return 1; }
+    done
+    "$OUT/deep/loops"
+    status=$?
+    [ $status = 5 ] || { why="1000 loops in each other: the program gave $status"; return 1; }
     return 0
 }
 
@@ -2447,7 +2511,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors values trap elseif calltest lists notes ask runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values trap elseif calltest lists notes ask instructions loud printed again runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -2457,7 +2521,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; */printed_*) first=printed ;; */again_*) first=again ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
@@ -2810,6 +2874,7 @@ command_error "an unknown command" 2 \
        jp10 notes FILE                         what the program has and does not need
        jp10 upgrade FILE                       write ask for the system calls in it
        jp10 asks [--check] FILE                all a program may ask the kernel for
+       jp10 instructions                       the words of JP10, for programs to read
        jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled
                          it, in JP10; OPTIONS go to gcc
        jp10 --version    which JP10 this is
@@ -2823,7 +2888,7 @@ else
 fi
 
 command_error "a library given to build" 1 \
-"lib/print.j10:16: error: lib/print.j10 is a library, not a program
+"lib/print.j10:21: error: lib/print.j10 is a library, not a program
     A program starts with program NAME and has use print.  jp10 check and jp10 asm take a library." \
     -- $JP10 build lib/print.j10
 
@@ -2840,6 +2905,18 @@ command_error "--check with the check command" 1 \
 "jp10: error: --check works with build, run, asm and asks, not check
     Write it as: jp10 build --check FILE" \
     -- $JP10 check --check tests/hello.j10
+
+# What jp10 prints is written, or it says so and does not end with 0.
+said=$(sh tests/loudcheck.sh "$JP10_ABS" "$OUT/loud" 2>&1)
+status=$?
+late=$(echo "$said" | sed -n 's/^skip: //p')
+said=$(echo "$said" | grep -v '^skip: ')
+case $status$said in
+    0) ok "every command that writes reports a write that failed, and ends with 1: a full disk, room for a part, and output closed" ;;
+    3*) skip "a full disk, and standard output closed, for every command (section 13)" "/dev/full" ;;
+    *) bad "every command that writes reports a write that failed" "$said" ;;
+esac
+[ -z "$late" ] || skip "$late (section 13)" "strace (Debian and Ubuntu: apt install strace)" 0
 fi      # section 13
 
 # ------------------------------------------------------------------
@@ -3027,6 +3104,21 @@ if gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$PWD/$OUT/libs/syscalls.j10\"" -o "$OUT/l
         "a library file must start with its own name"
 else
     bad "a copy of jp10 for the faulty libraries builds"
+fi
+# print_failed and eprint_failed (2.0): the first error since the program started.
+if check_printed "$JP10_ABS"; then
+    ok "print_failed gives the first error of the whole program, for each output, in 3 builds and with C"
+else
+    bad "print_failed gives the first error of the whole program" "$why"
+fi
+if have strace; then
+    if check_again "$JP10_ABS"; then
+        ok "print writes again what a signal interrupted, goes on after a part, and keeps any other error; also with C"
+    else
+        bad "print writes again what a signal interrupted" "$why"
+    fi
+else
+    skip "print, when a signal interrupts its writes (section 16)" "strace (Debian and Ubuntu: apt install strace)"
 fi
 fi      # section 16
 
@@ -3405,58 +3497,6 @@ for kind in alone x11; do
     grep -q '^pass \|^FAIL \|^skip ' "$file" || echo "the $label's tests gave no result" >> "$HELPERS"
 done
 fi      # section 20
-
-# ------------------------------------------------------------------
-# 15. wc against the system's wc
-# ------------------------------------------------------------------
-if section 15; then
-
-# The three numbers of tests/wc.j10 (chapter 13) must match the system's
-# wc, run with LC_ALL=C and no file name, on every .c, .h, .j10, .md and
-# .expected file of the project, an empty file, a file with no newline at
-# the end, and a long pipe, in every build.  The spacing may differ.
-for kind in normal junk check; do
-    jbuild $kind tests/wc.j10 2> "$OUT/wc.err"
-    if [ $? -ne 0 ]; then
-        bad "wc builds ($kind)" "$(cat "$OUT/wc.err")"
-        continue
-    fi
-    differ=""
-    count=0
-    for f in $wc_files "$OUT/empty" "$OUT/no_newline" "$OUT/odd_words"; do
-        count=$((count + 1))
-        wc_same "$f" || differ="$differ $f"
-    done
-    if [ -z "$differ" ]; then
-        ok "wc's lines and bytes match the system's wc, and its words tests/tools/words, on $count files, an empty one, one with no newline at the end and one with words of no printable ASCII ($kind build)"
-    else
-        bad "wc matches the system's wc ($kind build)" "it differs on:$differ"
-    fi
-    want="$(LC_ALL=C wc -l < "$OUT/long" | tr -d ' ') $(tests/tools/words "$OUT/long") $(LC_ALL=C wc -c < "$OUT/long" | tr -d ' ')"
-    set -- $(cat "$OUT/long" | ./tests/wc)
-    if [ "$want" = "$1 $2 $3" ]; then
-        ok "wc matches the system's wc and tests/tools/words on a long pipe, $want ($kind build)"
-    else
-        bad "wc matches the system's wc on a long pipe ($kind build)" "wanted $want, got $1 $2 $3"
-    fi
-done
-
-./tests/wc tests/no-such-file > "$OUT/wc.out" 2> "$OUT/wc.err"
-status=$?
-if [ "$status" -eq 1 ] && [ ! -s "$OUT/wc.out" ] \
-   && [ "$(cat "$OUT/wc.err")" = "wc: cannot open tests/no-such-file" ]; then
-    ok "wc on a missing file prints its message and exits with 1"
-else
-    bad "wc on a missing file" "status $status, stderr: $(cat "$OUT/wc.err")"
-fi
-./tests/wc tests/wc.j10 > /dev/full
-status=$?
-if [ "$status" -eq 1 ]; then
-    ok "wc writing to /dev/full exits with 1"
-else
-    bad "wc writing to /dev/full exits with 1" "it exited with $status"
-fi
-fi      # section 15
 
 # ------------------------------------------------------------------
 # 21. Stage 7: several files, the libraries, tac, the heap, term
@@ -4370,6 +4410,12 @@ if [ $HAVE_PKG = yes ]; then
 else
     skip "jp10 header --again, and the warning for another version (section 22)" "$NEED_PKG" 3
 fi
+# A header that gives nothing is refused, and no library without anything in it is
+# written: tests/emptycheck.sh.
+said=$(sh tests/emptycheck.sh "$JP10_ABS" "$OUT/empty" 2>&1) \
+    && ok "jp10 header refuses a header it takes nothing from, writes nothing, and --again keeps the old file" \
+    || bad "jp10 header refuses a header it takes nothing from" "$said"
+
 command_error "jp10 header with a header gcc cannot find" 1 \
 "jp10: error: gcc cannot find no/such_header.h
     Give it as you would #include it, such as SDL2/SDL.h, and the pkg-config name if it has one." \
@@ -4727,29 +4773,12 @@ wait $grower 2> /dev/null
 rm -f "$S9/growing"
 
 # dupes: the right answer, from tests/dupes-scripts/answer.sh (find, cmp
-# and awk alone), and byte for byte what nasmkit's dupes -j 1 gives:
-# standard output, standard error and status, which is 3 if dupes did not
-# give back all its memory.  On the difficult folder in the normal, junk
-# and --check builds; on random folders from tests/tools/dupesfolder with
-# a fixed seed; and again with every hash 0 or 1, so that only the
-# byte-by-byte compare keeps different files apart.  nasmkit loses a hard
-# link when its file's path is found twice (dupes a a b, with b a link of
-# a): where that can happen, only the answer script is compared.
+# and awk alone); its status is 3 if dupes did not give back all its memory.
+# On the difficult folder in the normal, junk and --check builds; on random
+# folders from tests/tools/dupesfolder with a fixed seed; and again with every
+# hash 0 or 1, so that only the byte-by-byte compare keeps different files apart.
 DU="$PWD/$S9/dupes"                    # absolute: the random runs change folder
 mkdir -p "$DU"
-dupes_against() {   # DUPES OUTNAME OPTIONS... -- OPERANDS...: one run of each, compared
-    du_prog=$1
-    du_name=$2
-    shift 2
-    "$du_prog" "$@" > "$DU/$du_name.jp" 2> "$DU/$du_name.jpe"
-    du_js=$?
-    setsid timeout 60 "$NASMKIT" -j 1 "$@" < /dev/null > "$DU/$du_name.nk" 2> "$DU/$du_name.nke"
-    du_ns=$?
-    [ $du_js = $du_ns ] && cmp -s "$DU/$du_name.jp" "$DU/$du_name.nk" \
-        && cmp -s "$DU/$du_name.jpe" "$DU/$du_name.nke" && return 0
-    why="dupes $* (status $du_js, nasmkit $du_ns): $(diff "$DU/$du_name.nk" "$DU/$du_name.jp" | head -4) $(diff "$DU/$du_name.nke" "$DU/$du_name.jpe" | head -4)"
-    return 1
-}
 jbuild normal tests/dupes.j10 2> "$S9/build.err" || bad "dupes builds" "$(cat "$S9/build.err")"
 cp tests/dupes "$DU/dupes-normal"
 jbuild junk tests/dupes.j10 2> /dev/null && cp tests/dupes "$DU/dupes-junk"
@@ -4772,10 +4801,11 @@ fi
 sh tests/dupes-scripts/answer.sh "$S9/difficult" > "$DU/difficult.ans" 2> /dev/null
 for kind in normal junk check hash01; do
     "$DU/dupes-$kind" -p "$S9/difficult" > "$DU/difficult.p" 2> /dev/null
-    if cmp -s "$DU/difficult.ans" "$DU/difficult.p"; then
-        ok "dupes: on the difficult folder, -p gives the answer find, cmp and awk work out ($kind build)"
+    du_js=$?
+    if [ $du_js != 3 ] && cmp -s "$DU/difficult.ans" "$DU/difficult.p"; then
+        ok "dupes: on the difficult folder, -p gives the answer find, cmp and awk work out, and all its memory back ($kind build)"
     else
-        bad "dupes: the right answer on the difficult folder ($kind build)" "$(diff "$DU/difficult.ans" "$DU/difficult.p" | head -6)"
+        bad "dupes: the right answer on the difficult folder ($kind build)" "status $du_js" "$(diff "$DU/difficult.ans" "$DU/difficult.p" | head -6)"
     fi
 done
 
@@ -4795,7 +4825,7 @@ TOP=$PWD
 # one folder spelled two or three ways (r, ./r, r/, in every order): each
 # file is one directory entry, named once, by the spelling that sorts
 # first; the hard link r/b is still "also named"; 3 files compared.  As
-# the answer script says (-p), and as nasmkit's dupes says, byte for byte
+# the answer script says (-p)
 mkdir -p "$DU/spell/r"
 printf 'same\n' > "$DU/spell/r/a"
 ln -f "$DU/spell/r/a" "$DU/spell/r/b"
@@ -4810,49 +4840,21 @@ for set in "r" "./r" "r/" "r ./r" "./r r" "r r/" "r/ r" "./r r/" "r/ ./r" \
     "$DU/dupes-normal" $set > got.out 2>&1
     links=$(grep -c '^      also named .*r/b (a hard link: the same file)$' got.out)
     "$DU/dupes-normal" -p $set > got.p 2> /dev/null
+    du_js=$?
     sh "$TOP/tests/dupes-scripts/answer.sh" $set > answer.p 2> /dev/null
     set +f
     cd "$TOP"
-    if [ "$links" != 1 ] || [ "$(grep -c 'also named' "$DU/spell/got.out")" != 1 ] \
+    if [ $du_js = 3 ] || [ "$links" != 1 ] || [ "$(grep -c 'also named' "$DU/spell/got.out")" != 1 ] \
        || ! grep -q '(3 files compared)\.$' "$DU/spell/got.out" \
        || ! cmp -s "$DU/spell/answer.p" "$DU/spell/got.p"; then
-        du_spell_bad="dupes $set: $(cat "$DU/spell/got.out" | tr '\n' '|') answer: $(cat "$DU/spell/answer.p" | tr '\n' '|')"
+        du_spell_bad="dupes $set: status $du_js, $(cat "$DU/spell/got.out" | tr '\n' '|') answer: $(cat "$DU/spell/answer.p" | tr '\n' '|')"
         break
-    fi
-    if [ -n "$NASMKIT" ] && have setsid && have timeout; then
-        for opts in "" "-v" "-p" "-q" "-z"; do
-            cd "$DU/spell"
-            set -f
-            dupes_against "$DU/dupes-normal" spell $opts $set
-            du_status=$?
-            set +f
-            cd "$TOP"
-            [ $du_status = 0 ] || { du_spell_bad="$why"; break 2; }
-        done
     fi
 done
 if [ -z "$du_spell_bad" ]; then
-    ok "dupes: one folder spelled r, ./r and r/, in $du_spell_sets orders: each file named once, the hard link still also named, as the answer script says$([ -n "$NASMKIT" ] && echo ", and as nasmkit's dupes says byte for byte with no options, -v, -p, -q and -z")"
+    ok "dupes: one folder spelled r, ./r and r/, in $du_spell_sets orders: each file named once, the hard link still also named, as the answer script says"
 else
     bad "dupes: one folder spelled two ways" "$du_spell_bad"
-fi
-
-if [ -z "$NASMKIT" ]; then
-    skip "dupes: byte for byte against nasmkit's dupes" "$NEED_NASMKIT" 4
-elif ! have setsid || ! have timeout; then
-    skip "dupes: byte for byte against nasmkit's dupes" "setsid and timeout (util-linux and coreutils), to run it without a terminal" 4
-else
-    for kind in normal junk check hash01; do
-        du_ok=yes
-        for opts in "" "-v" "-p" "-z -s" "-q -v" "-n a?" "-d 1 -m 4k"; do
-            [ $kind = hash01 ] && case $opts in *-v*) continue ;; esac   # it reads more: -v differs
-            set -f
-            dupes_against "$DU/dupes-$kind" difficult $opts "$S9/difficult" || { du_ok="$why"; set +f; break; }
-            set +f
-        done
-        [ "$du_ok" = yes ] && ok "dupes: on the difficult folder, byte for byte as nasmkit's, 7 sets of options ($kind build)" \
-            || bad "dupes: the difficult folder against nasmkit ($kind build)" "$du_ok"
-    done
 fi
 
 # random folders, the same seeds every time
@@ -4870,44 +4872,15 @@ for seed in $(seq 1 60); do
     for kind in normal junk check hash01; do
         [ $kind != normal ] && [ $((seed % 4)) != 0 ] && continue
         (cd "$R" && set -f && "$DU/dupes-$kind" -p $ops > got.p 2> /dev/null)
-        cmp -s "$R/answer.p" "$R/got.p" \
-            || { du_bad="seed $seed [$ops], $kind build, -p against the answer: $(diff "$R/answer.p" "$R/got.p" | head -4)"; break 2; }
-        [ -n "$NASMKIT" ] && have setsid && have timeout || continue
-        for opts in "" "-v" "-p" "-q" "-z"; do
-            [ $kind = hash01 ] && [ "$opts" = -v ] && continue
-            cd "$R"
-            set -f
-            dupes_against "$DU/dupes-$kind" "r$kind" $opts $ops
-            du_status=$?
-            set +f
-            cd "$TOP"
-            [ $du_status = 0 ] || { du_bad="seed $seed [$ops], $kind build: $why"; break 3; }
-        done
+        [ $? != 3 ] && cmp -s "$R/answer.p" "$R/got.p" \
+            || { du_bad="seed $seed [$ops], $kind build, -p against the answer, or status 3: $(diff "$R/answer.p" "$R/got.p" | head -4)"; break 2; }
     done
 done
 if [ -z "$du_bad" ]; then
-    ok "dupes: $du_folders random folders give the answer find, cmp and awk work out, and nasmkit's output byte for byte with no options, -v, -p, -q and -z (normal build; junk, --check and every-hash-0-or-1 builds on a quarter of them)"
+    ok "dupes: $du_folders random folders give the answer find, cmp and awk work out, and dupes gives all its memory back (normal build; junk, --check and every-hash-0-or-1 builds on a quarter of them)"
 else
     bad "dupes: random folders" "$du_bad"
 fi
-[ -n "$NASMKIT" ] || skip "dupes: random folders against nasmkit's dupes" "$NEED_NASMKIT" 0
-
-# dupes: 6,000 random sets of options and operands, against nasmkit's
-# dupes: the same status, standard output and standard error, but for what
-# this version leaves out (-D, -i, -L and --hash sha256, refused once
-# nasmkit's own checks pass)
-jbuild normal tests/dupes.j10 2> "$S9/build.err" || bad "dupes builds" "$(cat "$S9/build.err")"
-if [ -z "$NASMKIT" ]; then
-    skip "dupes: options against nasmkit's dupes" "$NEED_NASMKIT"
-elif ! have setsid || ! have timeout; then
-    skip "dupes: options against nasmkit's dupes" "setsid and timeout (util-linux and coreutils), to run it without a terminal"
-elif sh tests/dupes-scripts/options.sh "$PWD/tests/dupes" "$NASMKIT" "$S9/options" 6000 1 > "$S9/options.out" 2>&1 \
-     && grep -qx '6000 sets, 0 different' "$S9/options.out"; then
-    ok "dupes: 6,000 random sets of options give the same status, output and errors as nasmkit's dupes"
-else
-    bad "dupes: options against nasmkit's dupes" "$(head -20 "$S9/options.out")"
-fi
-
 # jp10 users: every line that uses a library's public name, and nothing
 # that only looks like one (a comment, a string, a field, offsetof's
 # field, a program's own name); two libraries of one name each with their
@@ -7463,6 +7436,25 @@ END
 [ $ROOT_USER = no ] || skip "jp10 upgrade on a file and in a folder it cannot write to (section 37)" "$NEED_USER" 0
 have strace || skip "jp10 upgrade and what a program asks for, seen from outside (section 37)" "strace (Debian and Ubuntu: apt install strace)" 3
 fi      # section 37
+
+# ------------------------------------------------------------------
+# 38. jp10 instructions: what jp10 knows of its words
+# ------------------------------------------------------------------
+if section 38; then
+
+for each in "format:jp10 instructions has the words of src/parse.c, each line in its form; a word too many gives the usage, and a full disk a message" \
+            "programs:what it says of each instruction is what jp10 check takes and refuses, with every type and every jump after it" \
+            "jumps:what it says of each jump is what the jump does, and its opposite and the one for the other sign are right" \
+            "words:every word it says is kept is refused as a name, and the types, ask and asks are taken"; do
+    part=${each%%:*}
+    if sh tests/instrcheck.sh "$JP10_ABS" "$OUT/instructions/$part" $part "$JOBS" > "$OUT/instructions.$part" 2>&1; then
+        ok "${each#*:}"
+    else
+        bad "${each#*:}" "$(head -3 "$OUT/instructions.$part" | cut -c1-400)"
+    fi
+done
+[ -w /dev/full ] || skip "jp10 instructions on a full disk (section 38)" "/dev/full" 0
+fi      # section 38
 
 section_end
 

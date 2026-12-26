@@ -1,0 +1,7 @@
+# print takes a write that a signal interrupted for a failure.
+file lib/print.j10
+old
+        cmp -4, sent                    # a signal came first, and nothing is
+new
+        cmp -400, sent                  # a signal came first, and nothing is
+end

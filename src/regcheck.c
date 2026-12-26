@@ -203,6 +203,12 @@ static int writes_only(const Stmt *s)
         || is_op(s, "cvtsi2ss") || is_op(s, "cvtss2sd") || is_op(s, "cvtsd2ss");
 }
 
+/* The compares: both operands are read, and none is written. */
+static int only_reads(const Stmt *s)
+{
+    return is_op(s, "cmp") || is_op(s, "test") || is_ucomi(s);
+}
+
 /* Decimal arithmetic leaves the flags alone (chapter 4). */
 static int keeps_flags(const Stmt *s)
 {
@@ -836,6 +842,66 @@ static Flags flags_after_op(const Stmt *s, Flags in)
     error_plain("internal error: no flags known after %s on line %d\n"
                 "This is a bug in jp10.", op, s->line);
     return in;
+}
+
+/* The flags after OP on signed or on unsigned values, and what it does with its
+ * last operand, for jp10 instructions. */
+void op_effects(const char *op, int nops, int is_signed_value, OpEffects *e)
+{
+    Type type;
+    Stmt s;
+    Flags in, out;
+
+    memset(&type, 0, sizeof type);
+    type.letter = is_signed_value ? 'i' : 'u';
+    type.bits = 64;
+    memset(&s, 0, sizeof s);
+    s.kind = S_OP;
+    s.op = (char *)op;
+    s.nops = nops;
+    s.is_div = strcmp(op, "div") == 0 || strcmp(op, "idiv") == 0;
+    s.places[0].kind = s.places[1].kind = P_REG;
+    s.places[0].type = s.places[1].type = &type;
+
+    /* walk_op has the same: a division reads both and has its answers beside
+     * them, and mov, lea and fit write without reading */
+    e->reads = only_reads(&s) || s.is_div
+        || !(writes_only(&s) || is_op(&s, "mov") || is_op(&s, "lea") || is_op(&s, "fit"));
+    e->writes = !only_reads(&s) && !s.is_div;
+
+    in = no_flags(-1, "nothing");
+    out = s.is_div ? no_flags(0, op) : flags_after_op(&s, in);
+    e->keeps = out.setter == NULL && out.lost_line == -1;
+    e->sets = out.setter != NULL;
+    e->jumps = out.setter != NULL ? out.allowed : 0;
+}
+
+/* A jump's place in jump_names, its group there, and its twin for the other
+ * sign or NULL, for jp10 instructions. */
+int jump_place(const char *jump)
+{
+    unsigned bit = jump_bit(jump);
+    int i = 0;
+
+    while ((bit >>= 1) != 0)
+        i++;
+    return i;
+}
+
+unsigned jump_group(char letter)
+{
+    static const char letters[] = "ESUOP";
+    static const unsigned groups[] = { J_EQUAL, J_SIGNED, J_UNSIGNED, J_OVERFLOW, J_PARITY };
+    int i = 0;
+
+    while (letters[i] != letter)
+        i++;
+    return groups[i];
+}
+
+const char *jump_twin(const char *jump)
+{
+    return jump_bit(jump) & (J_SIGNED | J_UNSIGNED) ? other_kind(jump) : NULL;
 }
 
 /* Can this jump use the flags it finds?  If not, say why. */
@@ -1590,7 +1656,7 @@ static void walk_op(Walk *w, State *st, Stmt *s)
         lose_scratch(w, st, s);
         write_place(w, st, b, line);
         carry_stack_addr(w, st, b, made, line);
-    } else if (is_op(s, "cmp") || is_op(s, "test") || is_ucomi(s)) {
+    } else if (only_reads(s)) {
         read_place(w, st, a, line);
         read_place(w, st, b, line);
         lose_scratch(w, st, s);
@@ -1934,11 +2000,13 @@ static void walk_loop(Walk *w, Stmt *s, State *st)
     w->loops[idx].loop = s;
     w->loops[idx].nblocks = w->nblocks;
 
-    /* Walk the loop until the notes at its first line stop changing. */
+    /* Walk the loop until the notes at its first line stop changing.  Those of a
+     * loop that is known have stopped: only the pass that reports is left then,
+     * or in the notes of a loop around this one a single pass, for what it leaves. */
     top = new_state(fall);
     known = idx > 0 && start_settled(w, s, fall, top);
     w->quiet++;
-    for (;;) {
+    while (!known || w->quiet > 1) {
         unreachable(&w->loops[idx].breaks);
         unreachable(&w->loops[idx].continues);
         *st = *top;

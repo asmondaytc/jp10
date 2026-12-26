@@ -1,0 +1,8 @@
+# print_failed forgets an error once print_end has given it.
+file lib/print.j10
+old
+    mov 0, o.error                      # the next print starts fresh
+new
+    mov 0, o.error                      # the next print starts fresh
+    mov 0, o.failed
+end

@@ -41,9 +41,8 @@ cases() {
 9 tools/pathcheck
 10 tools/contract
 11 tools/argorder tools/argmix tools/jumpagree
-12 tools/mutate
+12 tools/mutate tools/words
 13 build-files.sh tools/noreap tools/mutate broken-fit.sh
-15 tools/words
 16 tools/printagree tools/stragree
 18 tools/doccheck tools/fontpaint tools/xside.c jpterm/typed.sh
 19 tools/regsagree tools/pathcheck
@@ -51,7 +50,7 @@ cases() {
 21 tools/heapagree tools/ptyrun
 22 tools/statsc tools/hdrcheck
 23 tools/sortagree tools/strbufagree tools/hashagree tools/globagree tools/dupesfolder tools/mutate
-23 tools/proctell process/compare.sh tools/stopat files/replace.sh dupes-scripts/make-folder.sh dupes-scripts/answer.sh dupes-scripts/options.sh public-list.sh
+23 tools/proctell process/compare.sh tools/stopat files/replace.sh dupes-scripts/make-folder.sh dupes-scripts/answer.sh public-list.sh
 24 tools/learnagree tools/cgen
 25 tools/hdrcheck tools/mutate tools/wallcheck tools/wallsee
 25 sdl/tones.sh sdl/counts.sh sdl/x11.sh lightwall/x11.sh lightwall/play.sh

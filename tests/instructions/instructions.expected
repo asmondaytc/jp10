@@ -1,0 +1,160 @@
+jp10-instructions	1
+instruction	inc	one	1	both	any	-	0	0	set	E,S,O	E	b = b + 1
+instruction	dec	one	1	both	any	-	0	0	set	E,S,O	E	b = b - 1
+instruction	neg	one	1	both	any	-	0	0	set	E,S,O	E,U	b = -b
+instruction	not	one	1	both	any	-	0	0	keep	-	-	every bit of b the other way
+instruction	mov	move	2	write	any	pointer	0	0	keep	-	-	b = a
+instruction	add	arith	2	both	any	pointer	0	0	set	E,S,O	E,U	b = b + a
+instruction	sub	arith	2	both	any	pointer	0	0	set	E,S,O	E,U	b = b - a
+instruction	and	arith	2	both	any	-	0	0	set	E,S	E,U	b = b and a, bit by bit
+instruction	or	arith	2	both	any	-	0	0	set	E,S	E,U	b = b or a, bit by bit
+instruction	xor	arith	2	both	any	-	0	0	set	E,S	E,U	b = b xor a, bit by bit
+instruction	cmp	compare	2	read	any	pointer	0	0	set	E,S	E,U	compares b with a, for the jump after it
+instruction	test	compare	2	read	any	-	0	0	set	E,S	E,U	looks at b and a, bit by bit, for the jump after it
+instruction	shl	shift	2	both	any	-	0	0	lose	-	-	moves the bits of b left by a
+instruction	shr	shift	2	both	unsigned	-	0	0	lose	-	-	moves the bits of b right by a, zeros in
+instruction	sar	shift	2	both	signed	-	0	0	lose	-	-	moves the bits of b right by a, the sign stays
+instruction	rol	shift	2	both	any	-	0	0	lose	-	-	turns the bits of b left by a
+instruction	ror	shift	2	both	any	-	0	0	lose	-	-	turns the bits of b right by a
+instruction	imul	multiply	2	both	any	-	0	0	set	O	none	b = b * a
+instruction	fit	fit	2	write	any	-	0	0	set	je,jne	je,jne	b = a, if a fits in b; the jump after it asks
+instruction	lea	address	2	write	any	pointer	0	0	keep	-	-	b = the address of a
+instruction	div	divide	2	read	unsigned	-	0	0	lose	-	-	b / a -> quotient, remainder: unsigned
+instruction	idiv	divide	2	read	signed	-	0	0	lose	-	-	b / a -> quotient, remainder: signed
+instruction	addsd	decimal	2	both	any	-	64	64	keep	-	-	b = b + a, f64
+instruction	subsd	decimal	2	both	any	-	64	64	keep	-	-	b = b - a, f64
+instruction	mulsd	decimal	2	both	any	-	64	64	keep	-	-	b = b * a, f64
+instruction	divsd	decimal	2	both	any	-	64	64	keep	-	-	b = b / a, f64
+instruction	sqrtsd	decimal	2	write	any	-	64	64	keep	-	-	b = the square root of a, f64
+instruction	ucomisd	decimal	2	read	any	-	64	64	set	ja,jae,jp,jnp	ja,jae,jp,jnp	compares b with a, f64, for the jump after it
+instruction	addss	decimal	2	both	any	-	32	32	keep	-	-	b = b + a, f32
+instruction	subss	decimal	2	both	any	-	32	32	keep	-	-	b = b - a, f32
+instruction	mulss	decimal	2	both	any	-	32	32	keep	-	-	b = b * a, f32
+instruction	divss	decimal	2	both	any	-	32	32	keep	-	-	b = b / a, f32
+instruction	sqrtss	decimal	2	write	any	-	32	32	keep	-	-	b = the square root of a, f32
+instruction	ucomiss	decimal	2	read	any	-	32	32	set	ja,jae,jp,jnp	ja,jae,jp,jnp	compares b with a, f32, for the jump after it
+instruction	cvtsi2sd	convert	2	write	any	-	0	64	keep	-	-	b = a, from a whole number to f64, rounded
+instruction	cvtsi2ss	convert	2	write	any	-	0	32	keep	-	-	b = a, from a whole number to f32, rounded
+instruction	cvtss2sd	convert	2	write	any	-	32	64	keep	-	-	b = a, from f32 to f64
+instruction	cvtsd2ss	convert	2	write	any	-	64	32	keep	-	-	b = a, from f64 to f32, rounded
+jump	je	jne	-	je	E	b equal to a
+jump	jne	je	-	jne	E	b not equal to a
+jump	jz	jnz	-	je	E	the answer is zero
+jump	jnz	jz	-	jne	E	the answer is not zero
+jump	jl	jge	jb	jl	S	b less than a, signed
+jump	jle	jg	jbe	jle	S	b less than or equal to a, signed
+jump	jg	jle	ja	jg	S	b greater than a, signed
+jump	jge	jl	jae	jge	S	b greater than or equal to a, signed
+jump	jb	jae	jl	jb	U	b less than a, unsigned
+jump	jbe	ja	jle	jbe	U	b less than or equal to a, unsigned
+jump	ja	jbe	jg	ja	U	b greater than a, unsigned
+jump	jae	jb	jge	jae	U	b greater than or equal to a, unsigned
+jump	jo	jno	-	jo	O	the signed answer did not fit
+jump	jno	jo	-	jno	O	the signed answer fitted
+jump	jp	jnp	-	jp	P	a or b is not a number
+jump	jnp	jp	-	jnp	P	a and b are both numbers
+instead	cvttsd2si	fit x, n: it drops the fraction, stores it only if it fits, and a je or jne must follow.  Not a number never fits.
+instead	cvttss2si	fit x, n: it drops the fraction, stores it only if it fits, and a je or jne must follow.  Not a number never fits.
+instead	cvtsd2si	fit x, n, which drops the fraction and checks the result.
+instead	cvtss2si	fit x, n, which drops the fraction and checks the result.
+instead	ud2	trap, which is that instruction.
+foreign	jmp
+foreign	js
+foreign	jns
+foreign	jc
+foreign	jnc
+foreign	jpe
+foreign	jpo
+foreign	jna
+foreign	jnae
+foreign	jnb
+foreign	jnbe
+foreign	jnl
+foreign	jnle
+foreign	jng
+foreign	jnge
+foreign	jecxz
+foreign	jrcxz
+foreign	jcxz
+keyword	program
+keyword	const
+keyword	struct
+keyword	data
+keyword	buffers
+keyword	text
+keyword	functions
+keyword	code
+keyword	function
+keyword	regs
+keyword	call
+keyword	loop
+keyword	if
+keyword	else
+keyword	break
+keyword	continue
+keyword	via
+keyword	use
+keyword	returns
+keyword	uses
+keyword	changes
+keyword	never
+keyword	reads
+keyword	syscall
+keyword	except
+keyword	_
+keyword	sizeof
+keyword	as
+keyword	return
+keyword	preserve
+keyword	restore
+keyword	stack
+keyword	asm
+keyword	library
+keyword	public
+keyword	callback
+keyword	offsetof
+keyword	trap
+statement	ask
+statement	asks
+type	i8
+type	i16
+type	i32
+type	i64
+type	u8
+type	u16
+type	u32
+type	u64
+type	f32
+type	f64
+register	rax
+register	rbx
+register	rcx
+register	rdx
+register	rsi
+register	rdi
+register	rbp
+register	rsp
+register	r8
+register	r9
+register	r10
+register	r11
+register	r12
+register	r13
+register	r14
+register	r15
+register	xmm0
+register	xmm1
+register	xmm2
+register	xmm3
+register	xmm4
+register	xmm5
+register	xmm6
+register	xmm7
+register	xmm8
+register	xmm9
+register	xmm10
+register	xmm11
+register	xmm12
+register	xmm13
+register	xmm14
+register	xmm15

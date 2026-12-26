@@ -1,0 +1,163 @@
+#!/bin/sh
+# Every command of jp10 that writes says so when it cannot, and does not end with
+# 0: for section 13 of tests/run_tests.sh.
+#
+#   sh tests/loudcheck.sh JP10 FOLDER
+#
+# JP10 is the jp10 to test, with its whole path, and FOLDER a scratch folder.
+# Nothing is printed and the status is 0 when all is right; else what is wrong.
+# Without strace a line starts with "skip: ".  A command below that the usage of JP10 does not have is left out, and a line says so.
+# The status is 3 when there is no /dev/full.
+#
+# A line for each command, or more: what it writes to (out, or err), and the
+# command.  A command of the usage with no line here is a mistake.
+export SHELL=/bin/sh LC_ALL=C
+unset JP10_TEST_BUILD JP10_LEARN_DEBUG
+jp10=$1 out=$2 top=$PWD
+[ -w /dev/full ] || exit 3
+rm -rf "$out"
+mkdir -p "$out" && cd "$out" || exit 1
+export CPATH="$PWD"          # where made.h is
+
+wrong() { echo "$*"; exit 1; }
+is() { [ "$2" = "$3" ] || wrong "$1: wanted $2, got $3"; }     # WHAT WANT GOT
+
+cp "$top/tests/hello.j10" hello.j10
+cp "$top/learn/count.c" count.c
+printf 'program warn\n\nfunctions\n    start()\n    f()\n        changes rbx\n\ncode\nfunction start {\n    call f()\n    call exit(0)\n}\nfunction f { }\n' > warn.j10
+printf 'program undeclared\n\nfunctions\n    start()\n\ncode\nfunction start {\n    mov 1, lost\n    call exit(0)\n}\n' > lost.j10
+printf 'program old\n\nfunctions\n    start()\n\ncode\nfunction start {\n    call getpid()\n    call exit(0)\n}\n' > old.j10
+printf '#define ONE 1\nint one(int a);\n' > made.h
+sums() { for n in $(seq 400); do printf '    call print("%s\\n")\n' "$n"; done; }
+{ printf 'program long\n\nuse print\n\nfunctions\n    start()\n\ncode\nfunction start {\n'; sums; printf '    call exit(0)\n}\n'; } > long.j10
+
+cat > commands <<END
+out asm hello.j10
+out regs hello.j10
+out names lost.j10
+out where hello.j10 11 print
+out header made made.h
+out users print_i64 $top/lib
+out users --check print_end $top/lib
+out public $top/lib/print.j10
+out notes warn.j10
+out asks hello.j10
+out upgrade new.j10
+out instructions
+out learn count.c
+out --version
+err check warn.j10
+err build warn.j10
+err run warn.j10
+END
+"$jp10" 2>&1 | grep -o 'jp10 [a-z-]*' | sort -u | while read -r _ name; do echo "$name"; done > has
+while read -r name; do
+    grep -q "^[a-z]* $name\( \|\$\)" commands || echo "$name"
+done < has > missing
+[ ! -s missing ] || wrong "no test here for jp10 $(tr '\n' ' ' < missing)"
+
+lost="jp10: error: cannot write to standard output
+    Check that it is open, and that the disk is not full."
+while read -r where words; do
+    grep -qxF -e "${words%% *}" has || { echo "left out: jp10 ${words%% *}"; continue; }
+    want=$lost
+    [ "$words" != instructions ] || want="jp10: error: cannot write the instructions
+    Check that the disk is not full."
+    [ "${words%% *}" != upgrade ] || want="$lost
+    new.j10 was upgraded; the list of changes could not be written."
+    cp old.j10 new.j10
+    "$jp10" $words > normal.out 2> normal.err
+    is "jp10 $words" 0 $?
+    [ -s normal.$where ] || wrong "jp10 $words writes nothing to its $where"
+    cp old.j10 new.j10
+    if [ $where = out ]; then
+        "$jp10" $words > /dev/full 2> err
+        is "jp10 $words, on a full disk" "1 $want" "$? $(cat err)"
+        cp old.j10 new.j10
+        "$jp10" $words >&- 2> err
+        is "jp10 $words, with standard output closed" "1 $want" "$? $(cat err)"
+    else
+        "$jp10" $words > /dev/null 2> /dev/full
+        is "jp10 $words, its messages on a full disk" 1 $?
+        "$jp10" $words > /dev/null 2>&-
+        is "jp10 $words, with standard error closed" 1 $?
+    fi
+done < commands || exit 1
+
+# jp10 upgrade: the file is the new one, whole; and with nothing to change it does
+# not say that it was upgraded.
+cp old.j10 new.j10
+"$jp10" upgrade new.j10 > said || wrong "upgrade: $?"
+"$jp10" upgrade new.j10 > /dev/full 2> err
+is "jp10 upgrade with nothing to change, on a full disk" "1 $lost" "$? $(cat err)"
+mv new.j10 whole.j10
+cp old.j10 new.j10
+"$jp10" upgrade new.j10 > /dev/full 2> err
+cmp -s whole.j10 new.j10 || wrong "jp10 upgrade on a full disk does not leave the new file"
+
+# With nothing to write, nothing failed.
+for words in "check hello.j10" "build hello.j10"; do
+    "$jp10" $words > /dev/full 2>&1
+    is "jp10 $words, which writes nothing, on a full disk" 0 $?
+    "$jp10" $words >&- 2>&- <&-
+    is "jp10 $words, which writes nothing, with all closed" 0 $?
+done
+./hello > said || wrong "hello, built with all closed, ended with $?"
+
+# A file never takes the number of a standard file that is closed, and so gets what
+# is meant for that one: not in jp10, and not in a program it runs.
+cat > number.j10 <<END
+program number
+
+functions
+    start()
+
+code
+function start {
+    regs rax fd : i32
+
+    mov ask open("hello.j10", 0), fd
+    call exit(fd)
+}
+END
+"$jp10" build number.j10 || wrong "number.j10: $?"
+(exec 3>&- 4>&- 5>&-; "$jp10" run number.j10 >&-)
+[ $? -ge 3 ] || wrong "with standard output closed, a file gets its number"
+
+# There is room for the first part only: the rest is lost, and jp10 says so.  (Where
+# the limit is does not matter: it is below what is printed.)
+"$jp10" asm long.j10 > whole || wrong "long.j10: $?"
+(trap '' XFSZ; ulimit -f 8; exec "$jp10" asm long.j10 > part 2> err)
+is "a disk with room for a part" "1 $lost" "$? $(cat err)"
+[ -s part ] && [ "$(wc -c < part)" -lt "$(wc -c < whole)" ] || wrong "the disk had room for all"
+
+# jp10 header --again leaves the old file when the new one has no room.
+"$jp10" header made made.h > made.j10 || wrong "header: $?"
+cp made.j10 before.j10
+"$jp10" header --again made.j10 > /dev/full 2> err
+is "header --again, which prints nothing" "0 " "$? $(cat err)"
+cmp -s made.j10 before.j10 || wrong "header --again changed the file"
+# Only the first write fails, and there is room again for the rest: a part in the
+# middle is lost, and that is a failure too.
+if command -v strace > /dev/null 2>&1; then
+    first() { strace -qq -o trace -e trace=write -e inject=write:error=ENOSPC:when=1 "$@"; }
+    first "$jp10" asm long.j10 > part 2> err
+    is "a first write that fails" "1 $lost" "$? $(cat err)"
+    [ -s part ] || wrong "every write failed, not only the first"
+    # the assembly that build writes
+    first "$jp10" build long.j10 > said 2>&1
+    is "build, when a first write fails" "1 jp10: error: cannot write FILE.s
+    Check that the disk is not full." "$? $(sed 's/write .*[.]s$/write FILE.s/' said)"
+    # and the new file of header --again
+    seq 400 | sed 's/.*/#define NUMBER_& &/' >> made.h
+    "$jp10" header made made.h > made.j10 || wrong "header: $?"
+    cp made.j10 before.j10
+    first -P "$PWD/made.j10.new" "$jp10" header --again made.j10 > said 2>&1
+    is "header --again, when a first write fails" "1 jp10: error: cannot write made.j10
+    Check that you can write to that folder." "$? $(cat said)"
+    cmp -s made.j10 before.j10 || wrong "header --again changed the file, though a write failed"
+    [ ! -e made.j10.new ] || wrong "header --again leaves its new file"
+else
+    echo "skip: a first write that fails, with room for the rest"
+fi
+exit 0

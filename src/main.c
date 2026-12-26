@@ -832,7 +832,7 @@ static char *build(const char *path, Program **prog_out)
     if (f == NULL)
         error_plain("cannot write %s\nCheck that you can write to that folder.", s_file);
     write_gas(f, low);                  /* step 5 */
-    if (fclose(f) != 0)
+    if (ferror(f) | fclose(f))
         error_plain("cannot write %s\nCheck that the disk is not full.", s_file);
 
     /*
@@ -1023,6 +1023,7 @@ static void usage(void)
           "       jp10 notes FILE                         what the program has and does not need\n"
           "       jp10 upgrade FILE                       write ask for the system calls in it\n"
           "       jp10 asks [--check] FILE                all a program may ask the kernel for\n"
+          "       jp10 instructions                       the words of JP10, for programs to read\n"
           "       jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled\n"
           "                         it, in JP10; OPTIONS go to gcc\n"
           "       jp10 --version    which JP10 this is\n"
@@ -1036,6 +1037,8 @@ int main(int argc, char **argv)
     const char *cmd, *path;
 
     int first_arg;      /* run: where the program's own arguments start */
+
+    watch_output();
 
     /* What a new version may change: the promise, in chapter 11. */
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
@@ -1118,7 +1121,8 @@ int main(int argc, char **argv)
             if (freopen(tmp, "w", stdout) == NULL)
                 error_plain("cannot write %s\nCheck that you can write to that folder.", tmp);
             jp10_header(words[0], words[1], nwords == 3 ? words[2] : NULL, decl_path);
-            if (fclose(stdout) != 0 || rename(tmp, argv[3]) != 0) {
+            output_done();
+            if ((ferror(stdout) | fclose(stdout)) || rename(tmp, argv[3]) != 0) {
                 remove(tmp);
                 error_plain("cannot write %s\nCheck that you can write to that folder.", argv[3]);
             }
@@ -1153,6 +1157,16 @@ int main(int argc, char **argv)
         check_program(prog);
         public_report(prog, stdout);
         change_notes(argv[2], NULL, stdout);
+        return 0;
+    }
+    /* jp10 instructions (2.0): what jp10 knows of its words */
+    if (argc >= 2 && strcmp(argv[1], "instructions") == 0) {
+        if (argc != 2)
+            usage();
+        instructions_report(stdout);
+        output_done();
+        if (fflush(stdout) != 0 || ferror(stdout))
+            error_plain("cannot write the instructions\nCheck that the disk is not full.");
         return 0;
     }
     /* jp10 names FILE (stage 6) */

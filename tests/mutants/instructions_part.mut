@@ -1,0 +1,9 @@
+# jp10 instructions says that a whole group of jumps may follow when only a part may.
+file instr.c
+old
+        if ((e->jumps & group) != 0 && (e->jumps & group) != group)
+            whole = 0;
+new
+        if ((e->jumps & group) != 0 && (e->jumps & group) != group)
+            whole = 1;
+end

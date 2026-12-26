@@ -27,7 +27,7 @@
 # self/check build FILE writes the same .s and assembles it.
 #
 # The command line is ./jp10's: self/check build FILE, and the others that
-# its usage names.  learn is not here yet.
+# its usage names.  learn and instructions are not here yet.
 program check
 use ptree
 use scan
@@ -877,7 +877,7 @@ text    t_dotj = ".j10"
         t_cword = "c"
         t_cbword = "callback"
         t_cmd_usage = "usage: jp10 build FILE   translate, assemble and link\n       jp10 run FILE     build, then run; arguments after FILE go to it\n       jp10 asm FILE     show each source line with its assembly\n       jp10 check FILE   report mistakes without building\n       for the editor: jp10 regs FILE [LINE], jp10 names FILE,\n       jp10 where FILE LINE NAME\n       jp10 header NAME HEADER [PKG]   a description file for a C library\n       jp10 header --again FILE        that file again, for the version installed\n       jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used\n       jp10 public LIBRARY                      a library's public declarations\n       jp10 notes FILE                         what the program has and does not need\n"
-        t_usage_asks = "       jp10 upgrade FILE                       write ask for the system calls in it\n       jp10 asks [--check] FILE                all a program may ask the kernel for\n"
+        t_usage_asks = "       jp10 upgrade FILE                       write ask for the system calls in it\n       jp10 asks [--check] FILE                all a program may ask the kernel for\n       jp10 instructions                       the words of JP10, for programs to read\n"
         t_usage_rest = "       jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled\n                         it, in JP10; OPTIONS go to gcc\n       jp10 --version    which JP10 this is\n       build, run and asm take --check before FILE: tests while it runs\n"
         t_result = "the result"
         t_quot = "the quotient"
@@ -41908,6 +41908,8 @@ function start {
         call exit(0)
     }
     mov eq(cmd, "learn"), y
+    if y != 0 { call not_yet(cmd) }
+    mov eq(cmd, "instructions"), y
     if y != 0 { call not_yet(cmd) }
     mov eq(cmd, "header"), y
     if y != 0 {

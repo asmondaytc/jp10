@@ -1,0 +1,7 @@
+# A file jp10 opens takes the place of a closed standard output.
+file common.c
+old
+        if (fcntl(fd, F_GETFD) == -1)
+new
+        if (0)
+end

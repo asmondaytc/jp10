@@ -264,7 +264,7 @@ static const char *const foreign_jumps[] = {
     "jnl", "jnle", "jng", "jnge", "jecxz", "jrcxz", "jcxz", NULL
 };
 
-static const char *instead_text(const char *word)
+const char *instead_text(const char *word)
 {
     int i;
 
@@ -283,6 +283,19 @@ static const char *const keywords[] = {
     "callback", "offsetof", "trap",
     "cvttsd2si", "cvttss2si", "cvtsd2si", "cvtss2si", "ud2", NULL
 };
+
+/* The lists above, for jp10 instructions. */
+const char *const *word_list(WordList which)
+{
+    switch (which) {
+    case W_ONE_OPERAND: return one_operand_ops;
+    case W_TWO_OPERANDS: return two_operand_ops;
+    case W_JUMPS: return jump_words;
+    case W_FOREIGN_JUMPS: return foreign_jumps;
+    case W_KEYWORDS: return keywords;
+    }
+    return NULL;
+}
 
 int is_reserved_word(const char *word)
 {

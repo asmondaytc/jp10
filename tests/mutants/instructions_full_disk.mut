@@ -1,0 +1,7 @@
+# jp10 instructions says nothing when the disk is full.
+file main.c
+old
+        if (fflush(stdout) != 0 || ferror(stdout))
+new
+        if (0)
+end

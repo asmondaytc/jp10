@@ -1,0 +1,7 @@
+# The walk that reports settles a loop again, though its notes are known.
+file regcheck.c
+old
+    while (!known || w->quiet > 1) {
+new
+    for (;;) {
+end

@@ -1,0 +1,7 @@
+# jp10 instructions gives the jumps for unsigned values in both places.
+file instr.c
+old
+    print_jumps(out, &is_signed, sets);
+new
+    print_jumps(out, &is_not, sets);
+end

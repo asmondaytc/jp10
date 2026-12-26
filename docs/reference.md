@@ -397,6 +397,7 @@ The lines inside are plain GAS. The clauses come in the order `reads`, `returns`
 - Both destroy `rax` `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`, and `xmm0` when they print a decimal.
 - A decimal prints plainly from 1e-6 up to 1e21, and with an exponent outside that.
 - A line longer than 4,096 bytes is written in pieces.
+- A write that a signal interrupts is tried again, and one that takes only a part goes on with the rest. Any other error stops the line and is given back, also when the output is only full for now (`EAGAIN`).
 
 ### Building a line in steps
 
@@ -413,6 +414,7 @@ The lines inside are plain GAS. The clauses come in the order `reads`, `returns`
 | `print_f64_places(x, n)`, `print_f32_places(x, n)` | A decimal with `n` places |
 | `print_bytes(p, n)` | `n` bytes from `p`, zero bytes too; nothing if `n` is 0 or less |
 | `print_end()` | Nothing: it writes the line, and gives 0 or the first error |
+| `print_failed()` | Nothing, and writes nothing: 0, or the first error of `print` since the program started. Text still in the line is not counted, so call `print_end` first |
 
 Each has an `eprint_` twin. Use these inside a loop, where `print` would make a system call every time round.
 
@@ -973,7 +975,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 
 **`call exit(...)` is right in every program,** and in every library, whichever program uses it. `ask` is always the kernel, so `ask exit(...)` is refused in a program that uses C: what `printf` still holds would be lost. `ask exit_group(...)` is taken, and ends at once: a child after `ask fork()` needs it, or C's output would come twice. A `c` line may have a system call's name: `call close(fd)` is then C's, which gives -1, and `ask close(fd)` the kernel's, which gives the error number.
 
-**`jp10 header NAME HEADER [PKG]`** writes a description file to standard output: `jp10 header zlib zlib.h zlib > zlib.j10`. Only what belongs to the library comes out. Enum values become constants, with the values the compiler gives them, and each union, and each struct it cannot lay out, gets a constant `SIZEOF_NAME` with its size, so you can set aside room for one. A union is a struct with C's size and alignment that holds only numbers: `buffers event : SDL_Event` is room for one, and `p as *SDL_KeyboardEvent` reads what it holds. A `#define` becomes a constant when its value is a whole number the compiler knows, and an entry in `text` when it is a string written out, so `SDL_HINT_RENDER_DRIVER` is a name like any other; however many a library has, a program carries only those it uses. What it cannot turn into a line (a macro that looks like a function, a decimal, an inline function, a struct passed whole, a `va_list`, a name JP10 keeps for itself) is listed at the end. Lines you write by hand go in a second library that uses the generated one, so running it again replaces nothing of yours.
+**`jp10 header NAME HEADER [PKG]`** writes a description file to standard output: `jp10 header zlib zlib.h zlib > zlib.j10`. Only what belongs to the library comes out. Enum values become constants, with the values the compiler gives them, and each union, and each struct it cannot lay out, gets a constant `SIZEOF_NAME` with its size, so you can set aside room for one. A union is a struct with C's size and alignment that holds only numbers: `buffers event : SDL_Event` is room for one, and `p as *SDL_KeyboardEvent` reads what it holds. A `#define` becomes a constant when its value is a whole number the compiler knows, and an entry in `text` when it is a string written out, so `SDL_HINT_RENDER_DRIVER` is a name like any other; however many a library has, a program carries only those it uses. What it cannot turn into a line (a macro that looks like a function, a decimal, an inline function, a struct passed whole, a `va_list`, a name JP10 keeps for itself) is listed at the end. A header it can take nothing from is refused, with what it has and why each is left out, and no file is written. Lines you write by hand go in a second library that uses the generated one, so running it again replaces nothing of yours.
 
 **Versions.** The file says which version of the library it was made from, and how (`# Made from:` and `# Made by:` near its top). `jp10 header --again FILE` makes it again for the version installed, and a program built with a file made from another version gets a warning with that command. A program that uses a C library that is not installed gets one error, at the link line, naming the library and saying that its development package is needed.
 
@@ -999,10 +1001,13 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 notes FILE` | What the program has and does not need, one to a line (below). FILE may be a library |
 | `jp10 upgrade FILE` | Writes `ask` for the system calls in FILE, a program or a library, and the `asks` lines that are then needed (below) |
 | `jp10 asks [--check] FILE` | All a program may ask the kernel for (below). FILE may be a library |
+| `jp10 instructions` | What JP10 knows of its words, for programs to read (below) |
 | `jp10 learn FILE.c [NAME] [-- OPTIONS]` | Each C function as gcc compiled it, in JP10, with its C beside it: for reading. OPTIONS go to gcc. See [learn.md](learn.md) |
 | `jp10 --version` | Prints the version, such as `JP10 1.4` |
 
 `--check` also works with `run`, `asm` and `asks`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift and rotate counts, and division, and it puts the heap in guard mode.
+
+**When what it prints cannot be written,** as on a full disk, every command says `cannot write to standard output` and ends with 1, and so does one whose warnings are lost. A file that `jp10 upgrade` has changed by then stays changed, and it says that too. When standard input, output or error is closed, `/dev/null` takes its place, the wrong way round: reading and writing still fail, also in the program of `jp10 run`, and no file opened later gets the number.
 
 **Notes.** After `jp10 build`, a line such as `3 notes` says that the program has things in it without a use. `jp10 notes FILE` lists them as `FILE:LINE: KIND: NAME`: the program's own file first, then the libraries in its folder, by line. A note is no mistake and no warning, nothing is changed, and whether it should go is for you. With none, neither prints anything.
 
@@ -1040,6 +1045,20 @@ open 2: 1 in cat.j10
 read 0: 1 in cat.j10
 write 1: 2 in cat.j10
 ```
+
+**Instructions.** `jp10 instructions` prints the words of JP10 and what the translator knows of each, for editors and other tools: one thing on a line, and a tab between the fields. The first line is `jp10-instructions` and the number of the format, 1. `-` stands for none.
+
+| First field | The fields after it |
+| --- | --- |
+| `instruction` | Its name; its kind; how many operands; whether the last is `read`, `write` or `both`; `any`, `signed` or `unsigned`; `pointer` if it takes one; the decimal it reads and the one it ends in, 64, 32 or 0; whether the flags are kept, lost or set: `keep`, `lose`, `set`; the jumps that may follow for a signed value, and for any other; what it does |
+| `jump` | Its name; its opposite; the same test for the other sign; the jump it is another name of; its group; what it tests |
+| `instead` | A word that is refused, and what to write |
+| `foreign` | A jump of the processor that JP10 does not have |
+| `keyword`, `statement`, `type`, `register` | The word. `ask` and `asks` are the two of `statement`: they may be names |
+
+The jumps that may follow are groups: `E` for `je` `jne` `jz` `jnz`, `S` for the signed ones, `U` for the unsigned ones, `O` for `jo` and `jno`, `P` for `jp` and `jnp`. Where only a part of a group may, the jumps stand by name, and `none` says that the flags are set but no jump can use them. An 8-bit `imul` is as an unsigned one.
+
+The number stays the same when a word, a new kind of line or a field at the end of a line is added, or when a text changes; so pass over what you do not know. It goes up when anything else changes. A program that reads this looks at the number first, and stops at one it does not know.
 
 ## 25. Limits and weak spots
 

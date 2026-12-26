@@ -2036,7 +2036,7 @@ static const char *safe_name(const char *name)
 void jp10_header(const char *name, const char *header, const char *pkg, const char *decl_path)
 {
     char cmd[6000], *text, *at;
-    Text left = { 0 };
+    Text left = { 0 }, made = { 0 };    /* what is left out, and the whole file */
     List used = { 0 };          /* names written so far */
     int i, j, pass, kept_by_c = 0;
 
@@ -2232,20 +2232,20 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
     {
         char *version = jp10_library_version(pkg, in_tmp("version.txt"));
 
-        printf("#############################################################\n"
-               "##  %s.j10: written by jp10 header from %s\n"
-               "#############################################################\n"
-               "# Made from: %s\n"
-               "# Made by: jp10 header %s %s%s%s\n"
-               "# Do not change this file: jp10 header --again FILE makes it again,\n"
-               "# for the version installed.  Lines written by hand go in a second\n"
-               "# library that uses this one (chapter 9).  The list at the end says\n"
-               "# what was left out, and why.\n"
-               "library %s\n", name, header, version != NULL ? version : "a version no one knows",
+        put(&made, "#############################################################\n"
+                   "##  %s.j10: written by jp10 header from %s\n"
+                   "#############################################################\n"
+                   "# Made from: %s\n"
+                   "# Made by: jp10 header %s %s%s%s\n"
+                   "# Do not change this file: jp10 header --again FILE makes it again,\n"
+                   "# for the version installed.  Lines written by hand go in a second\n"
+                   "# library that uses this one (chapter 9).  The list at the end says\n"
+                   "# what was left out, and why.\n"
+                   "library %s\n", name, header, version != NULL ? version : "a version no one knows",
                name, header, pkg != NULL ? " " : "", pkg != NULL ? pkg : "", name);
     }
     if (pkg != NULL)
-        printf("link pkg-config %s\n", pkg);
+        put(&made, "link pkg-config %s\n", pkg);
 
     /* names taken first by functions, then structs, then constants */
     for (i = 0; i < nfuncs; i++) {
@@ -2283,7 +2283,7 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
                 put(&left, "#   const %s: %s\n", consts[i].name, why);
                 continue;
             }
-            printf("%s public %s = %s\n", first ? "\nconst  " : "       ", consts[i].name,
+            put(&made, "%s public %s = %s\n", first ? "\nconst  " : "       ", consts[i].name,
                    consts[i].value);
             add_to(&used, consts[i].name);
             first = 0;
@@ -2303,14 +2303,14 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
                 continue;
             }
             add_to(&used, s->name);
-            printf("%s public %s", first ? "\nstruct " : "       ", s->name);
+            put(&made, "%s public %s", first ? "\nstruct " : "       ", s->name);
             first = 0;
             if (!s->has_layout) {
                 if ((s->body != NULL || s->is_union) && s->size > 0)
-                    printf("%*s# contents unknown: only pointers to it; SIZEOF_%s bytes\n",
+                    put(&made, "%*s# contents unknown: only pointers to it; SIZEOF_%s bytes\n",
                            (int)(strlen(s->name) < 30 ? 31 - strlen(s->name) : 1), "", s->name);
                 else
-                    printf("%*s# contents unknown: only pointers to it\n",
+                    put(&made, "%*s# contents unknown: only pointers to it\n",
                            (int)(strlen(s->name) < 30 ? 31 - strlen(s->name) : 1), "");
                 if ((s->body != NULL || s->is_union) && s->why != NULL)
                     put(&left, s->is_union ? "#   union %s: opaque, because %s\n"
@@ -2319,12 +2319,12 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
                 continue;
             }
             if (s->is_union) {
-                printf(" {  # a C union: read what it holds with as\n"
+                put(&made, " {  # a C union: read what it holds with as\n"
                        "               bytes: u%d[%d]\n           }\n", 8 * s->align,
                        s->size / s->align);
                 continue;
             }
-            printf(" {\n");
+            put(&made, " {\n");
             for (j = 0; j < s->nfields; j++) {
                 const char *why2;
                 const char *t = jp_type(s->fdecl[j], &why2, 1);
@@ -2342,20 +2342,20 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
                 if (strncmp(t, "reads ", 6) == 0)
                     t += 6;         /* a field is never marked reads */
                 if (s->foffset[j] > at_off) {
-                    printf("               _pad%d: u8[%d],\n", npad++, s->foffset[j] - at_off);
+                    put(&made, "               _pad%d: u8[%d],\n", npad++, s->foffset[j] - at_off);
                     at_off = s->foffset[j];
                 }
                 if (s->fitem[j] > 0)
                     snprintf(tbuf, sizeof tbuf, "%s[%d]", t, s->fsize[j] / s->fitem[j]);
                 else
                     snprintf(tbuf, sizeof tbuf, "%s", t);
-                printf("               %s: %s%s\n", safe_name(s->fname[j]), tbuf,
+                put(&made, "               %s: %s%s\n", safe_name(s->fname[j]), tbuf,
                        j + 1 < s->nfields || s->size > s->foffset[j] + s->fsize[j] ? "," : "");
                 at_off = s->foffset[j] + s->fsize[j];
             }
             if (s->size > at_off)
-                printf("               _pad%d: u8[%d]\n", npad, s->size - at_off);
-            printf("           }\n");
+                put(&made, "               _pad%d: u8[%d]\n", npad, s->size - at_off);
+            put(&made, "           }\n");
         }
     }
 
@@ -2377,14 +2377,14 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
                 put(&left, "#   text %s: %s\n", consts[i].name, why);
                 continue;
             }
-            printf("%s public %s = %s\n", first ? "\ntext   " : "       ", consts[i].name,
+            put(&made, "%s public %s = %s\n", first ? "\ntext   " : "       ", consts[i].name,
                    consts[i].string);
             add_to(&used, consts[i].name);
             first = 0;
         }
     }
 
-    printf("\nfunctions\n");
+    put(&made, "\nfunctions\n");
     for (i = 0; i < nfuncs; i++) {
         Func *f = &funcs[i];
         const char *types[MAX_ARGS], *rt = NULL, *why = f->why;
@@ -2421,7 +2421,7 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
             continue;
         }
         add_to(&used, f->name);
-        printf("    public c %s(", f->name);
+        put(&made, "    public c %s(", f->name);
         for (j = 0; j < f->nparams; j++) {
             char nm[64];
 
@@ -2435,14 +2435,14 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
             else
                 snprintf(nm, sizeof nm, "a%d", j + 1);
             add_to(&pnames, nm);
-            printf("%s%s: %s", j ? ", " : "", nm, types[j]);
+            put(&made, "%s%s: %s", j ? ", " : "", nm, types[j]);
         }
         if (f->varargs)
-            printf("%s...", f->nparams ? ", " : "");
-        printf(")");
+            put(&made, "%s...", f->nparams ? ", " : "");
+        put(&made, ")");
         if (rt != NULL)
-            printf(" returns %s", rt);
-        printf("\n");
+            put(&made, " returns %s", rt);
+        put(&made, "\n");
     }
 
     for (i = 0; i < inline_functions.n; i++)
@@ -2459,5 +2459,24 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
     if (kept_by_c > 0)
         put(&left, "#   %d names the C implementation keeps for itself (__x and _X)\n", kept_by_c);
     if (left.n > 0)
-        printf("\n# Left out, for a person to write by hand:\n%s", left.s);
+        put(&made, "\n# Left out, for a person to write by hand:\n%s", left.s);
+
+    /* a library with nothing in it helps nobody, and hides that something is wrong:
+     * gcc names a file of the folder . in two ways, so belongs does not know it */
+    if (used.n == 0) {
+        if (header_path[0] != '/')
+            error_plain("jp10 header found nothing to write in %s\ngcc found it through a folder "
+                        "without its whole name.  Give that folder with a name that starts with "
+                        "/, in CPATH or in pkg-config's -I.", header);
+        /* (the list may be longer than a message has room for) */
+        fprintf(stderr, "jp10: error: jp10 header found nothing to write in %s\n"
+                "    It declares no function, constant or struct that JP10 can use.  Give the "
+                "header that does.\n", header);
+        if (left.n > 0)
+            fputs("    What it has, and why each is left out:\n", stderr);
+        for (at = left.s; *at != '\0'; at = strchr(at, '\n') + 1)
+            fprintf(stderr, "    %.*s\n", (int)strcspn(at + 1, "\n"), at + 1);     /* without its # */
+        exit(1);
+    }
+    fputs(made.s, stdout);
 }

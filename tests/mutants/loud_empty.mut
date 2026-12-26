@@ -1,0 +1,7 @@
+# jp10 header writes a library with nothing in it.
+file header.c
+old
+    if (used.n == 0) {
+new
+    if (0) {
+end

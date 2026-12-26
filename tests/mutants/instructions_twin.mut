@@ -1,0 +1,7 @@
+# jp10 instructions gives a jump itself for the other sign.
+file regcheck.c
+old
+    return jump_bit(jump) & (J_SIGNED | J_UNSIGNED) ? other_kind(jump) : NULL;
+new
+    return jump_bit(jump) & (J_SIGNED | J_UNSIGNED) ? jump : NULL;
+end

@@ -20,6 +20,11 @@
 # print_end gives back 0, or the first error from write since the print
 # began, and the next print starts fresh.  eprint does the same on
 # standard error, with a buffer of its own.
+#
+# New in 2.0: print_failed gives the first error since the program started, which
+# no print sets back, so a program can ask once, at its end.  It writes nothing,
+# and does not know of text still in the buffer: call print_end before it.
+# eprint_failed is the same for standard error.
 library print
 
 const   SIZE   = 4096
@@ -28,13 +33,14 @@ const   SIZE   = 4096
         FIVE13 = 1220703125             # 5 to the 13th: the most that fits 32 bits
         BILLION = 1000000000            # nine decimal digits at a time
 
-# One output: its buffer, how much of it is used, where it goes, and the
-# first error since the print began.
+# One output: its buffer, how much of it is used, where it goes, the first
+# error since the print began, and the first since the program started.
 struct  Out {
             used:  i64,
             error: i64,
             fd:    i32,
             _pad:  u32,
+            failed: i64,
             bytes: u8[SIZE]
         }
 
@@ -81,6 +87,10 @@ functions
         returns rax status: i64                      # 0, or the first -errno
         changes rcx, rdx, rsi, rdi, r8-r11, out
         asks    write
+    public print_failed()
+        returns rax error: i64                       # 0, or the first -errno since the
+                                                     # program started; writes nothing
+        uses    out
     public print_bytes(rdi p: reads *u8, rsi n: i64) # n bytes, zero bytes included;
                                                      # n of 0 or less: nothing
         changes rax, rcx, rdx, rsi, rdi, r8-r11, out
@@ -111,6 +121,9 @@ functions
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11, err
         asks    write
+    public eprint_failed()
+        returns rax error: i64
+        uses    err
     public eprint_bytes(rdi p: reads *u8, rsi n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, err
         asks    write
@@ -301,6 +314,10 @@ function print_end {
     mov 0, o.error                      # the next print starts fresh
 }
 
+function print_failed {
+    mov out.failed, error
+}
+
 function print_bytes {
     regs  r9 o : *Out
 
@@ -398,6 +415,10 @@ function eprint_end {
     call flush(o)
     mov o.error, status
     mov 0, o.error
+}
+
+function eprint_failed {
+    mov err.failed, error
 }
 
 function eprint_bytes {
@@ -553,7 +574,8 @@ function put_digits {
     }
 }
 
-# Write the buffer out.  A short write goes on with the rest; an error
+# Write the buffer out.  A short write goes on with the rest, and one
+# that a signal interrupted (EINTR) starts again; any other error
 # is kept if it is the first since the print began, and the rest of the
 # buffer is dropped.
 function flush {
@@ -570,12 +592,16 @@ function flush {
         cmp 0, left
         jle break                       # all written
         mov ask write(o.fd, at, left), sent
+        cmp -4, sent                    # a signal came first, and nothing is
+        je continue                     #   written yet: again
         cmp 0, sent
         jg {                            # wrote some: skip the error
             cmp 0, sent
             jne { mov -5, sent }        # an error number: skip; nothing written is EIO
             cmp 0, o.error
             jne { mov sent, o.error }   # an error is already kept: skip
+            cmp 0, o.failed
+            jne { mov sent, o.failed }  # and so for the whole program
             break
         }
         add sent, at

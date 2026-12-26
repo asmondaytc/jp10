@@ -1,0 +1,11 @@
+# A pointer takes only the constant 0: the whole message is there.
+program check_return_number_pointer
+
+functions
+    start()
+    g()
+        returns rax *u8
+
+code
+function g { return 5 }
+function start { call exit(0) }

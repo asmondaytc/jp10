@@ -1,0 +1,7 @@
+# jp10 forgets a write that failed before the last one.
+file common.c
+old
+    if (!output_checked && (fflush(stdout) != 0 || ferror(stdout))) {
+new
+    if (!output_checked && fflush(stdout) != 0) {
+end

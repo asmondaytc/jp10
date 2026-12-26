@@ -133,6 +133,7 @@ lib/print.j10	function print_hex(rdi: u64) changes rax, rcx, rdx, rsi, rdi, r8, 
 lib/print.j10	function print_i64_width(rdi: i64, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print.j10	function print_u64_width(rdi: u64, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print.j10	function print_end() returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function print_failed() returns rax: i64
 lib/print.j10	function print_bytes(rdi: reads *u8, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print.j10	function eprint_text(rdi: reads *u8) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print.j10	function eprint_i64(rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
@@ -142,6 +143,7 @@ lib/print.j10	function eprint_hex(rdi: u64) changes rax, rcx, rdx, rsi, rdi, r8,
 lib/print.j10	function eprint_i64_width(rdi: i64, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print.j10	function eprint_u64_width(rdi: u64, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print.j10	function eprint_end() returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function eprint_failed() returns rax: i64
 lib/print.j10	function eprint_bytes(rdi: reads *u8, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print.j10	function print_f64(xmm0: f64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print.j10	function print_f64_places(xmm0: f64, rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
@@ -159,6 +161,7 @@ lib/print_c.j10	function print_hex(rdi: u64) changes rax, rcx, rdx, rsi, rdi, r8
 lib/print_c.j10	function print_i64_width(rdi: i64, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print_c.j10	function print_u64_width(rdi: u64, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print_c.j10	function print_end() returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function print_failed() returns rax: i64
 lib/print_c.j10	function print_bytes(rdi: reads *u8, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print_c.j10	function eprint_text(rdi: reads *u8) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print_c.j10	function eprint_i64(rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
@@ -168,6 +171,7 @@ lib/print_c.j10	function eprint_hex(rdi: u64) changes rax, rcx, rdx, rsi, rdi, r
 lib/print_c.j10	function eprint_i64_width(rdi: i64, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print_c.j10	function eprint_u64_width(rdi: u64, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print_c.j10	function eprint_end() returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function eprint_failed() returns rax: i64
 lib/print_c.j10	function eprint_bytes(rdi: reads *u8, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print_c.j10	function print_f64(xmm0: f64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print_c.j10	function print_f64_places(xmm0: f64, rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11

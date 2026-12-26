@@ -1,0 +1,7 @@
+# jp10 says nothing when what it prints cannot be written.
+file common.c
+old
+    if (!output_checked && (fflush(stdout) != 0 || ferror(stdout))) {
+new
+    if (0) {
+end

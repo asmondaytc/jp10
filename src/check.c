@@ -1594,7 +1594,7 @@ static void check_one_value(Program *prog, DataValue *v, const Type *type, const
 {
     const char *path = prog->src->path;
     const Arg *a = &v->arg;
-    char low[32], high[32];
+    char low[64], high[64];
 
     if (is_pointer(type)) {
         if (!in_array && a->kind == A_NUMBER && a->value == 0)
@@ -2506,7 +2506,7 @@ static Place resolve(Ctx *ctx, const Arg *a, int line)
 static void constant_too_big(Ctx *ctx, int line, const Place *c, const Place *v,
                              const char *extra)
 {
-    char low[32], high[32];
+    char low[64], high[64];
 
     type_range(v->type, low, high, sizeof low);
     error_at(ctx->path, line, "%s does not fit in %s, which is %s%s\n"
@@ -2529,6 +2529,23 @@ static int is_shift(const Stmt *s)
 {
     return is_op(s, "shl") || is_op(s, "shr") || is_op(s, "sar")
         || is_op(s, "rol") || is_op(s, "ror");
+}
+
+/* Which numbers an instruction is only for: 'i' signed, 'u' unsigned, or 0. */
+static int only_for(const char *op)
+{
+    if (strcmp(op, "sar") == 0 || strcmp(op, "idiv") == 0)
+        return 'i';
+    if (strcmp(op, "shr") == 0 || strcmp(op, "div") == 0)
+        return 'u';
+    return 0;
+}
+
+/* What a pointer may do: these, and lea, which makes one (chapter 3). */
+static int takes_pointers(const char *op)
+{
+    return strcmp(op, "mov") == 0 || strcmp(op, "cmp") == 0 || strcmp(op, "add") == 0
+        || strcmp(op, "sub") == 0;
 }
 
 /*
@@ -2687,7 +2704,7 @@ static void check_pointer_op(Ctx *ctx, Stmt *s)
     const char *op = s->op;
     int line = s->line;
 
-    if (!(is_op(s, "mov") || is_op(s, "cmp") || is_op(s, "add") || is_op(s, "sub")))
+    if (!takes_pointers(op))
         error_at(ctx->path, line, "%s does not work on pointers\n"
                  "A pointer can be moved, compared, stepped with add and sub, or made with "
                  "lea.", op);
@@ -2827,10 +2844,10 @@ static void check_op_types(Ctx *ctx, Stmt *s)
             error_at(ctx->path, line, "%s %s: the count must be 0 to %d\n"
                      "%s is %s, so it has %d bits.", op, number_text(a->negative, a->value),
                      b->type->bits - 1, b->name, type_name(b->type), b->type->bits);
-        if (is_op(s, "shr") && is_signed(b->type))
+        if (only_for(op) == 'u' && is_signed(b->type))
             error_at(ctx->path, line, "shr is for unsigned values, and %s is %s\n"
                      "Use sar, which keeps the sign.", b->name, type_name(b->type));
-        if (is_op(s, "sar") && !is_signed(b->type))
+        if (only_for(op) == 'i' && !is_signed(b->type))
             error_at(ctx->path, line, "sar is for signed values, and %s is %s\n"
                      "Use shr.", b->name, type_name(b->type));
         return;
@@ -2908,7 +2925,7 @@ static void check_div(Ctx *ctx, Stmt *s)
 {
     const char *op = s->op, *path = ctx->path;
     Place *a = &s->places[0], *b = &s->places[1];
-    int line = s->line, signed_op = strcmp(op, "idiv") == 0, i, n_before, n_after = 0, n;
+    int line = s->line, signed_op = only_for(op) == 'i', i, n_before, n_after = 0, n;
     const Type *ta, *tb;
 
     for (i = 0; i < 2; i++) {
@@ -3191,6 +3208,34 @@ static int is_cvt(const char *op)
         || strcmp(op, "cvtss2sd") == 0 || strcmp(op, "cvtsd2ss") == 0;
 }
 
+/* The decimal an instruction reads and the one it ends in: 64, 32, or 0 for
+ * none.  mov, fit and lea have rules of their own, and so 0. */
+static void decimal_sizes(const char *op, int *from, int *to)
+{
+    *from = *to = sse_size(op);
+    if (strcmp(op, "cvtsi2sd") == 0 || strcmp(op, "cvtsi2ss") == 0) {
+        *to = op[7] == 'd' ? 64 : 32;
+    } else if (is_cvt(op)) {
+        *from = strcmp(op, "cvtss2sd") == 0 ? 32 : 64;
+        *to = 96 - *from;
+    }
+}
+
+/* What the checks here know of an instruction, for jp10 instructions. */
+void op_types(const char *op, OpTypes *t)
+{
+    Stmt s;
+
+    memset(&s, 0, sizeof s);
+    s.kind = S_OP;
+    s.op = (char *)op;
+    t->sign = only_for(op);
+    t->pointers = takes_pointers(op) || is_op(&s, "lea");
+    t->shifts = is_shift(&s);
+    t->converts = is_cvt(op);
+    decimal_sizes(op, &t->from, &t->to);
+}
+
 static int place_is_decimal(const Place *p)
 {
     return p->kind == P_CONST ? p->is_decimal : is_decimal(p->type);
@@ -3397,7 +3442,9 @@ static int check_decimal_op(Ctx *ctx, Stmt *s)
             round_constant(ctx, a, size, line);
         xs = b->kind == P_MEM;                  /* worked on in a register */
     } else if (strcmp(op, "cvtsi2sd") == 0 || strcmp(op, "cvtsi2ss") == 0) {
-        int bits = op[7] == 'd' ? 64 : 32;
+        int from, bits;
+
+        decimal_sizes(op, &from, &bits);
 
         if (a->kind == P_CONST && a->is_decimal)
             error_at(path, line, "%s turns a whole number into a decimal, and %s is a decimal\n"
@@ -3421,7 +3468,9 @@ static int check_decimal_op(Ctx *ctx, Stmt *s)
         xs = b->kind == P_MEM;
     } else {
         /* cvtss2sd, cvtsd2ss */
-        int from = strcmp(op, "cvtss2sd") == 0 ? 32 : 64, to = 96 - from;
+        int from, to;
+
+        decimal_sizes(op, &from, &to);
 
         if (a->kind == P_CONST) {
             if (!a->is_decimal)
@@ -3967,7 +4016,7 @@ static void check_value(Ctx *ctx, Stmt *s, Arg *a, int argno, int i)
                  callee, pa->name, type_name(pa->type),
                  v->place.type->bits == 32 ? "cvtss2sd" : "cvtsd2ss");
     if (v->place.kind == P_CONST) {
-        char low[32], high[32];
+        char low[64], high[64];
 
         v->kind = V_NUMBER;
         v->negative = v->place.negative;
@@ -4862,7 +4911,7 @@ static void check_return(Ctx *ctx, Stmt *s)
                  is_decimal(v->type) ? "To turn a decimal into a whole number, use fit."
                                      : "To turn a whole number into a decimal, use cvtsi2sd.");
     if (v->kind == P_CONST) {
-        char low[32], high[32];
+        char low[64], high[64];
 
         if (!fits(v->negative, v->value, res->type)) {
             type_range(res->type, low, high, sizeof low);

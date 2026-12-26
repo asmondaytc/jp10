@@ -1,0 +1,77 @@
+# print_failed and eprint_failed: the first error since the program started.
+# The program breaks its own outputs, and ends with 0, or with the number of the
+# check that is wrong.  (Section 16 of tests/run_tests.sh)
+program printfailed
+
+use print
+
+text    null = "/dev/null"
+        full = "/dev/full"
+
+functions
+    start()
+    reopen(rdi path: reads *u8, rsi number: i32)     # NUMBER is that file now
+        changes rax, rcx, r11
+        asks    close, open
+    want(rdi case: i32, rsi first: i64, rdx second: i64)  # what the two must say
+        changes rax
+
+code
+function start {
+    regs rbx status : i64
+         r12 path   : reads *u8
+
+    call want(1, 0, 0)                  # nothing written yet
+
+    # output closed: the print fails, and only it is counted
+    call print_text("kept back")
+    call want(2, 0, 0)
+    mov ask close(1), _
+    call want(3, 0, 0)                  # still in the buffer: not known
+    mov print_end(), status
+    if status != -9 { call exit(4) }
+    call want(5, -9, 0)
+
+    # output works again: that print is right, and the error stays
+    lea null, path
+    call reopen(path, 1)
+    mov print("lost\n"), status
+    if status != 0 { call exit(6) }
+    call want(7, -9, 0)
+
+    # another error of the same output, and the first one stays
+    lea full, path
+    call reopen(path, 1)
+    mov print("no room\n"), status
+    if status != -28 { call exit(8) }
+    call want(9, -9, 0)
+
+    # the other output has its own
+    call reopen(path, 2)
+    mov eprint("no room\n"), status
+    if status != -28 { call exit(10) }
+    call want(11, -9, -28)
+    lea null, path
+    call reopen(path, 2)
+    mov eprint("lost\n"), status
+    if status != 0 { call exit(12) }
+    call want(13, -9, -28)
+    call exit(0)
+}
+
+function reopen {
+    regs rax fd : i32
+
+    preserve rdi, rsi { mov ask close(number), _ }
+    preserve rsi { mov ask open(path, 1), fd }
+    if fd != number { call exit(20) }
+}
+
+function want {
+    regs rax said : i64
+
+    mov print_failed(), said
+    if said != first { call exit(case) }
+    mov eprint_failed(), said
+    if said != second { call exit(case) }
+}
