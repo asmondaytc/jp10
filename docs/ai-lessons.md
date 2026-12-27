@@ -185,7 +185,7 @@ struct  Shape { sides: i32, name: reads *u8, area: i64, color: u32 }
 The first warning is `name starts at byte 4 of Shape, which is not a multiple of its alignment, 8`. This order needs no padding:
 
 ```j10
-Shape { name: reads *u8, area: i64, sides: i32, color: u32 }
+struct  Shape { name: reads *u8, area: i64, sides: i32, color: u32 }
 ```
 
 ## Tables
@@ -230,9 +230,10 @@ bt j, bits
 The error is `bt is not a statement JP10 knows`.
 
 ```j10
-shr j, bits
-test 1, bits
-jz { call print("bit 3 is on\n") }
+mov bits, copy              # shr changes what it shifts
+shr j, copy
+test 1, copy
+jz { call print("bit ", j, " is on\n") }
 ```
 
 ## Adding a lesson
