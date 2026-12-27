@@ -18,7 +18,7 @@ Nothing changes for who uses it, but for the few cases in "What is not the same"
 
 | Of C | Places | Instead |
 |---|---|---|
-| `execl` | 1 | `run_exec` of `lib/process`, with the list `/bin/sh`, `-c`, the command |
+| `execl` | 1 | `ask execve`, with the path `/bin/sh`, the list `sh`, `-c`, the command, and the environment `jp10` was given |
 | `system` | 1 | "Running the program", below |
 | `getenv` | 2 | `env_text`, which calls it today, reads the list Linux gives a program after its arguments |
 | `strerror` | 1 | `error_text` of `lib/files`, with the words it lacks |
@@ -101,7 +101,7 @@ struct  Shared {
 **A flag is set and cleared so that no moment lies in between:**
 
 - **The folder, and the map's new file:** the number first, then the call that makes it, then the flag. The child holds the signals back over the last two, as today. Before the call the name may be someone else's, so the flag must not be set yet. They are held back for one try at a time, and let through between two.
-- **The program and its map have one flag,** `output`, as they come and go together. It is set before the old program is removed, with the signals held back, and is 0 again if that one cannot be removed and stays. When the new program and its map are both there, one write clears it. So there is no moment with a program and no map.
+- **The program and its map have one flag,** `output`, as they come and go together. It is set before the old program is removed, with the signals held back, and is 0 again if that one cannot be removed and stays. Holding them back here has no row in `broken.sh`: with it taken out, every test still passes, as the flag stands before anything is removed, and a signal at any place after that finds it set. When the new program and its map are both there, one write clears it. So there is no moment with a program and no map.
 - **`NAME.new`:** the flag just before `creat`, when all that `header --again` can refuse before it has been looked at. A file of that name that was there stays when it refuses early, as today. After `creat` it is empty, and `jp10`'s.
 
 x86 keeps the order of these writes, and JP10 moves nothing. **Only a 9 between `mkdir` or `openat` and its flag leaves something,** an empty folder or an empty file. There are three ways to that: `kill -9` to the child; `kill -9` to the guardian, with which the child goes too; and the guardian's own 9, when one of these calls takes longer than 2 seconds, as it may on a network disk.
@@ -243,7 +243,7 @@ The guardian clears up first and looks for a signal, steps 1 to 4 above, lets th
 
 ### Tools
 
-`run_stoppable` stays, in the child. Its own child does, in this order: `setpgid(0, 0)`, its number into `tool`, the look at its parent below, TTOU ignored, the signals as they were, `run_exec`, and `ask exit_group(127)` if that comes back. The parent sets `tool` to 0 when `wait4` has given the tool. `stop_tool`, `remove_work`, `stopped`, `at_end`, `clear_work` and `catch_stops` go, or move to the guardian.
+`run_stoppable` stays, in the child. Its own child does, in this order: `setpgid(0, 0)`, its number into `tool`, the look at its parent below, TTOU ignored, the signals as they were, `ask execve("/bin/sh", ...)`, and `ask exit_group(127)` if that comes back. The list starts with `sh`, as C's does, since the shell starts its messages with that word: `sh: 1: ./gone: not found`. `run_exec` of `lib/process` takes the first word for the path too, so it cannot be used here: the message would start with `/bin/sh:`. The parent sets `tool` to 0 when `wait4` has given the tool. `stop_tool`, `remove_work`, `stopped`, `at_end`, `clear_work` and `catch_stops` go, or move to the guardian.
 
 **A tool that has just started** when the child ends must not be missed, as `tool` may still be 0 when the guardian reads it. So a tool takes three steps before it runs anything, and their order counts:
 
@@ -271,7 +271,7 @@ Linux gives it another parent before the guardian can learn that the child has e
 `jp10 run` calls C's `system` today. The same in JP10, in the guardian, when the build is done:
 
 1. INT and QUIT are ignored, and CHLD is held back, while the program runs.
-2. `fork`. The child sets INT and QUIT as they were at the start, and the signals held back too, and runs `/bin/sh`, `-c`, the same line as today, with each argument in quotes. If that cannot be done: `ask exit_group(127)`.
+2. `fork`. The child sets INT and QUIT as they were at the start, and the signals held back too, and runs `/bin/sh` with the list `sh`, `-c`, the same line as today, with each argument in quotes. If that cannot be done: `ask exit_group(127)`.
 3. The parent waits, puts the signals back, and gives the status, or 128 and the signal.
 
 **The terminal and the program.** `jp10`, `sh` and the program are in one group, the one the shell made, as today. Nobody calls `setpgid` here, or gives the terminal to another group. So the keys reach the program with nothing in between:
@@ -529,8 +529,8 @@ Two things came out of the first one that are in the text above: a signal that i
 1. In main, by jpterm: the six system calls, the words of `error_text`, `stopat`, and `-f` in `tests/loudcheck.sh`. A full `make test`. **Done:** `d654fda` and `efff3e3`.
 2. Main is merged first. Then the small ones, still with C: `atoi`, `strerror`, `getenv`, the names, `access`, `rmdir`, `umask`.
 3. The guardian, with `atexit` and `signal` gone, and `kill`, `setpgid` and `prctl` as system calls. This is the large one.
-4. `system` and `execl`: the program of `run`.
-5. `sh.j10` out, and the `xmm` registers out of the contracts.
+4. `system` and `execl`: the program of `run`. Tests 7, 8 and 11 come with it.
+5. `sh.j10` out, and the `xmm` registers out of the contracts. C's `exit` and `fflush`, and its start of the program, go with `sh.j10` by themselves: the translator puts them in only when a program uses C. Tried: without `system`, `execl` and `use sh`, `self/check` is static, with nothing undefined.
 6. The new computer.
 
 `broken.sh` at the end of 3, of 4 and of 6.
