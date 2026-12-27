@@ -1,0 +1,14 @@
+# jp10 asm goes through all of the assembly for each source line.
+file write.c
+old
+        for (i = first[line]; i >= 0; i = next[i]) {
+            const OutLine *l = &out.lines[i];
+
+new
+        for (i = 0; i < out.count; i++) {
+            const OutLine *l = &out.lines[i];
+
+            if (l->tag != line || l->file != 1 || l->hidden)
+                continue;
+
+end

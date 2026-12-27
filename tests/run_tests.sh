@@ -660,6 +660,11 @@ if cmp -s "$OUT/hello.asm" tests/hello.asm.expected; then
 else
     bad "jp10 asm shows hello as expected" "$(diff tests/hello.asm.expected "$OUT/hello.asm")"
 fi
+if check_listing "$JP10_ABS"; then
+    ok "jp10 asm has every line of the .s file once, in its order under each source line, and twice the length takes about twice the time"
+else
+    bad "jp10 asm: the order of its lines, or its time" "$why"
+fi
 }       # section 2
 
 # ------------------------------------------------------------------
@@ -1148,6 +1153,55 @@ check_ask() {               # JP10
     for each in results lists old newer blocks upgrade order report names same runs circles exit stops; do
         why="$each: $(sh tests/askcheck.sh "$1" "$OUT/ask-check" $each 2>&1)" || return 1
     done
+}
+# jp10 asm (section 2): the lines under a source line are in the order of the .s file
+# (tests/listorder.awk), and a file twice as long takes about twice as long.  Until
+# 2.0 all of the assembly was gone through for each source line.
+check_listing() {           # JP10
+    p=$OUT/listing
+    rm -rf "$p"
+    mkdir -p "$p/bin"
+    # an as that keeps the .s file
+    printf '#!/bin/sh\nfor a; do case $a in *.s) cp "$a" "$LISTING_S" ;; esac; done\nexec %s "$@"\n' "$(command -v as)" > "$p/bin/as"
+    chmod +x "$p/bin/as"
+    list_apart=0
+    for name in fitedge preserve items flow calls text cat; do
+        cp "tests/$name.j10" "$p/"
+        for how in "" --check; do
+            PATH="$PWD/$p/bin:$PATH" LISTING_S="$p/kept.s" "$1" build $how "$p/$name.j10" > "$p/err" 2>&1 \
+                && "$1" asm $how "$p/$name.j10" > "$p/list" 2>> "$p/err" || { why="$name.j10 does not build ($how)"; return 1; }
+            why=$(awk -f tests/listorder.awk "$p/kept.s" "$p/list")
+            case $why in ''|*[!0-9]*) why="$name.j10 ($how): $why"; return 1 ;; esac
+            list_apart=$((list_apart + why))
+        done
+    done
+    [ $list_apart -ge 50 ] || { why="only $list_apart source lines have assembly in two places"; return 1; }
+    for n in 40000 80000; do
+        awk -v n=$n 'BEGIN {
+            print "program long\n"
+            for (i = 1; i <= n; i++) printf "%s S%d { a: i64 }\n", i == 1 ? "struct " : "       ", i
+            for (i = 1; i <= n; i++) printf "%s v%d : S%d\n", i == 1 ? "buffers" : "       ", i, i
+            print "\nfunctions\n    start()\n\ncode\nfunction start { call exit(0) }"
+        }' > "$p/long$n.j10"
+    done
+    # The limit is forty times what it takes.  And twice the length is not four
+    # times the time: once in five tries is enough, as other programs run too.
+    for try in 1 2 3 4 5; do
+        list_times=""
+        for n in 40000 80000; do
+            # (times has what the children of this one shell took, on its second line)
+            if ! ( (ulimit -t 10; exec "$1" asm "$p/long$n.j10") > /dev/null 2> "$p/err" && times > "$p/times"); then
+                why="jp10 asm with $n variables failed, or took more than 10 s of the processor"
+                return 1
+            fi
+            list_times="$list_times $(tail -1 "$p/times")"
+        done
+        why=$(echo "$list_times" | awk '
+            function seconds(t,  part) { split(t, part, /[ms]/); return part[1] * 60 + part[2] }
+            { a = seconds($1); b = seconds($3); if (a <= 0 || b >= 3 * a) print "twice as many variables take " b " s, and not " a }')
+        [ -n "$why" ] || return 0
+    done
+    return 1
 }
 # The words of every error, as C has them (section 23)
 check_words() {             # JP10
@@ -2553,7 +2607,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors values trap elseif calltest lists notes ask instructions loud printed again words runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values trap elseif calltest lists notes ask instructions loud printed again words listing runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -2563,7 +2617,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; */printed_*) first=printed ;; */again_*) first=again ;; */words_*) first=words ;; */newer_*) first=ask ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; */printed_*) first=printed ;; */again_*) first=again ;; */words_*) first=words ;; */listing_*) first=listing ;; */newer_*) first=ask ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
@@ -7598,12 +7652,12 @@ done
 # ------------------------------------------------------------------
 sections_left=$SECTIONS
 stopped=""
-for n in $SECTIONS; do
-    sections_left=${sections_left#"$n"}
+for section_next in $SECTIONS; do      # (a name that no section uses)
+    sections_left=${sections_left#"$section_next"}
     sections_left=${sections_left# }
-    section $n && continue
+    section $section_next && continue
     [ "$JP10_GO_ON" = 1 ] && continue
-    stopped=$n
+    stopped=$section_next
     break
 done
 

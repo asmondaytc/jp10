@@ -1113,17 +1113,31 @@ GasPlace gas_place(const Lowered *low, int n)
 void write_listing(FILE *f, const Lowered *low, const Source *src)
 {
     Output out = build_output(low, 0, NULL);
+    /* The assembly of each source line, in its order: the first that belongs to
+     * line L is first[L], the one after I is next[I], and -1 ends it.  So every
+     * line is looked at once, and not once for each source line. */
+    int *first = xmalloc((size_t)(src->nlines + 1) * sizeof *first);
+    int *next = xmalloc((size_t)(out.count + 1) * sizeof *next);
     int line, i;
+
+    for (line = 0; line <= src->nlines; line++)
+        first[line] = -1;
+    for (i = out.count - 1; i >= 0; i--) {
+        const OutLine *l = &out.lines[i];
+
+        /* The program's own lines: a library's are not listed. */
+        if (l->tag < 1 || l->tag > src->nlines || l->file != 1 || l->hidden)
+            continue;
+        next[i] = first[l->tag];
+        first[l->tag] = i;
+    }
 
     for (line = 1; line <= src->nlines; line++) {
         fprintf(f, "%4d  %s\n", line, src->lines[line - 1]);
 
-        for (i = 0; i < out.count; i++) {
+        for (i = first[line]; i >= 0; i = next[i]) {
             const OutLine *l = &out.lines[i];
 
-            /* The program's own lines: a library's are not listed. */
-            if (l->tag != line || l->file != 1 || l->hidden)
-                continue;
             if (l->is_label)
                 fprintf(f, "            %s:\n", l->op);
             else if (l->args[0] == '\0')
@@ -1132,6 +1146,9 @@ void write_listing(FILE *f, const Lowered *low, const Source *src)
                 fprintf(f, "                %-8s %s\n", l->op, l->args);
         }
     }
+
+    free(first);
+    free(next);
 
     /* Lines that belong to no source line. */
     for (i = 0; i < out.count; i++) {

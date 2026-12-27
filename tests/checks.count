@@ -7,7 +7,7 @@
 #
 # section  check  test
 1    32    32
-2    5     5
+2    6     6
 3    29    29
 4    9     9
 5    33    33
@@ -64,7 +64,7 @@ jpclip            90   90
 jpback            134   134
 
 # The least there must be of the files some checks go through.
-broken-copies   319   319
+broken-copies   321   321
 broken-fit      334   334
 wc-files       1736  1736
 tac-files      1770  1770
