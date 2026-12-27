@@ -41,11 +41,44 @@ export TMPDIR=self/scratch
 # both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive
 # is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, trap self/ttest.sh, elseif
 # self/etest.sh, calltest self/qtest.sh, notes self/ntest.sh, ask self/ktest.sh, upgrade
-# self/gtest.sh, deep self/xtest.sh, lists self/stest.sh, and loud self/wtest.sh.  FUNCTION is
-# in self/check.j10, or in self/drive.j10, self/scan.j10, self/users.j10 or
+# self/gtest.sh, deep self/xtest.sh, lists self/stest.sh, loud self/wtest.sh, and
+# wasc self/otest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
+# self/scan.j10, self/users.j10 or
 # self/header.j10.
 rows() {
     # What cannot be written is reported
+    row wasc number_of "if c != ' ' && (c < 9 || c > 13) { break }" "if c != ' ' && (c < 9 || c > 12) { break }"
+    row wasc number_of "if c != ' ' && (c < 9 || c > 13) { break }" "if c != ' ' && (c < 8 || c > 13) { break }"
+    row wasc number_of "if c != ' ' && (c < 9 || c > 13) { break }" "if c < 9 || c > 13 { break }"
+    row wasc number_of 'inc most' ''
+    row wasc number_of 'mov 1, minus' ''
+    row wasc number_of "if c = '-' || c = '+' { add 1, s }" "if c = '-' { add 1, s }"
+    row wasc number_of "if c < '0' || c > '9' { break }" "if c < '0' { break }"
+    row wasc number_of "if c < '0' || c > '9' { break }" "if c < '/' || c > '9' { break }"
+    row wasc number_of 'if v > 922337203685477580 {' 'if v > 922337203685477579 {'
+    row wasc number_of 'if v > 922337203685477580 {' 'if v > 9223372036854775807 {'
+    row wasc number_of 'if v > most {' 'if v = 0 {'
+    row wasc number_of 'if minus != 0 { neg wide }' ''
+    row wasc env_text "if c = 0 && one[k] = '=' {" 'if c = 0 {'
+    row wasc env_text "if c = 0 && one[k] = '=' {" "if one[k] = '=' {"
+    row wasc env_text 'lea one[k + 1], value' 'lea one[k], value'
+    row wasc keep_environment 'lea argv[argc + 1], list' 'lea argv[argc + 2], list'
+    row wasc start 'call keep_environment(argc, argv)' ''
+    row wasc fresh_letters 'cmp 6, k' 'cmp 5, k'
+    row wasc fresh_letters 'mov x, mixed' ''
+    row wasc own_folder 'mov TRIES, left' 'mov 1, left'
+    row wasc own_folder 'mov TRIES, left' 'mov 101, left'
+    row wasc own_folder 'mov TRIES, left' 'mov 99, left'
+    row wasc own_folder 'cmp -EEXIST, r' 'cmp -13, r'
+    row wasc own_folder 'mkdir(one, 0x1C0)' 'mkdir(one, 0x1FF)'
+    row wasc put_map 'mov TRIES, left' 'mov 101, left'
+    row wasc put_map 'mov TRIES, left' 'mov 99, left'
+    row wasc put_map 'cmp -EEXIST, fd' 'cmp -13, fd'
+    row wasc put_map 'NEW_FILE, 0x1B6' '0x42, 0x1B6'
+    row wasc users_run 'if k < 1 || k > 133 || k = 41 || k = 58 {' 'if k < 1 || k > 133 || k = 58 {'
+    row wasc users_run 'if k < 1 || k > 133 || k = 41 || k = 58 {' 'if k < 1 || k > 133 || k = 41 {'
+    row wasc users_run 'if k < 1 || k > 133 || k = 41 || k = 58 {' 'if k < 1 || k = 41 || k = 58 {'
+    row wasc users_run 'neg k                  # C has words for these' '# C has words for these'
     row loud leave 'mov print_failed(), lost' 'mov 0, lost'
     row loud leave 'mov eprint_failed(), lost' 'mov 0, lost'
     row loud leave 'if lost != 0 && output_done = 0 {' 'if lost != 0 {'
@@ -590,7 +623,8 @@ rows() {
     row drive keep_clean 'call atexit(at_end)' ''
     row drive keep_clean 'call catch_stops()' ''
     row drive own_folder 'if dir[0] = 0 { lea slash_tmp, dir }' ''
-    row drive own_folder 'if got = 0 { mov 0, bad }' ''
+    row drive own_folder 'if r != 0 { mov 0, bad }' ''
+    row drive remove_work 'mov ask unlinkat(HERE, work, REMOVEDIR), _' ''
     row drive program_name 'if n > 4 {' 'if n >= 4 {'
     row drive program_name 'if end[0] != '\''/'\'' { call eprint("/") }' 'call eprint("/")'
     row drive is_folder 'if got = -EISDIR { mov 1, bad }' ''
@@ -601,7 +635,7 @@ rows() {
     row drive made_by_jp10 'if names.offset > room { break }' ''
     row drive check_output 'if fd = -ENOENT { return }' ''
     row drive check_output 'if base0[0] != '\''/'\'' { mov '\''.'\'', folder[0] }' ''
-    row drive check_output 'mov access(folder, 3), r       # W_OK, X_OK' 'mov 0, r'
+    row drive check_output 'mov ask access(folder, 3), r   # W_OK, X_OK' 'mov 0, r'
     row drive check_tool 'sub 128, st' ''
     row drive check_tool 'if st < 0 || st > 128 {' 'if st < 0 {'
     row drive note_at 'cmp NOTES, k' 'cmp 11, k'
@@ -785,8 +819,7 @@ rows() {
     row map map_clear 'if st = 0 { mov 1, bad }' ''
     row map map_clear 'call half_map(path0)' ''
     row map map_clear 'call half_written(base0)' ''
-    row map put_map 'mov ask fchmod(fd, mode as i32), _' ''
-    row map put_map 'not mode' ''
+    row map put_map 'NEW_FILE, 0x1B6' 'NEW_FILE, 0x180'
     row map remove_work 'mov ask unlink(half), _' ''
     row map remove_work 'mov ask unlink(map), _' ''
     row map remove_work 'if map_new != 0 { mov ask unlink(map_new), _ }' ''
@@ -848,7 +881,7 @@ agree() {
     SPENT=$PWD/$3/spent
     export STOPPED SPENT
     rm -f "$STOPPED" "$SPENT"
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ] || [ "$2" = loud ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ] || [ "$2" = loud ] || [ "$2" = wasc ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
@@ -864,6 +897,7 @@ agree() {
         [ "$2" != deep ] || t=self/xtest.sh
         [ "$2" != lists ] || t=self/stest.sh
         [ "$2" != loud ] || t=self/wtest.sh
+        [ "$2" != wasc ] || t=self/otest.sh
         # Only self/ttest.sh and self/gtest.sh read JP10_PART here.
         DTEST_FIRST=1 JP10_PART="0 24" timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
@@ -916,7 +950,7 @@ if [ "${1:-}" = fit ]; then
                 sub(/^[a-z]*:/, "", name)
                 t = "self/asm/" name ".j10"
                 why = ""
-                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud)$/ && (getline line < t) < 0) why = "there is no test " t
+                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc)$/ && (getline line < t) < 0) why = "there is no test " t
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if (old[i] == new[i]) why = "it changes nothing"
                 else if (hits[i] == 0) why = "its text is not in the function"

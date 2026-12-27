@@ -612,7 +612,8 @@ functions
         changes probe_names, probes, lines, cur, num_ok, asked, kept_by_c, names_used, params_named, rax, rcx
         changes rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9
         changes xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
-        asks    fork, getpid, poll, rt_sigaction, rt_sigprocmask, unlink, wait4
+        asks    clock_gettime, fork, getpid, mkdir, poll, rt_sigaction, rt_sigprocmask, unlink
+        asks    unlinkat, wait4
     public header_again(rdi path: *u8, rsi calls: *u8)
         changes made, one, rest, half_again, output_done, given, file, is_library, prog_name, prog_line, functions_line, code_line
         uses    work_s, work_o, word_names, stdin_path, word_kinds, type_words, qualifiers, number_types
@@ -626,15 +627,15 @@ functions
         changes stars_seen, structs_named, probe_names, probes, lines, cur, num_ok, asked, kept_by_c, names_used
         changes params_named, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5
         changes xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
-        asks    close, creat, dup2, fork, getpid, poll, rename, rt_sigaction, rt_sigprocmask, unlink
-        asks    wait4
+        asks    clock_gettime, close, creat, dup2, fork, getpid, mkdir, poll, rename, rt_sigaction
+        asks    rt_sigprocmask, unlink, unlinkat, wait4
     cannot_write(rdi path: reads *u8)
         returns never
     callback remove_again()
         uses    half_again
         changes rax, rcx, rdi, r11, rdx, rsi, r8, r9, r10, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
         changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
-        asks    unlink
+        asks    unlink, unlinkat
 
 code
 function is_space {
@@ -1355,7 +1356,7 @@ function run_probes {
                 cmp 0, y
                 jl break
                 lea errs[y + 8], errs
-                mov atoi(errs), n32
+                mov number_of(errs), n32
                 mov n32, line
                 sub first, line
                 if line >= 0 && line < count {
@@ -2035,7 +2036,7 @@ function read_aux_line {
         if y < 0 { return }
         mov 0, path[y]
         lea path[y + 1], p
-        mov atoi(p), n32
+        mov number_of(p), n32
         mov n32, lineno
         mov belongs_copy(path), path
         if path = 0 { return }
@@ -5349,6 +5350,6 @@ function cannot_write {
 function remove_again {
     if half_again != 0 {
         mov ask unlink(half_again), _
-        call rmdir(half_again)         # C's remove takes an empty folder too
+        mov ask unlinkat(-100, half_again, 0x200), _       # C's remove takes an empty folder too
     }
 }

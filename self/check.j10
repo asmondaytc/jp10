@@ -2649,8 +2649,7 @@ functions
         returns rax at: i64
         changes rcx, r8, rdx
     probe(rdi path: *u8, rsi src: *u8, rdx size: i64, rcx line: *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, stdin_path, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
-        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15, ask_on
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, stdin_path, ask_on
         asks    close, dup2, fork, pipe2, read, wait4
     probes_run(rdi path: *u8)
         returns never
@@ -3576,13 +3575,13 @@ functions
     map_build(rdi lo: *Low, rsi prog: *Prog, rdx base: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         uses    work_o
-        asks    close, fchmod, rename, rt_sigprocmask
+        asks    clock_gettime, close, getpid, openat, rename, rt_sigprocmask
     gas_build(rdi p: *Prog, rsi base: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work_s, work_o, work_check
         changes gasb, gas_on, hit_lib, low_now, working
         uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, check_code, hold_on
-        asks    close, fchmod, fork, getpid, poll, rename, rt_sigaction, rt_sigprocmask, unlink
-        asks    wait4
+        asks    clock_gettime, close, fork, getpid, mkdir, openat, poll, rename, rt_sigaction
+        asks    rt_sigprocmask, unlink, unlinkat, wait4
     usage()
         returns never
     # What this JP10 does not do yet.
@@ -32985,7 +32984,7 @@ function probe {
         }
         mov line0, said
         lea said[at + 1], said
-        mov atoi(line0), num
+        mov number_of(line0), num
         mov num, rest
         mov line_start_of(src0, size0, rest), at
         if at < 0 {
@@ -41897,6 +41896,7 @@ function start {
           shown0 : reads *u8
 
     call hold_closed()
+    call keep_environment(argc, argv)
     mov env_text("JP10_TEST_BUILD"), spell
     if spell != 0 {
         mov eq(spell, "1"), y

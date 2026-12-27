@@ -162,7 +162,7 @@ functions
     public map_write(rdi b: *StrBuf, rsi base: reads *u8, rdx object: reads *u8, rcx entry: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, entries, digits
         uses    points, npoints, funcs, nfuncs, loops, nloops
-        asks    close, fchmod, rename, rt_sigprocmask
+        asks    clock_gettime, close, getpid, openat, rename, rt_sigprocmask
 
     # Room for one more of size bytes after the first n.
     grown(rdi p: *u8, rsi n: i64, rdx room: *i64, rcx size: i64)

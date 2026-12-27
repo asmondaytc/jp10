@@ -13,7 +13,6 @@ use files
 use heap
 use print
 use scan
-use sh
 use sort
 use strbuf
 use strings
@@ -1110,7 +1109,7 @@ function check_one {
         mov 0, hit
         if mine != 0 {
             lea err[n + 1], p
-            mov atoi(p), num
+            mov number_of(p), num
             mov num, v
             mov v, named[0]
             mov text_at(err, ": error: "), y
@@ -1285,11 +1284,11 @@ function users_run {
           rbp argp : **u8
           rax y    : i64
           rax p    : *u8
+          rax why  : reads *u8
           rcx k    : i64
           rdx n    : i64
           rdi fp   : *Found
           rsi dirs : **u8
-          rdi err  : i32
     stack count : i64
           name  : reads *u8
           check : i64
@@ -1361,10 +1360,13 @@ function users_run {
         jge break
         if one.bytes = 0 {
             mov one.err, k
-            fit k, err
-            je { mov 5, err }
-            mov strerror(err), p
-            call print("cannot read ", one.path, ": ", p, "\n")
+            if k < 1 || k > 133 || k = 41 || k = 58 {
+                call print("cannot read ", one.path, ": Unknown error ", k, "\n")
+            } else {
+                neg k                  # C has words for these, and error_text the same
+                mov error_text(k), why
+                call print("cannot read ", one.path, ": ", why, "\n")
+            }
             inc bad
         }
         add sizeof(File), one

@@ -26,8 +26,14 @@ const   SIGKILL     = 9
         SUBREAPER   = 36               # PR_SET_CHILD_SUBREAPER
         WNOHANG     = 1
         EINTR       = 4
+        EEXIST      = 17
         EISDIR      = 21
         ENOENT      = 2
+        HERE        = -100             # AT_FDCWD: a path starts where jp10 runs
+        REMOVEDIR   = 0x200            # AT_REMOVEDIR: unlinkat takes an empty folder
+        NEW_FILE    = 0xC2             # O_RDWR, O_CREAT, O_EXCL: never one that is there
+        TRIES       = 100              # names for a new file or folder
+        NLETTERS    = 62
         PATIENCE    = 2000             # milliseconds a tool has to end
         SYMTAB      = 2                # SHT_SYMTAB
         STT_FILE    = 4
@@ -72,6 +78,8 @@ struct  Action {                       # what the kernel takes
 
 data    stops   : i32[NSTOPS] = { 1, 2, 3, 13, SIGTERM }   # HUP INT QUIT PIPE TERM
         stop_set : u64 = STOP_MASK
+        environment : **u8 = 0         # NAME=VALUE each, and 0 after the last
+        mixed   : u64 = 0              # what fresh_letters made its last name from
         running : i32 = 0              # the tool's process, or 0
         half    : reads *u8 = 0        # what the linker is writing, or 0
         map     : reads *u8 = 0        # the line map beside it, or 0
@@ -93,6 +101,7 @@ buffers act : Action
 
 text    nothing   = ""
         slash_tmp = "/tmp"
+        letters   = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 functions
     # The status of a process fork made, as the kernel gives it.
@@ -103,12 +112,27 @@ functions
     public begins(rdi s: reads *u8, rsi pre: reads *u8)
         returns rax yes: i64
         changes rcx, r11
-    public env_text(rdi name: reads *u8)      # getenv, and the xmm registers are kept
+    # Where the environment is: after the arguments and their 0.  First of all.
+    public keep_environment(rdi argc: i64, rsi argv: **u8)
+        changes rax, environment
+    # What NAME is set to in the environment, or 0.  The first one counts.
+    public env_text(rdi name: reads *u8)
         returns rax value: *u8
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, r8
+        uses    environment
+    # The number a text starts with, as C's atoi gives it here: blanks, a sign,
+    # digits.  It stops at the ends of 64 bits, and the low 32 are the answer.
+    public number_of(rdi s: reads *u8)
+        returns rax n: i32
+        changes rcx, rdx, rdi, r8, r9, r11
+    # Six letters or digits, other ones each time, written over those at p.
+    fresh_letters(rdi p: *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, mixed
+        asks    clock_gettime, getpid
     public show_path(rdi path: reads *u8)
         returns rax s: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
+        uses    environment
     # Where pat first starts in s, or -1.
     public text_at(rdi s: reads *u8, rsi pat: reads *u8)
         returns rax at: i64
@@ -145,55 +169,58 @@ functions
     remove_work()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         uses    half, map, map_new, work, work_s, work_o, work_check, work_files
-        asks    unlink
+        asks    unlink, unlinkat
     callback stopped(rdi sig: i32)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         uses    running, half, map, map_new, work, work_s, work_o, work_check, work_files
-        asks    getpid, poll, unlink, wait4
+        asks    getpid, poll, unlink, unlinkat, wait4
     callback at_end()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work
         uses    half, map, map_new, work_s, work_o, work_check, work_files
-        asks    unlink
+        asks    unlink, unlinkat
     public clear_work()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work
         uses    half, map, map_new, work_s, work_o, work_check, work_files
-        asks    unlink
+        asks    unlink, unlinkat
     public catch_stops()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, act
         uses    stops, running, half, map, map_new, work, work_s, work_o, work_check, work_files
-        asks    getpid, poll, rt_sigaction, unlink, wait4
+        asks    getpid, poll, rt_sigaction, unlink, unlinkat, wait4
     # A folder of its own for a command, in TMPDIR, with the signals held.
     own_folder(rdi kind: reads *u8)
         returns rax path: *u8
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        uses    stop_set
-        asks    rt_sigprocmask
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, mixed
+        uses    stop_set, environment
+        asks    clock_gettime, getpid, mkdir, rt_sigprocmask
     keep_clean(rdi path: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         changes work, act
         uses    stops, stop_set, running, half, map, map_new, work_s, work_o, work_check, work_files
-        asks    getpid, poll, rt_sigaction, rt_sigprocmask, unlink, wait4
+        asks    getpid, poll, rt_sigaction, rt_sigprocmask, unlink, unlinkat, wait4
     # The folder of jp10 users: work_s, work_o and work_check are list, err
     # and out in it.
     public users_work()
         returns rax made: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        changes work, work_s, work_o, work_check, act
-        uses    stops, stop_set, running, half, map, map_new, work_files
-        asks    getpid, poll, rt_sigaction, rt_sigprocmask, unlink, wait4
+        changes work, work_s, work_o, work_check, act, mixed
+        uses    stops, stop_set, running, half, map, map_new, work_files, environment
+        asks    clock_gettime, getpid, mkdir, poll, rt_sigaction, rt_sigprocmask, unlink, unlinkat
+        asks    wait4
     public header_work()
         returns rax made: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work_files
-        changes work, work_check, act
-        uses    stops, stop_set, running, half, map, map_new, work_s, work_o, header_files
-        asks    getpid, poll, rt_sigaction, rt_sigprocmask, unlink, wait4
+        changes work, work_check, act, mixed
+        uses    stops, stop_set, running, half, map, map_new, work_s, work_o, header_files, environment
+        asks    clock_gettime, getpid, mkdir, poll, rt_sigaction, rt_sigprocmask, unlink, unlinkat
+        asks    wait4
     public keep_work()                 # it stays, for a person to look at
         changes work
     public make_work(rdi base: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        changes work, work_s, work_o, work_check, act
-        uses    stops, stop_set, running, half, map, map_new, work_files
-        asks    getpid, poll, rt_sigaction, rt_sigprocmask, unlink, wait4
+        changes work, work_s, work_o, work_check, act, mixed
+        uses    stops, stop_set, running, half, map, map_new, work_files, environment
+        asks    clock_gettime, getpid, mkdir, poll, rt_sigaction, rt_sigprocmask, unlink, unlinkat
+        asks    wait4
     public half_written(rdi path: reads *u8)
         changes half
     # The map that goes with it: from here on, what stops the build removes both.
@@ -202,16 +229,16 @@ functions
     # The map, whole, into its place.  0, or -errno.
     public put_map(rdi p: reads *u8, rsi n: i64)
         returns rax status: i64
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, map_new
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, map_new, mixed
         uses    map, stop_set
-        asks    close, fchmod, rename, rt_sigprocmask
+        asks    clock_gettime, close, getpid, openat, rename, rt_sigprocmask
     made_by_jp10(rdi path: reads *u8)
         returns rax made: i64
         changes rcx, rdx, rsi, rdi, r8-r11
     # The program may go to base: nothing is there, or a program jp10 made.
     public check_output(rdi base: reads *u8, rsi base_shown: reads *u8, rdx shown: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        asks    close, open, read
+        asks    access, close, open, read
     public check_tool(rdi tool: reads *u8, rsi status: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
     # What follows KEY on one of the first lines of a file, or 0.
@@ -298,9 +325,129 @@ function begins {
 # The path as a message shows it. A built-in library is lib/NAME.j10
 # wherever that folder is.
 function env_text {
-    preserve xmm0-xmm15 {
-        mov getenv(name), value
+    regs  rcx list : **u8
+          rsi one  : *u8
+          rdx k    : i64
+          r8  c    : u8
+
+    mov environment, list
+    loop {
+        mov list[0], one
+        mov 0, value
+        cmp 0, one
+        je break                       # not there
+        mov 0, k
+        loop {
+            mov name[k], c
+            cmp 0, c
+            je break
+            cmp one[k], c
+            jne break
+            inc k
+        }
+        if c = 0 && one[k] = '=' {
+            lea one[k + 1], value
+            break
+        }
+        add sizeof(*u8), list
     }
+}
+
+function number_of {
+    regs  rcx c     : u8
+          rcx digit : u64
+          rdx v     : u64
+          r8  most  : u64
+          r9  minus : i64
+          rax wide  : i64
+
+    loop {                             # a space, or \t \n \v \f \r
+        mov s[0], c
+        if c != ' ' && (c < 9 || c > 13) { break }
+        add 1, s
+    }
+    mov 0, minus
+    mov 0x7FFFFFFFFFFFFFFF, most
+    if c = '-' {
+        mov 1, minus
+        inc most
+    }
+    if c = '-' || c = '+' { add 1, s }
+    mov 0, v
+    loop {
+        mov s[0], c
+        if c < '0' || c > '9' { break }
+        sub '0', c
+        mov c, digit
+        if v > 922337203685477580 {    # ten times that is over the end
+            mov most, v
+            break
+        }
+        imul 10, v
+        add digit, v
+        if v > most {
+            mov most, v
+            break
+        }
+        add 1, s
+    }
+    mov v as i64, wide
+    if minus != 0 { neg wide }
+    shl 32, wide
+    sar 32, wide
+    fit wide, n
+    je { trap }
+}
+
+# They need not be secret: what makes the file or the folder refuses a name that is
+# there, and then asks for others.
+function fresh_letters {
+    regs  rbx into : *u8
+          r12 x    : u64
+          rax pid  : i32
+          rax y    : u64
+          rsi t    : *i64
+          rsi all  : reads *u8
+          rcx k    : i64
+          rdx at   : u64
+          rdi c    : u8
+    stack time : i64[2]
+
+    preserve rbx, r12 {
+        mov p, into
+        lea time, t
+        mov ask clock_gettime(0, t), _
+        mov ask getpid(), pid
+        mov pid as u32, y
+        shl 32, y
+        xor y, mixed                   # two that start at the same moment differ
+        mov time[0] as u64, y
+        imul 1000000000, y
+        add time[1] as u64, y
+        xor y, mixed
+        mov mixed, x
+        mov 6364136223846793005, y
+        imul y, x
+        add 1, x                       # and it goes on when the clock stands still
+        mov x, mixed
+        shr 27, x                      # the lowest bits hardly change
+        lea letters, all
+        mov 0, k
+        loop {
+            div NLETTERS, x -> x, at
+            mov all[at], c
+            mov c, into[k]
+            inc k
+            cmp 6, k
+        } jl
+    }
+}
+
+function keep_environment {
+    regs  rax list : **u8
+
+    lea argv[argc + 1], list
+    mov list, environment
 }
 
 function show_path {
@@ -624,7 +771,7 @@ function remove_work {
             if p != 0 { mov ask unlink(p), _ }
             inc k
         }
-        call rmdir(work)
+        mov ask unlinkat(HERE, work, REMOVEDIR), _
     }
 }
 
@@ -685,12 +832,16 @@ function own_folder {
     regs  rbx one  : *u8
           r12 dir  : reads *u8
           r13 kind0 : reads *u8
+          r14 six  : i64               # where its letters are
+          r15 left : i64
           rcx bad  : i64
+          rdi p    : *u8
           rax got  : *u8
+          rax r    : i32
 
-    preserve rbx, r12, r13 {
+    preserve rbx, r12-r15 {
         mov kind, kind0
-        mov getenv("TMPDIR"), got
+        mov env_text("TMPDIR"), got
         mov got, dir
         if dir = 0 { lea nothing, dir }
         if dir[0] = 0 { lea slash_tmp, dir }
@@ -698,9 +849,19 @@ function own_folder {
         call hold_stops(1)
         mov str_find(one, '\''), bad
         if bad < 0 {
-            mov mkdtemp(one), got
+            mov str_length(one), six
+            sub 6, six
+            mov TRIES, left
+            loop {
+                lea one[six], p
+                call fresh_letters(p)
+                mov ask mkdir(one, 0x1C0), r       # for its owner alone
+                cmp -EEXIST, r
+                jne break
+                dec left
+            } jg
             mov -1, bad
-            if got = 0 { mov 0, bad }
+            if r != 0 { mov 0, bad }
         }
         if bad >= 0 {
             call eprint("jp10: error: cannot make a folder in ", dir, "\n    Check that you can write there, or set TMPDIR to another folder, without a ' in its name.\n")
@@ -788,27 +949,31 @@ function put_map {
           r13 p0 : reads *u8
           r14 n0 : i64
           r15 fd : i32
-          rax mask : u32
-          rsi mode : u32
+          rbp six : i64                # where its letters are
+          rbx left : i64
+          rdi q : *u8
           rax r : i32
 
-    preserve rbx, r12-r15 {
+    preserve rbx, rbp, r12-r15 {
         mov p, p0
         mov n, n0
         mov joined(map, ".XXXXXX", "", "", ""), one
+        mov str_length(one), six
+        sub 6, six
         call hold_stops(1)
-        mov mkstemp(one), fd
+        mov TRIES, left
+        loop {
+            lea one[six], q
+            call fresh_letters(q)
+            mov ask openat(HERE, one, NEW_FILE, 0x1B6), fd     # for all, less the umask
+            cmp -EEXIST, fd
+            jne break
+            dec left
+        } jg
         if fd >= 0 { mov one, map_new }
         call hold_stops(0)
         mov -1, st
         if fd >= 0 {
-            # As any other new file: mkstemp's own is for its owner alone.
-            mov umask(0), mask
-            mov mask, mode
-            preserve rsi { call umask(mask) }
-            not mode
-            and 0x1B6, mode
-            mov ask fchmod(fd, mode as i32), _
             mov ask close(fd), _
             mov file_write_all(one, p0, n0), st
             if st = 0 {
@@ -1003,7 +1168,7 @@ function check_output {
             mov 1, y
         }
         mov 0, folder[y]
-        mov access(folder, 3), r       # W_OK, X_OK
+        mov ask access(folder, 3), r   # W_OK, X_OK
         if r != 0 {
             call eprint("jp10: error: cannot write ", says, "\n    Check that you can write to that folder.\n")
             call leave(1)
