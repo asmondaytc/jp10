@@ -104,6 +104,7 @@
 /tests/files/globcheck
 /tests/files/paths
 /tests/files/errwords
+/tests/files/twoprocs
 /tests/sort/sortcheck
 /tests/sort/sortbad
 /tests/strbuf/strbufdrive

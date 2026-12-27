@@ -2965,6 +2965,20 @@ command_error "--check with the check command" 1 \
     Write it as: jp10 build --check FILE" \
     -- $JP10 check --check tests/hello.j10
 
+# tests/loudcheck.sh also lets a write fail when a child of what it started does the
+# writing, as self/check's does (docs/papers/drop-c.md).
+printf '#!/bin/sh\n"%s" "$@"\nexit $?\n' "$JP10_ABS" > "$OUT/guarded"
+chmod +x "$OUT/guarded"
+if ! have strace; then
+    skip "a write that fails in a child of the command (section 13)" "strace (Debian and Ubuntu: apt install strace)"
+elif [ ! -w /dev/full ]; then
+    skip "a write that fails in a child of the command (section 13)" "/dev/full"
+elif said=$(sh tests/loudcheck.sh "$PWD/$OUT/guarded" "$OUT/loud-child" 2>&1); then
+    ok "a write that fails is seen when a child of the command does the writing"
+else
+    bad "a write that fails is seen when a child of the command does the writing" "$said"
+fi
+
 # What jp10 prints is written, or it says so and does not end with 0.
 said=$(sh tests/loudcheck.sh "$JP10_ABS" "$OUT/loud" 2>&1)
 status=$?
@@ -4633,6 +4647,33 @@ if [ "$got" = "write -22 read -22, 90 then 1, 97 " ] && [ "$(cat "$FO/neg")" = a
     ok "files: file_write_all and file_read_full with a count below 0 give -22 and change nothing"
 else
     bad "files: a count below 0" "got: $got" "the file: $(cat "$FO/neg")"
+fi
+
+# stopat on a child: only its calls count, and the parent runs on and sees its end
+jbuild normal tests/files/twoprocs.j10 2> "$S9/build.err"
+two_bad=$(cat "$S9/build.err")
+jbuild normal tests/files/paths.j10 2> /dev/null      # one that starts no other
+while IFS='|' read -r how two_want; do
+    got=$(tests/tools/stopat $how tests/files/twoprocs 2>&1 | tr '\n' ';')
+    [ "$got" = "$two_want" ] || two_bad="$two_bad
+$how: $got"
+done <<END
+child count|child;the child: 1792;call -1 of 3, status 3, child 7;
+child kill 1|the child: 9;call 1 of 1, status 3, child -1;
+child kill 2|child;the child: 9;call 39 of 2, status 3, child -1;
+child kill 3|child;the child: 9;call 60 of 3, status 3, child -1;
+child kill 4|child;the child: 1792;call -1 of 3, status 3, child 7;
+child fail 1 5|the child: 2048;call 1 of 3, status 3, child 8;
+count|child;the child: 1792;call -1 of 4, status 3;
+fail 1 11|call 57 of 2, status 9;
+END
+got=$(tests/tools/stopat child count tests/files/paths 2>&1 > /dev/null)
+[ "$?$got" = "99stopat: the program started no other" ] || two_bad="$two_bad
+no child: $got"
+if [ -z "$two_bad" ]; then
+    ok "stopat counts, kills and fails the calls of a program's child, and its parent runs on"
+else
+    bad "stopat on a program's child" "$two_bad"
 fi
 
 # files: file_replace, killed and failed at each of its system calls; then
