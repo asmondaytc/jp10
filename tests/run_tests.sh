@@ -70,6 +70,7 @@
 #  36. jp10 notes
 #  37. ask and asks, jp10 upgrade and jp10 asks
 #  38. jp10 instructions
+#  39. What jp10 build costs: its memory and its work, against tests/costs.limits
 
 # Which of them run and in which order: JP10_SECTIONS, JP10_FIRST and JP10_GO_ON,
 # below.  The run stops after the first section with a failure.
@@ -475,6 +476,7 @@ have() { command -v "$1" > /dev/null 2>&1; }
 
 # What to install, for the messages.
 NEED_GDB="gdb (Debian and Ubuntu: apt install gdb; Fedora: dnf install gdb)"
+NEED_PERF="perf, and leave to count with it (Debian: apt install linux-perf; Ubuntu: linux-tools-generic; /proc/sys/kernel/perf_event_paranoid at most 2)"
 NEED_PKG="pkg-config (Debian and Ubuntu: apt install pkg-config; Fedora: dnf install pkgconf)"
 HAVE_GDB=no
 have gdb && HAVE_GDB=yes
@@ -2600,6 +2602,14 @@ check_map() {       # JP10
     [ "$(grep -c '^pass ' "$OUT/map-files.out")" = 5 ]
 }
 
+# what jp10 build costs (section 39): not more than 5% over what ./jp10 takes here
+check_costs() {     # JP10
+    for what in memory instructions; do
+        [ $what = memory ] || sh tests/costs.sh perf || continue
+        why=$(sh tests/costs.sh $what "$1" "$OUT/costs" "$JP10_ABS" 2>&1) || return 1
+    done
+}
+
 # Each tests/mutants/NAME.mut is one deliberate mistake.  A copy of jp10
 # with that mistake must fail at least one of the checks above.
 
@@ -2607,7 +2617,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors values trap elseif calltest lists notes ask instructions loud printed again words listing runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values trap elseif calltest lists notes ask instructions loud printed again words listing runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep costs"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -2617,7 +2627,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; */printed_*) first=printed ;; */again_*) first=again ;; */words_*) first=words ;; */listing_*) first=listing ;; */newer_*) first=ask ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; */printed_*) first=printed ;; */again_*) first=again ;; */words_*) first=words ;; */listing_*) first=listing ;; */costs_*) first=costs ;; */newer_*) first=ask ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
@@ -2670,6 +2680,8 @@ run_mutant() {   # MUT ROOT
              "gcc $LEARN_GCC"
     elif [ "$short" = walk_stops_at_unreadable ] && [ $ROOT_USER = yes ]; then
         skip "broken copy: ${what#\# } (section 12)" "$NEED_USER"
+    elif [ "$short" = costs_needless_work ] && ! sh tests/costs.sh perf; then
+        skip "broken copy: ${what#\# } (section 12)" "$NEED_PERF"
     else
         bad "broken copy not caught: ${what#\# }"
     fi
@@ -7646,6 +7658,28 @@ for each in "format:jp10 instructions has the words of src/parse.c, each line in
 done
 [ -w /dev/full ] || skip "jp10 instructions on a full disk (section 38)" "/dev/full" 0
 }       # section 38
+
+# ----------------------------------------------------------------------
+# 39. What jp10 build costs: tests/costs.sh, and more of it in section 12
+# ----------------------------------------------------------------------
+section_39() {
+
+for what in memory instructions; do
+    if [ "$JP10_GIVEN" != ./jp10 ]; then
+        skip "the $what of jp10 build, against its limit (section 39)" "./jp10 as make builds it: the limits are its own"
+    elif [ $what = instructions ] && ! sh tests/costs.sh perf; then
+        skip "the instructions of jp10 build, against their limit (section 39)" "$NEED_PERF"
+    else
+        said=$(sh tests/costs.sh $what "$JP10_ABS" "$OUT/costs" 2>&1)
+        case $? in
+            0) ok "jp10 build stays under its limit of $what ($said)" ;;
+            3) skip "the $what of jp10 build at 5% (section 39): $said" \
+                    "the gcc and C library of tests/costs.limits, or its numbers measured here: sh tests/costs.sh limits" ;;
+            *) bad "jp10 build stays under its limit of $what" "$said" ;;
+        esac
+    fi
+done
+}       # section 39
 
 # ------------------------------------------------------------------
 # The sections, one after another
