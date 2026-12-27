@@ -36,6 +36,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 enum { WINDOW, VIEW, BUFFER, KEYS, SURFACE, TEXT, TAGS, NAME, KINDS };
 static const char *const names[KINDS] = {
@@ -186,7 +187,7 @@ static void see(GtkWidget *w, gpointer data)
 static gboolean write_down(gpointer data)
 {
     const char *name = getenv("GTKSEE");
-    char *part = g_strconcat(name, ".part", NULL);
+    char *part = g_strdup_printf("%s.%ld", name, (long)getpid());
     GList *all = gtk_window_list_toplevels(), *l;
     FILE *f = fopen(part, "w");
 

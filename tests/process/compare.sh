@@ -76,11 +76,13 @@ ignored() {
     counted 7 plain > want
     "$DRIVE" out - "$TELL" tell > got 2> err < /dev/null
     cmp -s want got && [ "$(cat err)" = same ] || echo "run_capture: $(diff want got | head -3) $(cat err)"
-    rm -f told
-    "$DRIVE" forget - sh -c "'$TELL' tell > told.new; mv told.new told" > got 2> err < /dev/null
+    # (processdrive starts it twice and waits for neither: a file for each, and both
+    # have to end here, or the last could still write when the next signal is tried)
+    rm -f told.* new.*
+    "$DRIVE" forget - sh -c "'$TELL' tell > new.\$\$; mv new.\$\$ told.\$\$" > got 2> err < /dev/null
     n=0
-    until [ -s told ] || [ $n = 100 ]; do sleep 0.1; n=$((n + 1)); done
-    grep -qx "ignored $1" told && [ "$(cat err)" = same ] || echo "run_forget: signal $1 is not ignored, $(cat err)"
+    until [ "$(ls | grep -c '^told\.')" = 2 ] || [ $n = 100 ]; do sleep 0.1; n=$((n + 1)); done
+    [ "$(cat told.* 2> /dev/null | grep -cx "ignored $1")" = 2 ] && [ "$(cat err)" = same ] || echo "run_forget: signal $1 is not ignored, $(cat err)"
 }
 if [ -n "$COMPARE_IGNORED" ]; then ignored "$COMPARE_IGNORED"; exit; fi
 

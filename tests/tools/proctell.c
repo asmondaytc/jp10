@@ -66,10 +66,10 @@ int main(int argc, char **argv)
         return 7;
     }
     if (argc == 3 && strcmp(argv[1], "where") == 0) {
-        char name[64], what[200], tmp[4096];
+        char name[64], what[200], tmp[4096];     /* (two of these can run at once) */
         FILE *f;
 
-        snprintf(tmp, sizeof tmp, "%s.new", argv[2]);
+        snprintf(tmp, sizeof tmp, "%s.%ld", argv[2], (long)getpid());
         f = fopen(tmp, "w");
         if (f == NULL)
             return 9;

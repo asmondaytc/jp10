@@ -144,7 +144,7 @@ static int feed(char **a, int print)
         if (system(cmd) != 0)
             return 2;
     }
-    snprintf(path, sizeof path, "%s.new", a[1]);
+    snprintf(path, sizeof path, "%s.%ld", a[1], (long)getpid());
     f = fopen(path, "wb");
     fwrite(got, 1, (size_t)(end - got), f);
     fclose(f);
