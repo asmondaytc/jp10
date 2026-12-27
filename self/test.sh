@@ -27,7 +27,7 @@ CPARTS=24
 APARTS=24
 TPARTS=6
 GPARTS=4
-JPARTS=16
+JPARTS=19
 
 # Once, here: the parts read self/check while others run.
 echo "building the JP10 checker"

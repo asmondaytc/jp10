@@ -93,7 +93,7 @@ data    public page  : *Shared = 0
         came     : i32 = 0             # the first signal that was read
         hurry    : i64 = 0             # there was a second one
         held     : u64 = 0             # what the guardian holds back
-        at_start : u64 = 0             # what was held back before it
+        public at_start : u64 = 0             # what was held back before it
         no_chld  : i64 = 0             # CHLD was ignored
         child    : i32 = 0
         state    : i32 = 0             # as wait4 gives it
@@ -174,7 +174,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r11, came, hurry, polled, info
         uses    signals
         asks    poll, read
-    set_mask(rdi how: i32, rsi mask: u64)
+    public set_mask(rdi how: i32, rsi mask: u64)
         changes rax, rcx, rdx, rsi, rdi, r10, r11
         asks    rt_sigprocmask
     chld_handler(rdi handler: u64)
@@ -1156,7 +1156,12 @@ function guard_start {
     mov 0, role
     lea own_page, pg
     mov pg, page
-    if alone != 0 { return }
+    if alone != 0 {
+        lea at_start, was              # the program of run gets it back
+        mov ask rt_sigprocmask(0, 0, was, 8), _
+        mov 0, role
+        return
+    }
     preserve rbx, r12-r15 {
         mov 0, me
         mov 1, refused                 # until all of it is there
@@ -1251,7 +1256,7 @@ function guard_start {
         sar 8, stat
         and 0xFF, stat
         if passed_over != 0 {
-            mov 0, ready
+            mov 0, ready               # and nothing is run
             if stat = 0 { mov 1, stat }
         }
         # Let through, also one that was held back before jp10 began.
@@ -1262,7 +1267,7 @@ function guard_start {
         mov signals, fd
         mov ask close(fd), _
         mov -1, signals
-        mov ask prctl(SUBREAPER, 0, 0, 0, 0), _
+        mov ask prctl(SUBREAPER, 0, 0, 0, 0), _    # what the program leaves is not ours
         mov 1, role
         if stat != 0 { mov 2, role }
     }

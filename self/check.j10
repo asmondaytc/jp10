@@ -38,7 +38,6 @@ use files
 use strbuf
 use strings
 use guard
-use sh
 use where
 use drive
 use linemap
@@ -2727,8 +2726,8 @@ functions
         uses    gas_on, word_names, word_kinds, low_now, hold_on
     check_links(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        uses    work_check, page, alone, refused
-        asks    fork, rt_sigaction, rt_sigprocmask, unlink, wait4, getpid, getppid, setpgid
+        uses    work_check, page, alone, refused, at_start
+        asks    fork, rt_sigaction, rt_sigprocmask, unlink, wait4, getpid, getppid, setpgid, execve
     no_link(rdi p: *Prog, rsi at: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     add_links(rdi b: *StrBuf, rsi lo: *Low)
@@ -3581,9 +3580,10 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work_s, work_o, work_check
         changes gasb, gas_on, hit_lib, low_now, working, passed_over
         uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, check_code, hold_on
-        uses    removable, refused, page, alone
+        uses    removable, refused, page, alone, at_start
         asks    close, fork, getpid, mkdir, openat, poll, rename, rt_sigaction
         asks    rt_sigprocmask, unlink, unlinkat, wait4, getppid, setpgid, fstat, getdents64, getuid, read
+        asks    execve
     usage()
         returns never
     # What this JP10 does not do yet.

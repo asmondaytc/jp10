@@ -58,6 +58,8 @@ Only `send_signal` sends a signal, and it refuses 1 and less: `self/ftest.sh` fi
 
 What a tool started belongs to the guardian only when the tool has ended, so `stop_left` sees whether it had ended *before* it reads the list of children, and is done when nothing was waited for in a whole look.
 
+For `run`, `start_guard` comes back in the parent when all is cleared up, and that process runs the program, by `run_line`. `fork_shell` starts the shell for a tool and for the program: a tool gets a group of its own, and the program stays in the group of `jp10`, with every signal as it was before `jp10` began.
+
 `JP10_NO_GUARD=1` works without a child, for a debugger or `strace`. Then a build that is stopped leaves its folder. With `strace`, use `-f`, and count the calls of each process on their own: `when=` does too.
 
 ## What blocks the most files

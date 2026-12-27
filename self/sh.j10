@@ -1,8 +1,8 @@
 ######################################################################
 ##  sh.j10: the C calls the build driver makes
 ######################################################################
-# A program cannot hold a c line.  system runs a program jp10 run made, and
-# execl a tool.  They go too: docs/papers/drop-c.md.
+# Nothing uses these any more, nor this library.  Step 5 of docs/papers/drop-c.md
+# takes it away, with the xmm registers in the contracts.
 library sh
 
 functions

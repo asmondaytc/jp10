@@ -24,7 +24,16 @@ STOPAT=$PWD/tests/tools/stopat
 PTYRUN=$PWD/tests/tools/ptyrun
 d=$(TMPDIR="${TMPDIR:-self/scratch}" mktemp -d)
 t=$(cd "$d" && pwd)
-trap 'chmod -R u+rwx "$t"; rm -rf "$t"' EXIT
+# What a broken translator leaves running goes too: all that works in this folder, which
+# nobody else knows.
+clean() {
+    for id in $(pgrep .); do
+        [ "$id" = $$ ] || case $(readlink "/proc/$id/cwd") in "$t"/*) kill -KILL "$id" ;; esac
+    done
+    chmod -R u+rwx "$t"
+    rm -rf "$t"
+}
+trap 'clean 2> /dev/null' EXIT
 export SHELL=/bin/sh TMPDIR="$t"
 unset JP10_NO_GUARD
 log=${JP10_GUARD_LOG:-$t/log}
@@ -126,6 +135,9 @@ stops() {
         [ "$old" = 0 ] || { cp -p "ref/old" good; cp -p "ref/old.jplmap" good.jplmap; }
         [ ! -e again ] || cp again z.j10
         "$STOPAT" child kill $n "$J" "$@" > out 2> err
+        # gcc has files of its own in TMPDIR, cc and six letters.  Stopped between making one
+        # and noting it, gcc leaves it: changeover.md, December 27, "gcc leaves".
+        [ "$1" != header ] || rm -f tmp/cc??????.*
         case $(state good) in none|new) ;; old) [ "$old" = 1 ] || is "$what, killed at call $n" "" old ;;
             *) is "$what, killed at call $n: $(tail -n 1 err)" "nothing is left" "$(state good)" ;; esac
         [ ! -e z.j10.new ] || is "$what, killed at call $n" "no z.j10.new" "it is there"
@@ -248,6 +260,24 @@ part_two() {
         wait $job
         is "TERM, and INT after the last look" "143 none" "$? $(state good)"
     ) &
+    for how in "" --block-signal=TERM; do
+        (
+            # TERM comes when the last look is done and all is removed: it ends the guardian all
+            # the same, also when it was held back before jp10 began.  Each look takes longer
+            # to come back than to look.
+            place "after$how"
+            # shellcheck disable=SC2086
+            $calm env $how strace -o trace -e trace=poll -e inject=poll:delay_exit=600000:when=2+ \
+                sh -c "$numbered" sh "$J" build good.j10 > out 2>&1 &
+            job=$!
+            until_true there good.jplmap
+            until_true eval '[ -z "$(ls tmp)" ]'
+            sleep 0.1
+            kill -TERM "$(cat pid)"
+            wait $job
+            is "TERM after the last look $how" "143 new" "$? $(state good)"
+        ) &
+    done
     # never the old map alone
     (place e3KILL; held "the old program" unlink:delay_exit=400000 '' KILL) &
     wait
@@ -648,9 +678,9 @@ part_start() {
     (
         # Most shells let the signals through by themselves, so only a trace shows this.
         place asitwas
-        strace -f -o trace -e trace=setpgid,rt_sigprocmask,execve "$J" build good.j10
-        who=$(grep 'setpgid(0, 0)' trace | cut -d' ' -f1 | head -n 1)
-        is "a tool gets its signals as they were" 1 "$(sed -n "/^$who *setpgid(/,/^$who *execve(/p" trace | grep "^$who " | grep -c 'SIG_UNBLOCK, \[HUP INT QUIT PIPE TERM\]')"
+        strace -ff -o trace -e trace=setpgid,rt_sigprocmask,execve "$J" build good.j10
+        who=$(grep -l 'setpgid(0, 0)' trace.* | head -n 1)
+        is "a tool gets its signals as they were" 1 "$(sed -n '/^setpgid(/,/^execve(/p' "$who" | grep -c 'SIG_UNBLOCK, \[HUP INT QUIT PIPE TERM\]')"
     ) &
     (
         # It ends by the signal, and not with a number that looks the same to a shell
@@ -1194,7 +1224,7 @@ function start {
 END
     ./jp10 build "$t/small/small.j10" > "$t/small/said" 2>&1 || { cat "$t/small/said"; exit 2; }
     SMALL=$t/small/small
-    "$SMALL" names > "$t/names"
+    "$SMALL" names > "$t/small/names"
 }
 # in_its_own PART WHAT: that part again, in a namespace whose first process it is.  There even
 # a signal to everyone reaches only the test.
@@ -1225,14 +1255,14 @@ part_page() {
     (
         place w1
         : > before; : > after
-        first=$(sed -n 1p "$t/names")
+        first=$(sed -n 1p "$t/small/names")
         for n in 0 101 -1 2147483647 -2147483648; do
             wrong "a number that is none" build "$(no "tmp/jp10-build-$x")" made=1 at=$n
             wrong "a number that is none" build "$(no "prog.jplmap.$x")" new_on=1 new_at=$n
         done
         for n in 2 -1 2147483647 -2147483648; do
             wrong "a flag that is none" build "$(no "tmp/$first")" made=$n at=1
-            wrong "a flag that is none" build "$(no "$(sed -n 101p "$t/names")")" new_on=$n new_at=1
+            wrong "a flag that is none" build "$(no "$(sed -n 101p "$t/small/names")")" new_on=$n new_at=1
             wrong "a flag that is none" build "$(no prog)" output=$n
             wrong "a flag that is none" header "$(no "prog.new")" again=$n
             wrong "a flag that is none" header "$(no "tmp/$(echo "$first" | sed s/build/header/)")" made=1 at=1 keep=$n
@@ -1249,7 +1279,7 @@ part_page() {
         wrong "a link that leads nowhere" build "$(no "tmp/$first")" made=1 at=1
         rm "tmp/$first"
         # what is refused does not keep the rest
-        : > prog; : > prog.jplmap; : > "$(sed -n 107p "$t/names")"
+        : > prog; : > prog.jplmap; : > "$(sed -n 107p "$t/small/names")"
         is "all the rest is removed" "$(no "tmp/jp10-build-$x")
 1 other/one" "$("$SMALL" page build made=1 at=0 output=1 new_on=1 new_at=7 2>&1; echo "$? $(ls prog* 2> /dev/null; ls other/*)")"
         # what this command never makes is not looked at
@@ -1264,7 +1294,7 @@ part_page() {
     (
         # 21. What a link leads to is never touched, also in a folder in the folder
         place w2
-        first=$(sed -n 1p "$t/names")
+        first=$(sed -n 1p "$t/small/names")
         mkdir -p other/deep "tmp/$first/in/in"
         echo whole > other/one; echo whole > other/deep/two; echo whole > three
         for at in "tmp/$first" "tmp/$first/in" "tmp/$first/in/in"; do
@@ -1382,7 +1412,7 @@ part_taken() {
     for one in folder map; do
         (
             place "x$one"
-            here=$(sed -n 1p "$t/names"); that=$(sed -n 101p "$t/names")
+            here=$(sed -n 1p "$t/small/names"); that=$(sed -n 101p "$t/small/names")
             if [ $one = folder ]; then
                 mkdir "tmp/$here"; echo whole > "tmp/$here/x"; mine=tmp/$here/x; call=mkdir
             else
@@ -1405,15 +1435,15 @@ part_taken() {
         (
             place "z$one"
             if [ $one = folder ]; then
-                for name in $(head -n 100 "$t/names"); do mkdir "tmp/$name"; echo whole > "tmp/$name/x"; done
+                for name in $(head -n 100 "$t/small/names"); do mkdir "tmp/$name"; echo whole > "tmp/$name/x"; done
                 "$SMALL" work > out 2>&1
                 is "all the names of the folder are taken" "1 jp10: error: cannot make a folder in tmp
     Check that you can write there, or set TMPDIR to another folder, without a ' in its name. 100" "$? $(cat out) $(cat tmp/*/x | grep -c whole)"
             else
-                for name in $(tail -n 100 "$t/names"); do echo whole > "$name"; done
+                for name in $(tail -n 100 "$t/small/names"); do echo whole > "$name"; done
                 "$SMALL" work > out 2>&1
                 is "all the names of the map are taken" "3 100 " "$? $(cat prog.jplmap.* | grep -c whole) $(ls tmp)"
-                rm "$(tail -n 1 "$t/names")"
+                rm "$(tail -n 1 "$t/small/names")"
                 "$SMALL" work > out 2>&1
                 is "99 names of the map are taken" "0 99 a new map" "$? $(cat prog.jplmap.* | grep -c whole) $(cat prog.jplmap)"
             fi
@@ -1605,8 +1635,280 @@ part_alone() {
     wait
 }
 
+# ---- 7, 8, 11. the program of run ------------------------------------------------------------------------
+# with_script: this place gets what.j10, a program that becomes sh with the lines of what.sh, and
+# beside it the folders c and j, each with its translator under the name jp10
+with_script() {
+    cat > what.j10 << 'END'
+program what
+
+data    args : reads *u8[3] = { "sh", "what.sh", "" }
+
+text    sh = "/bin/sh"
+
+functions
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function start {
+    regs  rdi path : reads *u8
+          rsi list : reads *reads *u8
+          rdx env  : reads *reads *u8
+          rax all  : **u8
+
+    mov 0, args[2]
+    lea sh, path
+    lea args, list
+    lea argv[argc + 1], all
+    mov all as reads *reads *u8, env
+    mov ask execve(path, list, env), _
+    call exit(99)
+}
+END
+    printf 'program flood\nuse print\n\nfunctions\n    start()\n\ncode\nfunction start {\n    loop { call print("water\\n") }\n}\n' > flood.j10
+    "$C" check what.j10 > said 2>&1 && "$C" check flood.j10 >> said 2>&1 || is "what.j10 and flood.j10 are right" "" "$(cat said)"
+    printf '%s\n' "$@" > what.sh
+    for tr in c j; do
+        mkdir $tr $tr/tmp
+        cp what.j10 what.sh flood.j10 good.j10 bad.j10 $tr/
+    done
+    ln -s "$C" c/jp10
+    ln -s "$J" j/jp10
+}
+# ours NAME: the numbers of the program NAME of this folder, and of no other
+ours() {
+    for id in $(pgrep -x "$1"); do [ "$(readlink "/proc/$id/exe")" != "$PWD/$1" ] || echo "$id"; done
+}
+
+# session NAME WANT STEPS...: typed into bash in a terminal of its own, for both.  WANT is what is
+# seen in the end, the lines that begin as below; both have to show it.
+session() {
+    name=$1; want=$2
+    shift 2
+    { echo 'expect ready'; printf '%s\n' "$@" 'send exit 0\r'; } > script
+    # who is there of this terminal, but for bash and what looks
+    cat > states << 'END'
+#!/bin/sh
+ps -t "$(tty | sed 's|/dev/||')" -o pgid=,stat=,comm= |
+    awk '$3 !~ /^(bash|states|ps|awk|sed|tty)$/ { g[$1]; s = s " " $3 ":" substr($2, 1, 1) } END { for (k in g) n++; print "here" s " groups " n + 0 }'
+END
+    chmod +x states
+    for tr in c j; do
+        cp states $tr/
+        (
+            cd $tr || exit
+            PS1='ready ' HISTFILE=/dev/null TMPDIR=$PWD/tmp $calm "$PTYRUN" raw ../script /bin/bash --norc --noprofile -i > ended 2>&1
+            s=$?
+            # without the codes for the screen; what is typed comes back too, after a prompt
+            tr -d '\r' < raw | sed "s/$(printf '\033')\\[[?0-9;]*[a-zA-Z]//g" | grep -aE '^(end |here |got |water|asks|in all )' | uniq | tr '\n' ';' > seen
+            echo "$s $(grep settings ended) $(ls tmp)" >> seen
+        ) &
+    done
+    wait
+    # Some shells, dash too, end with 130 when Ctrl+C came while they waited, whatever the
+    # program ended with; others give its own status.
+    case $want in *"end ANY"*) want="${want%ANY*}$(tr ';' '\n' < c/seen | sed -n 's/^end //p')${want#*ANY}" ;; esac
+    is "run in a terminal, $name, jp10 in C" "$want;0 settings same " "$(cat c/seen)"
+    is "run in a terminal, $name" "$want;0 settings same " "$(cat j/seen)"
+}
+part_terminal() {
+    asks='echo asks; while read -r one; do echo "got $one"; done; exit 7'
+    up='send ./jp10 run what.j10\r
+expect asks
+wait 200'
+    end='expect ready
+send echo "end $?"\r
+expect end 
+expect ready
+send ./states\r
+expect groups 
+expect ready'
+    goes='send fg\r
+wait 200
+send one line\r
+expect got one line
+send \x04'
+    (place t1; with_script "$asks"; session "Ctrl+C" "asks;end 130;here groups 0" "$up" 'send \x03' "$end") &
+    (place t2; with_script "$asks"; session "Ctrl+\\" "asks;end 131;here groups 0" "$up" 'send \x1c' "$end") &
+    (place t3; with_script "$asks"; session "Ctrl+Z and fg" "asks;end 148;here jp10:T sh:T sh:T groups 1;got one line;end 7;here groups 0" \
+        "$up" 'send \x1a' "$end" "$goes" "$end") &
+    # (when bash says Stopped after bg is by chance)
+    (place t4; with_script "$asks"; session "Ctrl+Z, bg and fg" "asks;end 148;here jp10:T sh:T sh:T groups 1;got one line;end 7;here groups 0" \
+        "$up" 'send \x1a' "$end" 'send bg\r' 'wait 500' 'send ./states\r' 'expect groups ' 'expect ready' "$goes" "$end") &
+    (place t5; with_script 'echo asks; sleep 2; echo; echo "got to the end"; exit 7'
+        session "Ctrl+Z and bg, and it never reads" "asks;end 148;here jp10:T sh:T sh:T sleep:T groups 1;got to the end;end 7;here groups 0" \
+            "$up" 'send \x1a' "$end" 'send bg\r' 'expect got to the end' 'send wait %1; echo "end $?"\r' 'expect end ' 'expect ready' 'send ./states\r' 'expect groups ') &
+    (place t6; with_script "trap 'echo; echo got INT' INT" "$asks" # (read is begun again)
+        sed -i 's/^echo asks.*/echo asks; n=0; bad=0; while [ $n -lt 3 ] \&\& [ $bad -lt 9 ]; do if read -r one; then echo "got $one"; n=$((n + 1)); else bad=$((bad + 1)); fi; done; exit 7/' c/what.sh j/what.sh
+        session "Ctrl+C to one that catches it" "asks;got INT;got one line;got INT;got two;got three;end ANY;here groups 0" \
+            "$up" 'send \x03' 'expect got INT' 'send one line\r' 'expect got one' 'send \x03' 'expect got INT' 'send two\r' 'expect got two' 'send three\r' 'expect got three' "$end") &
+    (place t7; with_script 'was=$(stty -g); stty raw -echo; printf "\033[?1049h\033[2J"; echo asks' \
+            'keys=$(dd bs=1 count=5 2> /dev/null | od -An -tx1 | tr -d "\n")' 'size=$(stty size)' 'printf "\033[?1049l"; stty "$was"; echo; echo "got$keys, $size"; exit 7'
+        session "raw, and the whole screen" "asks;got 03 1a 1b 5b 41, 30 100;end 7;here groups 0;in all same" \
+            'send stty -g > before\r' 'expect ready' "$up" 'resize 30 100' 'send \x03\x1a\e[A' 'expect got' "$end" 'send stty -g | cmp -s - before && echo in all same\r' 'expect all same' 'expect ready') &
+    (place t8; with_script :; session "PIPE" "water;end 141 0;here groups 0" \
+        'send ./jp10 run flood.j10 | head -2; echo "end ${PIPESTATUS[*]}"\r' 'expect end 1' 'expect ready' 'send ./states\r' 'expect groups ') &
+    wait
+}
+
+# gone_reader ROW COMMAND...: what a reader that has gone does.  The status of the command.
+gone_reader() {
+    row=$1
+    shift
+    if [ "$row" = output ]; then
+        { sh -c 'sleep 0.2; exec "$@"' sh $calm "$@" 2> err; echo $? > status; } | true
+    else
+        { sh -c 'sleep 0.2; exec "$@"' sh $calm "$@" 2>&1 > out; echo $? > status; } | true
+    fi
+    until_true [ -s status ]
+    cat status
+    rm status
+}
+part_pipe() {
+    (
+        place flood
+        with_script :
+        for tr in c j; do
+            cd "$p/$tr" || exit
+            began=$(now)
+            TMPDIR=$PWD/tmp $calm bash -c './jp10 run flood.j10 | head -2; echo "${PIPESTATUS[*]}"' > seen 2>&1
+            [ $(($(now) - began)) -lt 3000 ] || echo "too late" >> seen
+            is "run flood | head -2, $tr" "water water 141 0  " "$(tr '\n' ' ' < seen) $(ours flood)$(ls tmp)"
+            # with PIPE ignored from the start it goes on, until it is stopped
+            TMPDIR=$PWD/tmp $calm env --ignore-signal=PIPE bash -c 'sh -c "echo \$\$ > pid; exec ./jp10 run flood.j10" 2> /dev/null | head -2; echo "${PIPESTATUS[*]}"' > seen &
+            job=$!
+            until_true eval '[ -n "$(ours flood)" ]'
+            sleep 1
+            is "run flood with PIPE ignored, $tr: it goes on" 1 "$(ours flood | wc -l)"
+            kill -TERM "$(cat pid)"
+            wait $job
+            is "run flood with PIPE ignored, $tr: until it is stopped" "water water 143 0  " "$(tr '\n' ' ' < seen) $(ls tmp)"
+            for id in $(ours flood); do kill -KILL "$id"; done
+        done
+    ) &
+    for row in "output asm good.j10 141" "output check good.j10 0" "output build good.j10 0" "messages check bad.j10 141" \
+        "messages build bad.j10 141" "messages asm bad.j10 141" "messages run bad.j10 141" "output run good.j10 5"; do
+        (
+            # shellcheck disable=SC2086
+            set -- $row
+            place "g$1$2$3"
+            [ "$1$2" != outputrun ] || want=141
+            for tr in "$C" "$J"; do
+                got=$(gone_reader "$1" "$tr" "$2" "$3")
+                rm -f good good.jplmap
+                is "a reader of the $1 that has gone, $2 $3, ${tr##*/}" "${want:-$4} none" "$got $(state good)"
+            done
+        ) &
+    done
+    wait
+}
+
+# alike WHAT: what.sh run by both, with $before in front, says and gives the same, and it ran
+alike() {
+    for tr in c j; do
+        (
+            cd $tr || exit
+            # shellcheck disable=SC2086
+            echo "typed in" | TMPDIR=$PWD/tmp $before ./jp10 run what.j10 "a b" "it's" '$HOME' > said 2> err
+            echo "$? $(ls tmp)" >> said
+            cat err >> said
+        )
+    done
+    is "run: $1" "$(cat c/said)" "$(cat j/said)"
+    is "run: $1: it ran" here "$(head -n 1 j/said)"
+}
+part_run() {
+    before=
+    (
+        # a shell shows the signal for what ends by one: 128 and the number
+        place signals
+        with_script :
+        for k in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 24 25 26 27 29 30 31; do
+            echo "ulimit -c 0; echo here; kill -$k \$\$; echo and on" | tee c/what.sh > j/what.sh
+            alike "it ends by signal $k"
+        done
+    ) &
+    (place r1; with_script 'echo here; read -r one; echo "$one"; echo to err >&2; env | grep -v "^PWD\|^OLDPWD\|^TMPDIR\|^_=" | sort; exit 9'; ONLY_HERE="a = b" alike "input, output, messages and the environment"; is "run: the environment" 1 "$(grep -c '^ONLY_HERE=a = b$' j/said)") &
+    n=0
+    for before in "$calm" "env --ignore-signal=INT" "env --ignore-signal=QUIT" "env --ignore-signal=INT,QUIT,PIPE,HUP,TERM" \
+        "env --block-signal=INT,TERM,PIPE" "env JP10_NO_GUARD=1"; do
+        n=$((n + 1))
+        (place "s$n"; with_script 'echo here; exec grep "^Sig[BI]" /proc/self/status'; alike "signals as they were: $before") &
+    done
+    before=
+    if has strace "the program of run, when Linux refuses something"; then
+        (
+            # The program is gone when the shell looks for it.  Its words start with its own name.
+            place gone
+            with_script :
+            for tr in c j; do
+                (
+                    cd $tr || exit
+                    TMPDIR=$PWD/tmp strace -f -o trace -P ./good -P "$PWD/good" -e trace=execve -e inject=execve:error=ENOENT ./jp10 run good.j10 > said 2>&1
+                    echo "$? $(ls tmp)" >> said
+                )
+            done
+            is "run, and the program is gone" "$(cat c/said)" "$(cat j/said)"
+            is "run, and the program is gone: the shell's words" "1 127" "$(grep -c '^sh: .*\./good: .*not found' j/said) $(tail -n 1 j/said | tr -d ' ')"
+            is "run, and the program is gone: by the test" 1 "$(grep -c '"./good".*INJECTED' j/trace)"
+        ) &
+        (
+            place nofork
+            strace -o trace -e trace=fork -e inject=fork:error=EAGAIN:when=2 "$J" run good.j10 > out 2>&1
+            is "run, and Linux refuses the process for the program" "1 jp10: error: could not run good
+    Check that the file was built. new" "$? $(cat out) $(state good)"
+        ) &
+        (
+            # The map cannot be put in its place, so the program is not whole, and is not run
+            place nomap
+            for tr in "$C" "$J"; do
+                strace -f -o trace -e trace=rename -e inject=rename:error=EACCES "$tr" run good.j10 > "said.${tr##*/}" 2>&1
+                echo "$? $(state good)" >> "said.${tr##*/}"
+            done
+            is "run, and the map cannot be written" "$(cat said.jp10)" "$(cat said.check)"
+            is "run, and the map cannot be written: it is not run" "0 1 none" "$(grep -c 'it runs' said.check) $(tail -n 1 said.check)"
+        ) &
+        (
+            # Most shells let the signals through by themselves, so only a trace shows this
+            place mask
+            for how in "" --block-signal=TERM "--block-signal=TERM JP10_NO_GUARD=1"; do
+                one="[]"
+                [ -z "$how" ] || one="[TERM]"
+                rm -f trace.*
+                # (a file for each process: in one, a line is split when two are in a call)
+                # shellcheck disable=SC2086
+                env $how strace -ff -o trace -e trace=rt_sigprocmask,execve "$J" run good.j10 > /dev/null
+                who=$(grep -l "^execve(\"/bin/sh\", \[\"sh\", \"-c\", \"'./good'" trace.*)
+                is "run: what is held back when the shell starts, $how" "$one" \
+                    "$(sed '/^execve("\/bin\/sh"/,$d' "$who" | tail -n 1 | sed 's/.*SIG_SETMASK, \(\[[A-Z ]*\]\).*/\1/')"
+            done
+        ) &
+    fi
+    (
+        # what the program leaves runs on, nobody waits for it, and it is not the guardian's
+        place left
+        with_script '(sh -c '\''echo $$ > left; sleep 0.3; ps -o ppid= -p $$ | tr -d " " > parent; exec sleep 60'\'' > /dev/null 2>&1 &)' \
+            'while [ ! -s left ]; do sleep 0.01; done' 'if [ -e slow ]; then sleep 0.8; fi' 'exit 3'
+        for tr in c j; do
+            cd "$p/$tr" || exit
+            for slow in 0 1; do
+                rm -f left parent
+                [ $slow = 0 ] || : > slow
+                began=$(now)
+                TMPDIR=$PWD/tmp sh -c "$numbered" sh ./jp10 run what.j10
+                s=$?
+                [ $(($(now) - began)) -lt 5000 ] || s="$s, too late"
+                until_true [ -s parent ]
+                is "run, and it leaves one, $tr $slow" "3 on not of jp10 " "$s $(runs "$(cat left)" && echo on) $([ "$(cat parent)" = "$(cat pid)" ] && echo of jp10 || echo not of jp10) $(ls tmp)"
+                kill -KILL "$(cat left)"
+            done
+        done
+    ) &
+    wait
+}
+
 # ---- the parts ---------------------------------------------------------------------------
-PARTS="stops header moments two leaves before early start closed keys refused page taken mistaken lost alone"
+PARTS="stops header moments two leaves before early start closed keys refused page taken mistaken lost alone terminal pipe run"
 run=$PARTS
 if [ -n "${2:-}" ]; then
     run=$2

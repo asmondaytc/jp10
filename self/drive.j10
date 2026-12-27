@@ -7,7 +7,6 @@
 # that jp10 did not make.
 library drive
 use guard
-use sh
 use heap
 use files
 use strbuf
@@ -17,7 +16,11 @@ use scan
 use where
 use ptree
 
-const   SIGTTOU     = 22
+const   SIGINT      = 2
+        SIGQUIT     = 3
+        SIGTTOU     = 22
+        CHLD_BIT    = 65536
+        SETMASK     = 2
         SIG_IGN     = 1
         STOP_MASK   = 20487            # HUP INT QUIT PIPE TERM
         EINTR       = 4
@@ -83,9 +86,13 @@ data    stop_set : u64 = STOP_MASK
         public work_o     : *u8 = 0
         public work_check : *u8 = 0
 
-buffers act : Action
+buffers act  : Action
+        keys : Action[2]               # what jp10 did with INT and QUIT at its start
 
 text    nothing   = ""
+        shell_file = "/bin/sh"
+        shell_name = "sh"
+        shell_line = "-c"
         slash_tmp = "/tmp"
         kind_build = "build"
         kind_header = "header"
@@ -140,18 +147,29 @@ functions
         uses    stop_set
         asks    rt_sigprocmask
     # Runs a shell command, and gives its status, or 128 and the signal.
+    fork_shell(rdi line: reads *u8, rsi tool: i64)
+        returns rax number: i32
+        changes rcx, rdx, rsi, rdi, r8-r11, act
+        uses    stop_set, alone, page, keys, at_start, environment
+        asks    getpid, rt_sigprocmask, fork, setpgid, getppid, rt_sigaction, execve
+    # Runs a shell command with the terminal, and gives what wait4 says of it, or -1.
+    run_line(rdi line: reads *u8)
+        returns rax status: i32
+        changes rcx, rdx, rsi, rdi, r8-r11, act, keys
+        uses    stop_set, alone, page, at_start, environment
+        asks    rt_sigaction, rt_sigprocmask, getpid, fork, setpgid, getppid, execve, wait4
     public run_stoppable(rdi command: reads *u8)
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         changes act
-        uses    stop_set, page, alone, refused
-        asks    fork, getpid, getppid, rt_sigaction, rt_sigprocmask, setpgid, wait4
+        uses    stop_set, page, alone, refused, keys, at_start, environment
+        asks    fork, getpid, getppid, rt_sigaction, rt_sigprocmask, setpgid, wait4, execve
     # Before a file is read: the names of all that the command may leave, and then
     # the guardian.  Its answer is guard_start's.
     public start_guard(rdi what: i64, rsi given: reads *u8)
         returns rax role: i64
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        changes alone, removable, page, refused, passed_over
+        changes alone, removable, page, refused, passed_over, at_start
         uses    environment
         asks    clock_gettime, getpid, open, close, fork, fstat, getdents64, getppid, getuid, kill, mmap
         asks    openat, poll, prctl, read, rt_sigaction, rt_sigprocmask, signalfd4, unlinkat, wait4
@@ -216,17 +234,19 @@ functions
     public library_version(rdi pkg: reads *u8)
         returns rax now: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, act
-        uses    stop_set, work_check, page, alone, refused
-        asks    fork, getpid, getppid, rt_sigaction, rt_sigprocmask, setpgid, unlink, wait4
+        uses    stop_set, work_check, page, alone, refused, keys, at_start, environment
+        asks    fork, getpid, getppid, rt_sigaction, rt_sigprocmask, setpgid, unlink, wait4, execve
     # A warning for a description of another version than is installed.
     public check_version(rdi path: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, act
-        uses    stop_set, work_check, page, alone, refused
-        asks    fork, getpid, getppid, rt_sigaction, rt_sigprocmask, setpgid, unlink, wait4
+        uses    stop_set, work_check, page, alone, refused, keys, at_start, environment
+        asks    fork, getpid, getppid, rt_sigaction, rt_sigprocmask, setpgid, unlink, wait4, execve
     # Runs a program jp10 run built, with the arguments from args[0] on.
     public run_program(rdi built: reads *u8, rsi args: **u8, rdx n: i64)
         returns rax status: i32
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, act, keys
+        uses    stop_set, alone, page, at_start, environment
+        asks    rt_sigaction, rt_sigprocmask, getpid, fork, setpgid, getppid, execve, wait4
     public must(rdi status: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
 
@@ -586,33 +606,34 @@ function hold_stops {
     mov ask rt_sigprocmask(how, set, 0, 8), _
 }
 
-function run_stoppable {
-    regs  rbx line : reads *u8
-          r12 pid  : i32
-          rsi p    : *i32
-          rsi a    : reads *Action
-          rcx pg   : *Shared
-          rax r    : i32
-          rax w    : i32
-    stack st : i32
-          me : i32
+# Starts a shell for one line, and gives its number, or -errno.
+function fork_shell {
+    regs  rbx line0 : reads *u8
+          r12 pid   : i32
+          r13 tool0 : i64
+          rsi a     : reads *Action
+          rcx pg    : *Shared
+          rcx s     : reads *u8
+          rax r     : i32
+          rdi sh_at : reads *u8
+          rsi args  : reads *reads *u8
+          rdx env   : reads *reads *u8
+          rsi mask  : u64
+    stack list : reads *u8[4]
+          me   : i32
 
-    if refused != 0 {                  # what refused the guardian refuses a tool
-        mov -1, status
-        return
-    }
-    preserve rbx, r12 {
-        mov command, line
-        call print_end()
+    preserve rbx, r12, r13 {
+        mov line, line0
+        mov tool, tool0
         mov ask getpid(), r
         mov r, me
         call hold_stops(1)
         mov ask fork(), pid
         if pid = 0 {
-            # First its group, then its number, then the look at its parent.  When that
-            # is there, the guardian reads the number after this; when it is not,
+            # A tool: first its group, then its number, then the look at its parent.  When
+            # that is there, the guardian reads the number after this; when it is not,
             # nothing is run.
-            if alone = 0 {
+            if tool0 != 0 && alone = 0 {
                 mov ask setpgid(0, 0), _
                 mov ask getpid(), r           # the number of its group too
                 mov page, pg
@@ -620,16 +641,54 @@ function run_stoppable {
                 mov ask getppid(), r
                 if r != me { ask exit_group(127) }
             }
-            mov SIG_IGN, act.handler   # it may write to the terminal
-            mov 0, act.flags
-            mov 0, act.mask
-            lea act, a
-            mov ask rt_sigaction(SIGTTOU, a as reads *u8, 0, 8), _
-            call hold_stops(0)         # the signals as they were
-            call execl("/bin/sh", "sh", "-c", line, 0)
+            if tool0 != 0 {
+                mov SIG_IGN, act.handler   # it may write to the terminal
+                mov 0, act.flags
+                mov 0, act.mask
+                lea act, a
+                mov ask rt_sigaction(SIGTTOU, a as reads *u8, 0, 8), _
+                call hold_stops(0)         # the signals as they were
+            } else {
+                lea keys[0], a             # the program: all as it was before jp10
+                mov ask rt_sigaction(SIGINT, a as reads *u8, 0, 8), _
+                lea keys[1], a
+                mov ask rt_sigaction(SIGQUIT, a as reads *u8, 0, 8), _
+                mov at_start, mask
+                call set_mask(SETMASK, mask)
+            }
+            # The shell starts its messages with the first word: sh, and not /bin/sh.
+            lea shell_name, s
+            mov s, list[0]
+            lea shell_line, s
+            mov s, list[1]
+            mov line0, list[2]
+            mov 0, list[3]
+            lea shell_file, sh_at
+            lea list, args
+            mov environment as reads *reads *u8, env
+            mov ask execve(sh_at, args, env), _
             ask exit_group(127)
         }
         call hold_stops(0)
+        mov pid, number
+    }
+}
+
+function run_stoppable {
+    regs  r12 pid  : i32
+          rsi p    : *i32
+          rcx pg   : *Shared
+          rax w    : i32
+          rax r    : i32
+    stack st : i32
+
+    if refused != 0 {                  # what refused the guardian refuses a tool
+        mov -1, status
+        return
+    }
+    preserve r12 {
+        preserve rdi { call print_end() }
+        mov fork_shell(command, 1), pid
         if pid < 0 {
             mov -1, status
             return
@@ -656,6 +715,58 @@ function run_stoppable {
             and 0xFF, w
         }
         mov w, status
+    }
+}
+
+# As C's system: the program has the terminal, and the keys are for it alone.  So it
+# stays in the group of jp10, INT and QUIT are ignored here meanwhile, and nothing else
+# is: Ctrl+Z stops jp10 too, or the shell above would wait for ever.
+function run_line {
+    regs  rbx pid : i32
+          r12 line0 : reads *u8
+          rsi a   : reads *Action
+          rsi set : reads *u64
+          rdx old : *Action
+          rdx was : *u64
+          rsi p   : *i32
+          rsi mask : u64
+          rax r   : i32
+    stack st     : i32
+          before : u64
+          chld   : u64
+
+    preserve rbx, r12 {
+        mov line, line0
+        mov SIG_IGN, act.handler
+        mov 0, act.flags
+        mov 0, act.mask
+        lea act, a
+        lea keys[0], old
+        mov ask rt_sigaction(SIGINT, a as reads *u8, old as *u8, 8), _
+        lea act, a
+        lea keys[1], old
+        mov ask rt_sigaction(SIGQUIT, a as reads *u8, old as *u8, 8), _
+        mov CHLD_BIT, chld
+        lea chld, set
+        lea before, was
+        mov ask rt_sigprocmask(0, set, was, 8), _
+        mov fork_shell(line0, 0), pid
+        mov -1, st
+        if pid > 0 {
+            loop {
+                lea st, p
+                mov ask wait4(pid, p, 0, 0), r
+                cmp -EINTR, r
+            } je
+            if r < 0 { mov -1, st }
+        }
+        lea keys[0], a
+        mov ask rt_sigaction(SIGINT, a as reads *u8, 0, 8), _
+        lea keys[1], a
+        mov ask rt_sigaction(SIGQUIT, a as reads *u8, 0, 8), _
+        mov before, mask
+        call set_mask(SETMASK, mask)
+        mov st, status
     }
 }
 
@@ -1333,7 +1444,7 @@ function run_program {
         }
         call print_end()
         mov b.p, line
-        mov system(line), got
+        mov run_line(line), got
         if got = -1 {
             call eprint("jp10: error: could not run ", name, "\n    Check that the file was built.\n")
             call leave(1)
