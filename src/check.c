@@ -86,23 +86,13 @@ static int is_aggregate(const Type *t)
  * once and exits, so the copies are never freed. */
 static const char *type_name(const Type *t)
 {
-    static char buf[8][120];
-    static int which = 0;
-    char *b = buf[which++ % 8];
-    char tmp[100];
-
-    if (t->letter == '*') {
-        snprintf(tmp, sizeof tmp, "%s", type_name(t->to));
-        snprintf(b, 120, "%s*%s", t->reads ? "reads " : "", tmp);
-    } else if (t->letter == 'a') {
-        snprintf(tmp, sizeof tmp, "%s", type_name(t->to));
-        snprintf(b, 120, "%s[%lld]", tmp, t->count);
-    } else if (t->letter == 's') {
-        snprintf(b, 120, "%s", t->sname);
-    } else {
-        snprintf(b, 120, "%c%d", t->letter, t->bits);
-    }
-    return xstrdup(b);
+    if (t->letter == '*')
+        return textf("%s*%s", t->reads ? "reads " : "", type_name(t->to));
+    if (t->letter == 'a')
+        return textf("%s[%lld]", type_name(t->to), t->count);
+    if (t->letter == 's')
+        return textf("%s", t->sname);
+    return textf("%c%d", t->letter, t->bits);
 }
 
 /* How to point at a type: *Item for a struct, and for an array a
@@ -110,25 +100,17 @@ static const char *type_name(const Type *t)
  * (chapter 3). */
 static const char *pointer_to(const Type *t)
 {
-    static char buf[2][140];
-    static int which = 0;
-    char *b = buf[which++ % 2];
-
-    snprintf(b, 140, "*%s", type_name(t->letter == 'a' ? t->to : t));
-    return xstrdup(b);
+    return textf("*%s", type_name(t->letter == 'a' ? t->to : t));
 }
 
 /* For an array of pointers, the note that *u8[4] is not a pointer. */
 static const char *array_note(const Type *t)
 {
-    static char buf[300];
-
     if (t->letter != 'a' || t->to->letter != '*')
         return "";
-    snprintf(buf, sizeof buf, "  %s is an array of %lld pointers.  A pointer to a whole array "
-             "is not supported: point to its item type, or to a struct that holds the array.",
-             type_name(t), t->count);
-    return xstrdup(buf);
+    return textf("  %s is an array of %lld pointers.  A pointer to a whole array "
+                   "is not supported: point to its item type, or to a struct that holds the array.",
+                   type_name(t), t->count);
 }
 
 /* A type as written, for jp10 regs: a copy that stays. */
@@ -426,16 +408,12 @@ static int global_line(Program *prog, const char *name)
 /* A list of the system calls, for messages: "write, exit" */
 static const char *syscall_list(Program *prog)
 {
-    static char buf[1024];
+    const char *list = "";
     int i;
 
-    buf[0] = '\0';
-    for (i = 0; i < prog->nsys; i++) {
-        if (i > 0)
-            strncat(buf, ", ", sizeof buf - strlen(buf) - 1);
-        strncat(buf, prog->sys[i].name, sizeof buf - strlen(buf) - 1);
-    }
-    return xstrdup(buf);
+    for (i = 0; i < prog->nsys; i++)
+        list = textf("%s%s%s", list, i > 0 ? ", " : "", prog->sys[i].name);
+    return list;
 }
 
 static void check_not_reserved(Program *prog, const char *name, int line)
@@ -1879,13 +1857,14 @@ static void uses_in_block(const Block *b, const char *name, int **lines, int *n)
     }
 }
 
+#define LINES_NAMED 20          /* of the lines that use a variable; then "and 60 more" */
+
 /* "  toInt : i32   declared on line 4, also used on lines 9 and 22" */
-static void describe_variable(Ctx *ctx, const Place *p, int this_line, int name_width,
-                              int type_width, char *out, size_t size)
+static const char *describe_variable(Ctx *ctx, const Place *p, int this_line, int name_width,
+                                     int type_width)
 {
     int *lines = NULL, n = 0, i, k = 0;
-    char also[256] = "";
-    int len;
+    const char *also = "";
 
     uses_in_block(&ctx->func->body, p->name, &lines, &n);
     for (i = 0; i < n; i++)
@@ -1894,29 +1873,26 @@ static void describe_variable(Ctx *ctx, const Place *p, int this_line, int name_
     n = k;
 
     if (n > 0) {
-        len = snprintf(also, sizeof also, ", also used on line%s ", n == 1 ? "" : "s");
-        for (i = 0; i < n && len < (int)sizeof also - 16; i++)
-            len += snprintf(also + len, sizeof also - (size_t)len, "%s%d",
-                            i == 0 ? "" : (i == n - 1 ? " and " : ", "), lines[i]);
+        also = textf(", also used on line%s ", n == 1 ? "" : "s");
+        for (i = 0; i < n && i < LINES_NAMED; i++)
+            also = textf("%s%s%d", also, i == 0 ? "" : (i == n - 1 ? " and " : ", "), lines[i]);
+        if (n > LINES_NAMED)
+            also = textf("%s and %d more", also, n - LINES_NAMED);
     }
     free(lines);
-    snprintf(out, size, "%-*s : %-*s   declared on line %d%s", name_width, p->name,
-             type_width, type_name(p->type), p->decl_line, also);
+    return textf("%-*s : %-*s   declared on line %d%s", name_width, p->name,
+                   type_width, type_name(p->type), p->decl_line, also);
 }
 
 /* The two declarations of a size error, one per line. */
 static const char *two_declarations(Ctx *ctx, const Place *a, const Place *b, int line)
 {
-    static char buf[700];
-    char one[340], two[340];
     int nw = (int)strlen(a->name), tw = (int)strlen(type_name(a->type));
 
     if ((int)strlen(b->name) > nw) nw = (int)strlen(b->name);
     if ((int)strlen(type_name(b->type)) > tw) tw = (int)strlen(type_name(b->type));
-    describe_variable(ctx, a, line, nw, tw, one, sizeof one);
-    describe_variable(ctx, b, line, nw, tw, two, sizeof two);
-    snprintf(buf, sizeof buf, "%s\n%s", one, two);
-    return xstrdup(buf);
+    return textf("%s\n%s", describe_variable(ctx, a, line, nw, tw),
+                   describe_variable(ctx, b, line, nw, tw));
 }
 
 static Place resolve(Ctx *ctx, const Arg *a, int line);
@@ -2398,36 +2374,30 @@ static Place resolve_bytes(Ctx *ctx, const Arg *a, int line)
 /* A place as written, for messages: items[i].flags, p.next[2] */
 static char *place_text(const Arg *a, int upto)
 {
-    char buf[400];
-    size_t n;
+    char *text = textf("%s", a->name);
     int i;
 
-    snprintf(buf, sizeof buf, "%s", a->name);
     for (i = 0; i < upto; i++) {
         const Access *acc = &a->path[i];
 
-        n = strlen(buf);
         if (!acc->is_index) {
-            snprintf(buf + n, sizeof buf - n, ".%s", acc->field);
+            text = textf("%s.%s", text, acc->field);
         } else if (acc->index->kind == A_NUMBER) {
-            snprintf(buf + n, sizeof buf - n, "[%s]",
-                     number_text(acc->index->negative, acc->index->value));
+            text = textf("%s[%s]", text,
+                           number_text(acc->index->negative, acc->index->value));
         } else if (acc->index->kind == A_NAME) {
-            char *inner = place_text(acc->index, acc->index->npath);
-
-            snprintf(buf + n, sizeof buf - n, "[%s]", inner);
-            free(inner);
+            text = textf("%s[%s]", text, place_text(acc->index, acc->index->npath));
         } else if (acc->index->name_plus) {
             const Expr *e = acc->index->expr;
 
-            snprintf(buf + n, sizeof buf - n, "[%s %c %s]", e->a->name,
-                     e->kind == E_ADD ? '+' : '-',
-                     e->b->kind == E_NUM ? e->b->text : e->b->name);
+            text = textf("%s[%s %c %s]", text, e->a->name,
+                           e->kind == E_ADD ? '+' : '-',
+                           e->b->kind == E_NUM ? e->b->text : e->b->name);
         } else {
-            snprintf(buf + n, sizeof buf - n, "[...]");
+            text = textf("%s[...]", text);
         }
     }
-    return xstrdup(buf);
+    return text;
 }
 
 /* A name in a sum must be a constant: a variable of the function is
@@ -3249,17 +3219,11 @@ static int in_xmm(const Place *p)
 /* A place for messages: its name, or the constant as written. */
 static const char *shown(const Place *p)
 {
-    static char buf[4][200];
-    static int which = 0;
-    char *b = buf[which++ % 4];
-
     if (p->kind != P_CONST)
         return p->name;
     if (p->is_decimal)
-        snprintf(b, 200, "%s%s", p->negative ? "-" : "", p->dtext);
-    else
-        snprintf(b, 200, "%s", number_text(p->negative, p->value));
-    return xstrdup(b);
+        return textf("%s%s", p->negative ? "-" : "", p->dtext);
+    return textf("%s", number_text(p->negative, p->value));
 }
 
 /* A decimal constant meets a type of BITS: round it now. */
@@ -3817,16 +3781,13 @@ static int count_lengths(const Decl *d)
 /* "fd, buf and len" */
 static const char *param_list(const Decl *d)
 {
-    static char buf[512];
+    const char *list = "";
     int i;
 
-    buf[0] = '\0';
-    for (i = 0; i < d->nparams; i++) {
-        if (i > 0)
-            strncat(buf, i == d->nparams - 1 ? " and " : ", ", sizeof buf - strlen(buf) - 1);
-        strncat(buf, d->params[i].name, sizeof buf - strlen(buf) - 1);
-    }
-    return xstrdup(buf);
+    for (i = 0; i < d->nparams; i++)
+        list = textf("%s%s%s", list, i == 0 ? "" : i == d->nparams - 1 ? " and " : ", ",
+                       d->params[i].name);
+    return list;
 }
 
 static void wrong_count(Program *prog, const Stmt *s, const Decl *d)
@@ -3855,10 +3816,7 @@ static void wrong_count(Program *prog, const Stmt *s, const Decl *d)
 /* "price, argument 1 of add_tax" */
 static const char *param_text(const Decl *d, int i)
 {
-    static char buf[300];
-
-    snprintf(buf, sizeof buf, "%s, argument %d of %s", d->params[i].name, i + 1, d->name);
-    return xstrdup(buf);
+    return textf("%s, argument %d of %s", d->params[i].name, i + 1, d->name);
 }
 
 /* Check one argument against parameter i, and fill in values[i]. */
@@ -5603,16 +5561,16 @@ static void ask_one(VarWalk *vw, const char *name, int line, const Decl *via)
         return;
     }
     {
-        char add[512];
+        const char *add;
         int called_back = via != NULL && vw->handed_to != NULL;
 
         if (upgrading != NULL)      /* its own file's lists grow: this one is a library's */
-            snprintf(add, sizeof add, "Upgrade the library first: jp10 upgrade %s", vw->ctx->path);
+            add = textf("Upgrade the library first: jp10 upgrade %s", vw->ctx->path);
         else if (d->nasks == 0)
-            snprintf(add, sizeof add, "Add a line to %s: asks %s%s", d->name, name,
+            add = textf("Add a line to %s: asks %s%s", d->name, name,
                      called_back ? ".  A callback counts as called where it is handed to C." : "");
         else
-            snprintf(add, sizeof add, "Add %s to the asks of %s%s", name, d->name,
+            add = textf("Add %s to the asks of %s%s", name, d->name,
                      called_back ? ": a callback counts as called where it is handed to C." : ".");
         if (called_back)
             error_at(vw->ctx->path, line, "%s hands %s to %s, which may call it, and %s asks "
@@ -5926,11 +5884,10 @@ static void solve_group(FuncDef *group)
  * system call. */
 static const char *all_lists(const FuncDef *f, int which, Reg r, const char *name)
 {
-    static char text[512];
+    const char *text = " of ";
     const FuncDef *g;
     const char *names[4];
     int n = 0, i;
-    size_t at;
 
     for (g = f->group; g != NULL; g = g->next) {
         const Decl *d = g->decl;
@@ -5951,15 +5908,11 @@ static const char *all_lists(const FuncDef *f, int which, Reg r, const char *nam
     }
     if (n < 2)
         return "";
-    at = (size_t)snprintf(text, sizeof text, " of ");
-    for (i = 0; i < n && i < 4 && at < sizeof text; i++)
-        at += (size_t)snprintf(text + at, sizeof text - at, "%s%.80s",
-                               i == 0 ? "" : i == n - 1 ? " and " : ", ", names[i]);
-    if (n > 4 && at < sizeof text)
-        at += (size_t)snprintf(text + at, sizeof text - at, " and %d more", n - 4);
-    if (at < sizeof text)
-        snprintf(text + at, sizeof text - at, " together, as they call each other");
-    return text;
+    for (i = 0; i < n && i < 4; i++)
+        text = textf("%s%s%s", text, i == 0 ? "" : i == n - 1 ? " and " : ", ", names[i]);
+    if (n > 4)
+        text = textf("%s and %d more", text, n - 4);
+    return textf("%s together, as they call each other", text);
 }
 
 int uses_unneeded(const FuncDef *f, int i)
@@ -6514,15 +6467,14 @@ static int is_local_name(const FuncDef *f, const char *name)
 
 static void name_missing(Names *n, const char *name, int line)
 {
-    char key[300];
+    char *key = textf("%d %s", line, name);
     int i;
 
-    snprintf(key, sizeof key, "%d %s", line, name);
     for (i = 0; i < n->nseen; i++)
         if (strcmp(n->seen[i], key) == 0)
             return;
     n->seen = xrealloc(n->seen, (size_t)(n->nseen + 1) * sizeof *n->seen);
-    n->seen[n->nseen++] = xstrdup(key);
+    n->seen[n->nseen++] = key;
     fprintf(n->out, "%s:%d: %s\n", n->prog->src->path, line, name);
 }
 

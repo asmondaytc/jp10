@@ -154,6 +154,37 @@ printf 'program p\nuse %s\n\nfunctions\n    start()\n\ncode\nfunction start { re
 is "a circle of 24 libraries" "1 circle/${name}24.j10:2: error: these libraries use each other: $list
     A library cannot use itself, even through others.  Move what they share into a library of its own that both use." "$? $(cat err)"
 
+# Names are whole in what jp10 check says, however long: of types, which here differ in
+# their last letters only, of a place and of arguments.
+name=$(printf '%0700d' 0 | tr 0 k)
+printf 'program p\n\nstruct  %sOne { a: i64 }\n        %sTwo { a: i64 }\n\nbuffers x : %sOne\n        items : i64[4]\n\nfunctions\n    f(rdi %sp: *%sTwo, rsi %sn: i64)\n    start()\n\ncode\nfunction f { return }\nfunction start {\n    regs  rdi q : *%sOne\n          rax %sk : i64\n          rcx b : i32\n\n    LINE\n    call exit(0)\n}\n' \
+    "$name" "$name" "$name" "$name" "$name" "$name" "$name" "$name" > names.j10
+says() {        # WHAT LINE MESSAGE: jp10 check of names.j10 with that line
+    sed "s/^    LINE/    $2/" names.j10 > named.j10
+    "$jp10" check named.j10 2> err
+    is "whole names: $1" "1 named.j10:20: error: $3" "$? $(cat err)"
+}
+says "types and an argument" "call f(q, 1)" "q (*${name}One) does not fit in ${name}p, argument 1 of f, which is *${name}Two
+    Use as to read it as another type of the same size."
+says "all arguments" "call f(q)" "f takes 2 arguments (${name}p and ${name}n), but 1 was given
+    Give exactly 2."
+says "a place" "mov items[${name}k], b" "items[${name}k] does not fit in b
+    items[${name}k] : i64   declared on line 7
+    $(printf "%-$((${#name} + 8))s" b) : i32   declared on line 18
+    Widen b, or use fit to check the value."
+
+# Of the lines that use a variable 20 are named, and then it says how many more.
+for uses in 20 21 80; do
+    printf 'program p\n\nfunctions\n    start()\n\ncode\nfunction start {\n    regs  rax a : i64\n          rcx b : i32\n\n' > uses.j10
+    awk -v n=$uses 'BEGIN { for (i = 1; i <= n; i++) print "    mov " i ", a"; print "    mov a, b"; print "}" }' >> uses.j10
+    case $uses in 20) last="29 and 30" ;; 21) last="29, 30 and 1 more" ;; *) last="29, 30 and 60 more" ;; esac
+    "$jp10" check uses.j10 2> err
+    is "a variable used on $uses lines" "1 uses.j10:$((uses + 11)): error: a does not fit in b
+    a : i64   declared on line 8, also used on lines $(seq -s ', ' 11 28), $last
+    b : i32   declared on line 9
+    Widen b, or use fit to check the value." "$? $(cat err)"
+done
+
 # There is room for the first part only: the rest is lost, and jp10 says so.  (Where
 # the limit is does not matter: it is below what is printed.)
 "$jp10" asm long.j10 > whole || wrong "long.j10: $?"

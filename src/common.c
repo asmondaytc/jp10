@@ -258,6 +258,23 @@ void *grow_one(void *p, size_t count, size_t size)
     return p;
 }
 
+/* The text of FMT, as long as it has to be: printf into new memory. */
+char *textf(const char *fmt, ...)
+{
+    va_list ap;
+    char *text;
+    int length;
+
+    va_start(ap, fmt);
+    length = vsnprintf(NULL, 0, fmt, ap);
+    va_end(ap);
+    text = xmalloc((size_t)length + 1);
+    va_start(ap, fmt);
+    vsnprintf(text, (size_t)length + 1, fmt, ap);
+    va_end(ap);
+    return text;
+}
+
 char *xstrndup(const char *s, size_t n)
 {
     char *p = xmalloc(n + 1);

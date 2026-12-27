@@ -95,6 +95,7 @@ int is_builtin(const char *path);         /* a file that comes with JP10 */
 /* malloc, realloc and strdup that stop the program if memory runs out. */
 void *xmalloc(size_t size);
 void *xrealloc(void *old, size_t size);
+char *textf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void *grow_one(void *p, size_t count, size_t size);
 char *xstrdup(const char *s);
 char *xstrndup(const char *s, size_t n);
