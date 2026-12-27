@@ -1,0 +1,182 @@
+# The right examples of docs/ai-lessons.md, in a program that runs.
+program ai_lessons
+use print
+
+struct  Key   { sym: u32, mods: u32, does: i64 }
+        Page  { rows: i64, top: i64 }
+        Shape { name: reads *u8, area: i64, sides: i32, color: u32 }
+
+data    total : i64 = 0
+        grid  : i64[3] = { 1, 5, 3 }
+        best  : i64[3] = { 1, 9, 9 }
+        keys  : Key[3] = {
+            { sym = 's', mods = 4, does = 1 },
+            { sym = 'o', mods = 4, does = 2 },
+            { sym = 'z', mods = 5, does = 3 } }
+        worth : i64[10] = { 0, 1, 1, 2, 3, 5, 8, 13, 21, 34 }
+
+buffers page  : Page
+        shape : Shape
+
+text    hello = "room 42\n"
+
+functions
+    triple(rdi n: i64)
+        returns rax i64
+        changes rcx
+    tally(rdi n: i64)
+        changes total
+    greet()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    sum(rdi n: i64)
+        returns rax i64
+        changes rcx
+    is_digit(rdi c: u8)
+        returns rax i64
+    digits(rsi p: reads *u8)
+        returns rdx found: i64
+        changes rax, rcx, rdi
+    scroll(rbx s: *Page)
+    show(rbx s: reads *Page)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    clear(rdi p: *u8, rsi n: i64)
+        changes rsi
+    first(rdi n: i64)
+        returns rax i64
+    start()
+
+code
+function triple {
+    regs  rcx x : i64
+
+    mov n, x
+    imul 3, x
+    return x
+}
+
+function tally {
+    add n, total
+    if total > 100 { mov 0, total }
+}
+
+function greet {
+    call print(hello)
+}
+
+function sum {
+    regs  rbx s : i64
+
+    preserve rbx {
+        mov triple(n), s
+        add 1, s
+        return s
+    }
+}
+
+function is_digit {
+    if c >= '0' && c <= '9' { return 1 }
+    return 0
+}
+
+function digits {
+    regs  rcx k   : i64
+          rdi c   : u8
+          rax yes : i64
+
+    mov 0, k
+    mov 0, found
+    loop {
+        mov p[k], c
+        if c = 0 { break }
+        mov is_digit(c), yes        # k, p and found live on
+        add yes, found
+        inc k
+    }
+}
+
+function scroll {
+    inc s.top
+}
+
+function show {
+    call print(s.top, " of ", s.rows, "\n")
+}
+
+function clear {
+    loop {
+        cmp 0, n
+        je break
+        dec n
+        mov 0, p[n]
+    }
+}
+
+function first {
+    return n
+}
+
+function start {
+    regs  rbx s     : *Page
+          rdi spot  : *Page
+          rdi bytes : *u8
+          rsi t     : reads *u8
+          r12 k     : i32
+          r12 j     : i64
+          r13 x     : i64
+          r14 key   : *Key
+          r15 c     : u8
+          rbp bits  : u64
+          rbp n     : i64
+
+    mov sum(4), x
+    call print(x, "\n")
+    call tally(3)
+    call print(total, "\n")
+    call greet()
+    lea hello, t
+    mov digits(t), x
+    call print(x, "\n")
+    mov first(6), x
+    call print(x, "\n")
+
+    lea page, s
+    mov 9, s.rows
+    call scroll(s)
+    call show(s)
+
+    lea page, spot
+    mov spot as *u8, bytes
+    call clear(bytes, sizeof(Page))
+    call print(page.rows, "\n")
+
+    mov 0, j
+    loop {
+        lea keys[j], key
+        if key.sym = 'o' { call print("does ", key.does, "\n") }
+        inc j
+        cmp 3, j
+    } jl
+
+    mov '7', c
+    mov 0, x
+    if c >= '0' && c <= '9' { mov worth[c - '0'], x }
+    call print(x, "\n")
+
+    mov -5, n
+    cmp 0, n
+    jge { call print("below 0\n") }
+
+    mov 40, bits
+    mov 3, j
+    shr j, bits
+    test 1, bits
+    jz { call print("bit 3 is on\n") }
+
+    mov 1, k
+    mov grid[k], x
+    if x < best[k] { call print("less\n") }
+
+    mov 4, shape.sides
+    call print(shape.sides, "\n")
+    call exit(0)
+}

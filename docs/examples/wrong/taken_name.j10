@@ -1,0 +1,19 @@
+# refused: first is already declared, on line 5
+program taken_name
+
+functions
+    first(rdi n: i64)
+        returns rax i64
+    start()
+
+code
+function first {
+    return n
+}
+
+function start {
+    regs  rbx first : i64
+
+    mov 1, first
+    call exit(0)
+}

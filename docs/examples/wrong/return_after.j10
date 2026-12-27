@@ -1,0 +1,38 @@
+# refused: restoring rbx here would throw away the result of triple
+program return_after
+use print
+
+functions
+    triple(rdi n: i64)
+        returns rax i64
+        changes rcx
+    sum(rdi n: i64)
+        returns rax i64
+        changes rcx
+    start()
+
+code
+function triple {
+    regs  rcx x : i64
+
+    mov n, x
+    imul 3, x
+    return x
+}
+
+function sum {
+    regs  rbx s : i64
+
+    preserve rbx {
+        mov triple(n), s
+    }
+    return s
+}
+
+function start {
+    regs  rax x : i64
+
+    mov sum(4), x
+    call print(x, "\n")
+    call exit(0)
+}

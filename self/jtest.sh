@@ -140,7 +140,8 @@ stops() {
         [ "$1" != header ] || rm -f tmp/cc??????.*
         case $(state good) in none|new) ;; old) [ "$old" = 1 ] || is "$what, killed at call $n" "" old ;;
             *) is "$what, killed at call $n: $(tail -n 1 err)" "nothing is left" "$(state good)" ;; esac
-        [ ! -e z.j10.new ] || is "$what, killed at call $n" "no z.j10.new" "it is there"
+        [ -z "$(ls -d .jp10-* 2> /dev/null)" ] || is "$what, killed at call $n" "no .jp10-" "it is there"
+        rm -f .jp10-*
         [ ! -e again ] || cmp -s again z.j10 || is "$what, killed at call $n: the file" "as it was" "not so"
         case $(tail -n 1 err) in *"call -1 of"*) break ;; esac
         [ $n -lt 2000 ] || break
@@ -276,6 +277,33 @@ part_two() {
             kill -TERM "$(cat pid)"
             wait $job
             is "TERM after the last look $how" "143 new" "$? $(state good)"
+        ) &
+    done
+    # A child that does not end by the first signal: it stands still.  9 after 2 seconds, and
+    # at once after a second signal
+    for row in one two; do
+        (
+            place "still$row"
+            tool as "echo \$\$ > '$p/left'" ': > up' 'exec sleep 20'
+            sh -c "$numbered" sh "$J" build good.j10 > out 2>&1 &
+            job=$!
+            until_true there up
+            read -r who < pid
+            read -r child < "/proc/$who/task/$who/children"
+            kill -STOP "$child"
+            began=$(now)
+            kill -TERM "$who"
+            [ $row = one ] || { sleep 0.3; kill -TERM "$who"; }
+            wait $job
+            s=$?
+            took=$(($(now) - began))
+            least=1900; most=3500
+            [ $row = one ] || { least=250; most=1500; }
+            late=
+            [ $took -ge $least ] && [ $took -le $most ] || late="after $took ms"
+            read -r left < left
+            is "the child stands still, and TERM, $row" "143 none gone gone " "$s $(state good) $(runs "$child" && echo on || echo gone) $(runs "$left" && echo on || echo gone) $late"
+            kill -KILL "$child" "$left" 2> /dev/null
         ) &
     done
     # never the old map alone
@@ -556,7 +584,7 @@ early() {
     [ "$2" = gone ] || keep="-e inject=unlinkat:error=EACCES"
     # shellcheck disable=SC2086
     $calm "$t/reaper" ended strace -D -f -o trace -e "trace=$1,unlinkat" -e "inject=$1:$how=700000" $keep \
-        sh -c "sleep 6 & $numbered" sh "$J" build good.j10 > out 2>&1 &
+        sh -c "sleep 12 & $numbered" sh "$J" build good.j10 > out 2>&1 &
     job=$!
     until_true [ -s pid ]
     read -r who < pid
@@ -652,6 +680,30 @@ first() {       # ROW
     [ "$1" = works ] || want="143 new"
     is "process 1, $1: TERM" "$want " "$s $(state good) $(cat out)"
 }
+# It gets the orphans of everyone in the container, and leaves them alone.
+orphan() {
+    has nsenter "a process of others in the container of the guardian" || return
+    tool as ': > up' "while [ ! -e '$p/go' ]; do sleep 0.01; done" 'exit 1'
+    $calm unshare --user --map-current-user --pid --fork --kill-child --mount-proc "$J" build good.j10 > out 2>&1 &
+    job=$!
+    until_true there up
+    who=
+    for id in $(pgrep -f "^$J build good.j10"); do
+        [ "$(readlink "/proc/$id/cwd")" != "$p" ] || { [ -n "$who" ] || who=$id; }
+    done
+    # (that is the guardian: its child has a higher number)
+    cat > other.sh << 'END'
+trap ': > told' TERM
+: > other
+while :; do sleep 0.05; done
+END
+    nsenter --preserve-credentials -U -p -t "$who" sh -c "cd '$p' && setsid sh other.sh > /dev/null 2>&1 &"
+    until_true there other
+    until_true eval '[ "$(wc -w < "/proc/$who/task/$who/children")" = 2 ]'
+    : > go
+    wait $job
+    is "process 1: as fails, and a process of others is there" "1 none not told" "$? $(state good) $([ -e told ] && echo told || echo not told)"
+}
 # while the program of run works: TERM to the first process, blocked from the start or not
 waiting() {     # the numbers of the program waits of this place, and of no other
     for id in $(pgrep -x waits); do [ "$(readlink "/proc/$id/exe")" != "$p/waits" ] || echo "$id"; done
@@ -719,6 +771,7 @@ part_start() {
     wait
     if own_numbers "the guardian as the first process of a container"; then
         for row in works last run; do (place "p$row"; first $row) & done
+        (place orphan; orphan) &
     fi
     wait
 }
@@ -799,7 +852,7 @@ no_guard() {
     got=$(said_by j strace -o trace -e "trace=$call" -e "inject=$call:error=EAGAIN:when=$when" "$J" "$@")
     is "$what is refused: $*" "$want none" "$got $(state good)"
     is "$what is refused: $*, by the test" 1 "$(grep INJECTED trace | grep -c '^[sfp]\|MAP_SHARED|MAP_ANONYMOUS')"
-    [ ! -e z.j10.new ] || is "$what is refused: $*" "no z.j10.new" "it is there"
+    [ -z "$(ls -d .jp10-* 2> /dev/null)" ] || is "$what is refused: $*" "no .jp10-" "it is there"
 }
 part_refused() {
     has strace "what Linux refuses the guardian" || return
@@ -827,12 +880,11 @@ part_refused() {
     (
         # The child asks to be killed with the guardian.  Refused, it works on.
         place late
-        strace -f -o trace -e trace=prctl -e inject=prctl:error=EINVAL:when=1 "$J" build good.j10 > out 2>&1
-        "$STOPAT" child count "$J" build good.j10 2> count
-        strace -f -o trace -e trace=prctl "$J" build good.j10
+        # It is the child's first call, and stopat says its number: 157 is prctl.
         k=$("$STOPAT" child fail 1 1 "$J" build good.j10 2>&1; echo "$?")
-        is "the child cannot ask to be killed with the guardian" "0 new" "${k##*
-} $(state good)"
+        is "the child cannot ask to be killed with the guardian" "call 157 of N, status 0, child 0 0 new" "$(echo "$k" | sed 's/ of [0-9]*/ of N/' | tr '\n' ' ')$(state good)"
+        strace -ff -o trace "$J" build good.j10
+        is "that call was the one" 1 "$(head -qn 1 trace.* | grep -c '^prctl(PR_SET_PDEATHSIG, SIGKILL')"
     ) &
     (
         place dirs
@@ -872,7 +924,7 @@ part_refused() {
             cp again "$name"
             want=$("$C" header --again "$name" 2>&1; echo "$?")
             is "header --again, a name of $n bytes" "$want" "$("$J" header --again "$name" 2>&1; echo "$?")"
-            is "header --again, a name of $n bytes: the file" "" "$(ls "$name.new" 2> /dev/null; cmp again "$name" 2>&1)"
+            is "header --again, a name of $n bytes: the file" "" "$(ls -d .jp10-* 2> /dev/null; cmp again "$name" 2>&1)"
             rm -f "$name"
         done
         is "long names: nothing is left" "none" "$(state good)"
@@ -910,14 +962,43 @@ part_refused() {
         "$J" header --again good.j10 > out 2>&1
         is "header --again refuses a file: FILE.new stays" "1 mine" "$? $(cat good.j10.new)"
         "$C" header ctypes ctype.h > again
-        for tr in "$C" "$J"; do
-            cp again z.j10
-            mkdir z.j10.new
-            "$tr" header --again z.j10 > "said.${tr##*/}" 2>&1
-            echo "$? $(ls -d z.j10.new 2>&1)" >> "said.${tr##*/}"
+        # (tests/loudcheck.sh, which self/wtest.sh runs, has a FILE.new of every kind)
+        # While the call that makes its own new file is late, that one goes
+        cp again z.j10
+        for sig in HUP INT QUIT PIPE TERM; do
+            # shellcheck disable=SC2086
+            $calm strace -f -o trace -e trace=openat -e inject=openat:delay_exit=400000 sh -c "$numbered" sh "$J" header --again z.j10 > out 2>&1 &
+            job=$!
+            until_true eval '[ -s pid ] && ls .jp10-* 2> /dev/null | grep -q .'
+            kill -$sig "$(cat pid)"
+            wait $job
+            is "$sig while the new file of --again is made" "$((128 + $(number $sig))) none" "$? $(state good)$(ls -d .jp10-* 2> /dev/null)"
+            rm -f pid .jp10-*
         done
-        is "an empty folder of that name" "$(cat said.jp10)" "$(cat "said.${J##*/}")"
-        cmp -s again z.j10 || is "an empty folder of that name: the file" "as it was" "not so"
+        cmp -s again z.j10 || is "stopped while the new file is made: the file" "as it was" "not so"
+    ) &
+    (
+        # Its names are known in a namespace of its own, where the child has number 2.  Those
+        # that are there already are the user's
+        place taken
+        "$C" header ctypes ctype.h > again
+        cp again z.j10
+        its() { unshare --user --map-current-user --pid --fork --kill-child --mount-proc "$J" header --again z.j10 2>&1; echo "$?"; }
+        if own_numbers "the names of the new file of --again"; then
+            echo theirs > .jp10-0000000000000002000
+            ln -s good.j10 .jp10-0000000000000002001
+            is "two names are taken" "0 theirs good.j10 2" "$(its) $(cat .jp10-*2000) $(readlink .jp10-*2001) $(ls -d .jp10-* | wc -l)"
+            cmp -s again z.j10 || is "two names are taken: the file" "as it was" "not so"
+            rm .jp10-*
+            (cd . && for n in $(seq 2000 2999); do echo "$n" > ".jp10-000000000000000$n"; done)
+            cat .jp10-* > before
+            is "all 1,000 are taken" "jp10: error: cannot write z.j10
+    Check that you can write to that folder.
+1" "$(its)"
+            cat .jp10-* | cmp -s before - || is "all 1,000 are there" "as they were" "not so"
+            rm .jp10-000000000000000299*
+            is "990 are taken" "0 990" "$(its) $(ls -d .jp10-* | wc -l)"
+        fi
     ) &
     (
         # ld leaves half a program, and that cannot be removed: then its map stays too
@@ -970,7 +1051,6 @@ text    tmp = "tmp"
         none = ""
         prog = "prog"
         prog_map = "prog.jplmap"
-        prog_new = "prog.new"
 
 functions
     start(r14 argc: i64, r15 argv: **u8)
@@ -1043,7 +1123,9 @@ function fill {
         mov name, removable.dir
         mov joined("jp10-", what, "-XXXXXX", "", ""), p
         mov p, removable.folder
-        mov eq(what, "build"), y
+        mov eq(what, "run"), y
+        mov y, removable.runs
+        if y = 0 { mov eq(what, "build"), y }
         if y != 0 {
             lea prog, name
             mov name, removable.file
@@ -1055,8 +1137,9 @@ function fill {
         mov eq(what, "header"), y
         if y != 0 {
             mov 1, removable.keeps
-            lea prog_new, name
-            mov name, removable.again
+            mov joined(".jp10-", "XXXXXXXXXXXXXXXXXXX", "", "", ""), p
+            mov p, removable.again
+            mov 7, removable.who
         }
     }
 }
@@ -1258,13 +1341,26 @@ part_page() {
             wrong "a number that is none" build "$(no "tmp/jp10-build-$x")" made=1 at=$n
             wrong "a number that is none" build "$(no "prog.jplmap.$x")" new_on=1 new_at=$n
         done
+        for n in 0 1001 -1 2147483647 -2147483648; do
+            wrong "a number that is none" header "$(no ".jp10-XXXXXXXXXXXXXXXXXXX")" again=1 new_at=$n
+        done
+        for n in 1 101 1000; do
+            for k in 6999 7000 7100 7999 8000; do : > ".jp10-000000000000000$k"; done
+            mine=.jp10-000000000000000$((6999 + n))
+            is "the new file of --again, name $n" "0 $(ls -d .jp10-* | grep -vx "$mine" | tr '\n' ' ')" "$("$SMALL" page header again=1 new_at=$n 2>&1; echo "$? $(ls -d .jp10-* | tr '\n' ' ')")"
+            rm -f .jp10-*
+        done
         for n in 2 -1 2147483647 -2147483648; do
             wrong "a flag that is none" build "$(no "tmp/$first")" made=$n at=1
             wrong "a flag that is none" build "$(no "$(sed -n 101p "$t/small/names")")" new_on=$n new_at=1
             wrong "a flag that is none" build "$(no prog)" output=$n
-            wrong "a flag that is none" header "$(no "prog.new")" again=$n
+            wrong "a flag that is none" run "$(no prog)" ready=$n
+            wrong "a flag that is none, and another that is right" run "$(no prog)" ready=$n output=1
+            wrong "two flags that are none" run "$(no prog)" ready=$n output=$n
+            wrong "a flag that is none" header "$(no ".jp10-0000000000000007004")" again=$n new_at=5
             wrong "a flag that is none" header "$(no "tmp/$(echo "$first" | sed s/build/header/)")" made=1 at=1 keep=$n
         done
+        is "ready is 1: that is no mistake" 0 "$("$SMALL" page run ready=1 2>&1; echo "$?")"
         # at the right name: a file, and links
         echo file > "tmp/$first"
         wrong "a file where the folder should be" build "$(no "tmp/$first")" made=1 at=1
@@ -1281,7 +1377,7 @@ part_page() {
         is "all the rest is removed" "$(no "tmp/jp10-build-$x")
 1 other/one" "$("$SMALL" page build made=1 at=0 output=1 new_on=1 new_at=7 2>&1; echo "$? $(ls prog* 2> /dev/null; ls other/*)")"
         # what this command never makes is not looked at
-        is "fields of other commands" "0" "$("$SMALL" page build again=2 keep=2 2>&1; echo "$?")"
+        is "fields of other commands" "0" "$("$SMALL" page build again=2 keep=2 ready=2 2>&1; echo "$?")"
         is "fields of other commands, users" "0" "$("$SMALL" page users again=2 keep=2 output=2 new_on=2 2>&1; echo "$?")"
         # keep is of header: its folder stays, and that is no mistake
         kept=$(echo "$first" | sed s/build/header/)
@@ -1310,13 +1406,13 @@ part_page() {
             place "w3$kind"
             # beside the names of this command, what is not its own
             mkdir tmp/jp10-build-another tmp/jp10-header-kept01 && : > tmp/jp10-build-another/x.s && : > tmp/jp10-header-kept01/h.c
-            : > another; : > another.jplmap
-            find another* tmp | sort > before
+            : > another; : > another.jplmap; : > .jp10-0000000000000008000; : > z.new
+            find another* .jp10-* z.new tmp | sort > before
             # (less than a second; a broken one waits for programs that are not its own)
             sh -c 'sleep 30 & echo $! > in_group; setsid sleep 30 & echo $! > leads; exec "$@"' sh /usr/bin/timeout 20 "$SMALL" garbage $kind > out 2>&1
             is "1,000 pages of garbage, $kind: the end" 0 "$?"
             is "1,000 pages of garbage, $kind: many are refused" 1 "$([ "$(grep -c 'will not remove' out)" -gt 100 ] && echo 1)"
-            find another* tmp | sort > after
+            find another* .jp10-* z.new tmp | sort > after
             is "1,000 pages of garbage, $kind: what is there" "" "$(diff before after)"
             for one in in_group leads; do
                 if runs "$(cat $one)"; then kill -KILL "$(cat $one)"; else is "1,000 pages of garbage, $kind: a program, $one" runs gone; fi
@@ -1337,6 +1433,14 @@ part_page() {
             timeout 20 "$SMALL" tool "$n" first
             is "the tool is $n, with children looked at first: the end" 0 "$?"
         done
+        # The list that could be read at the start, and cannot at the end: what was there before
+        # is known all the same
+        if has strace "a list of children that cannot be read any more"; then
+            strace -o trace -e trace=open -e inject=open:error=ENOENT:when=4+ \
+                sh -c 'setsid sleep 30 & echo $! > leads; sleep 0.1; exec "$1" tool "$(cat leads)" first' sh "$SMALL"
+            is "the list goes: that call was refused, and no other" "1 1" "$(grep -c '/children".* = [0-9]' trace) $(grep -c '/children".*INJECTED' trace)"
+            if runs "$(cat leads)"; then kill -KILL "$(cat leads)"; else is "the tool is one of the start, and the list goes" runs gone; fi
+        fi
         # and its own children, that were there at the start
         for one in in_group leads; do
             sh -c 'sleep 30 & echo $! > in_group; setsid sleep 30 & echo $! > leads; sleep 0.1; exec "$1" tool "$(cat "$2")" first' sh "$SMALL" $one
@@ -1466,14 +1570,35 @@ part_mistaken() {
             print "function mistaken {\n    regs  rbx late : i64\n          rax v : *u8\n          rdi s : reads *u8\n          rax n : i32\n          rcx pg : *Shared\n"
             print "    preserve rbx {\n        mov after, late\n        if late = 0 {\n            mov env_text(\"WRONG_AT\"), v"
             print "            if v != 0 {\n                mov v, s\n                mov number_of(s), n\n                mov page, pg\n                mov n, pg.at\n            }\n            return\n        }"
+            print "        if late = 2 {\n            mov env_text(\"WRONG_READY\"), v\n            if v != 0 {\n                mov v, s\n                mov number_of(s), n\n                mov page, pg\n                mov n, pg.ready\n            }\n            return\n        }"
             print "        mov env_text(\"WRONG_TOOL\"), v\n        if v != 0 {\n            mov v, s\n            mov number_of(s), n\n            mov page, pg\n            mov n, pg.tool\n        }"
             print "        mov env_text(\"WRONG_END\"), v\n        if v != 0 {\n            mov v, s\n            mov number_of(s), n\n            if n = 3 { trap }\n            call leave(n)\n        }\n    }\n}\n"; next }
         { print }
+        /^        mov 1, pg.ready$/ { print "        call mistaken(2)" }
         /if p0.is_c != 0 \{ call check_links\(lop\) \}/ { print "        call mistaken(0)" }
         /if got != 0 \{ call eprint\(got\) \}           # its warnings/ { print "        call mistaken(1)" }
     ' "$(dirname "$J")/check.j10" > "$t/copy/check.j10"
     ./jp10 build "$t/copy/check.j10" > "$t/copy/said" 2>&1 || { is "the copy builds" "" "$(head -n 3 "$t/copy/said")"; return; }
     M=$t/copy/check
+    for n in 2 -1; do
+        (
+            place "r$n"
+            WRONG_READY=$n "$M" run good.j10 > out 2>&1
+            is "ready is $n: the program is not run" "1 $(no good)" "$? $(cat out)"
+            is "ready is $n: the rest" new "$(state good)"
+        ) &
+    done
+    (
+        # Two that crash: the core file is the child's alone
+        place cores
+        has strace "which of the two leaves a core file" || exit 0
+        sh -c 'ulimit -c unlimited; kill -ILL $$' > /dev/null 2>&1
+        WRONG_END=3 sh -c 'ulimit -c unlimited; exec "$@"' sh strace -f -o trace -e trace=prctl "$M" build good.j10 > out 2>&1
+        is "the child crashes" "132 2" "$? $(grep -c 'killed by SIGILL' trace)"
+        is "the guardian ends by it too, and leaves no core file" 1 "$(grep -c 'killed by SIGILL +++' trace)"
+        is "it asks for none" 1 "$(grep -c 'prctl(PR_SET_DUMPABLE, SUID_DUMP_DISABLE) *= 0' trace)"
+        rm -f core core.*
+    ) &
     for n in 0 101 -7; do
         for row in "build 0 1 new" "build 1 1 none" "build 2 2 none" "build 3 132 none" "run 0 1 new" "run 1 1 none" "run 3 132 none"; do
             (

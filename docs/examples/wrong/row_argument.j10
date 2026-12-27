@@ -1,0 +1,18 @@
+# refused: argument 1 of print_i64 is reached through a scratch register
+program row_argument
+use print
+
+struct  Key  { sym: u32, mods: u32, does: i64 }
+data    keys : Key[2] = { { sym = 's', does = 1 }, { sym = 'o', does = 2 } }
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 j : i64
+
+    mov 1, j
+    call print("does ", keys[j].does, "\n")
+    call exit(0)
+}

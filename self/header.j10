@@ -35,6 +35,8 @@ const   K_INT      = 1                 # what gcc's __builtin_classify_type says
         MAC_MOVES  = 5                 # a whole number, not the same on every line
         MAC_PLACE  = 6                 # a text, not the same in every file
         MAC_BYTES  = 7                 # a text with a byte JP10 has no escape for
+        NEW_ONE    = 0xC1              # O_WRONLY, O_CREAT, O_EXCL
+        EEXIST     = 17
         MAX_ARGS   = 32
         PARTS      = MAX_ARGS + 2
         NQUALS     = 6
@@ -628,7 +630,7 @@ functions
         changes stars_seen, structs_named, probe_names, probes, lines, cur, num_ok, asked, kept_by_c, names_used
         changes params_named, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5
         changes xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
-        asks    close, creat, dup2, fork, getpid, mkdir, rename, rt_sigaction
+        asks    close, dup2, fork, getpid, mkdir, openat, rename, rt_sigaction
         asks    rt_sigprocmask, unlink, wait4, getppid, setpgid, execve
     cannot_write(rdi path: reads *u8)
         returns never
@@ -5264,9 +5266,12 @@ function header_again {
           r12 n     : i64
           r13 fd    : i32
           r14 tmp   : *u8
+          rbp k     : i32
           rax p     : *u8
           rax r     : i32
           rax lost  : i64
+          rdi dir   : i32
+          rsi name  : reads *u8
           rdi a     : *u8
           rsi b     : *u8
           rdx c     : *u8
@@ -5276,7 +5281,7 @@ function header_again {
           calls_file : *u8
           line  : i64
 
-    preserve rbx, r12-r14 {
+    preserve rbx, rbp, r12-r14 {
         mov path, path0
         mov calls, calls_file
         mov read_text(path0), p
@@ -5307,13 +5312,30 @@ function header_again {
             call say(" was not written by jp10 header\nIt has no \"# Made by: jp10 header ...\" line near its top, so there is nothing to make again.")
             call fail()
         }
-        mov joined(path0, ".new", "", "", ""), tmp
         if refused = 0 {               # otherwise nothing is made, and gcc is not started
-            if removable.dir_fd < 0 { call cannot_write(tmp) }
-            mov page, pg
-            mov 1, pg.again            # from here on it goes on every way out
-            mov ask creat(tmp, 0x1B6), fd         # read and write for all, less the umask
-            if fd < 0 { call cannot_write(tmp) }
+            # A new file beside FILE, that nobody has: what is there already is the user's.
+            # The number, the call, and then the flag, as make_work does.
+            if removable.dir_fd < 0 { call cannot_write(path0) }
+            mov 1, k
+            loop {
+                call beside_name(k)
+                call hold_stops(1)
+                mov page, pg
+                mov k, pg.new_at
+                mov removable.dir_fd, dir
+                mov removable.again, name
+                mov ask openat(dir, name, NEW_ONE, 0x1B6), fd    # for all, less the umask
+                if fd >= 0 {
+                    mov page, pg
+                    mov 1, pg.again
+                }
+                call hold_stops(0)
+                cmp -EEXIST, fd
+                jne break
+                inc k
+                cmp BESIDE, k
+            } jle
+            if fd < 0 { call cannot_write(path0) }
             mov ask dup2(fd, 1), _
             mov ask close(fd), _
         }
@@ -5325,6 +5347,7 @@ function header_again {
         mov 1, output_done             # the file is what is printed: it is looked at here
         mov print_failed(), lost
         if lost != 0 { call cannot_write(path0) }
+        mov joined(removable.dir, removable.again, "", "", ""), tmp
         mov ask rename(tmp, path0), r
         if r < 0 { call cannot_write(path0) }
         mov page, pg

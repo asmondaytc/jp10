@@ -23,6 +23,7 @@ const   SIGKILL     = 9
         UNBLOCK     = 1
         SETMASK     = 2
         DEATHSIG    = 1                # PR_SET_PDEATHSIG
+        DUMPABLE    = 4                # PR_SET_DUMPABLE
         SUBREAPER   = 36               # PR_SET_CHILD_SUBREAPER
         WNOHANG     = 1
         POLLIN      = 1
@@ -42,6 +43,7 @@ const   SIGKILL     = 9
         PATIENCE    = 2000             # milliseconds a process has to end
         NLETTERS    = 62
         public TRIES = 100             # names for the folder, and for the map's new file
+        public BESIDE = 1000           # and for the new file of header --again
 
         public OWNER_FINE  = 0
         public OWNER_OTHER = 1         # someone else's
@@ -55,8 +57,8 @@ struct  public Shared {                # what the child says, and nothing else
             ready:  i32                # run: the program is built, and is to be run
             output: i32                # the program and its map are not whole yet
             new_on: i32                # the map before its rename is there
-            new_at: i32                # which of its 100 names it has
-            again:  i32                # header --again: NAME.new is ours
+            new_at: i32                # which of its 100 names it has, or of the 1,000 of again
+            again:  i32                # header --again: its new file is there
         }
         public Names {                 # all that may be removed; 0: never made here
             start:   u64               # the six letters come from it
@@ -68,7 +70,8 @@ struct  public Shared {                # what the child says, and nothing else
             file:    reads *u8         # the program
             map:     reads *u8         # its map
             map_new: *u8               # and that before its rename, with XXXXXX
-            again:   reads *u8         # NAME.new
+            again:   *u8               # .jp10- and 19 digits
+            who:     i64               # which start with the number of who makes it
             keeps:   i64               # the folder may be kept
             runs:    i64               # a program is run when all is done
         }
@@ -123,6 +126,11 @@ functions
     public six_at_end(rdi name: *u8, rsi n: i32)       # over its last six; XXXXXX for 0
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    removable
+    # The 19 digits of the new file number n, 1 to 1,000: those of file_replace in
+    # lib/files.  All X for 0.
+    public beside_name(rdi n: i32)
+        changes rax, rcx, rdx, rsi, rdi, r11
+        uses    removable
     # Before a file is read.  0: go on and do the work.  1: all is done and
     # cleared up, and the program is to be run; 2: that too, and then end with 1.
     # When there is nothing to run the guardian ends here.
@@ -131,7 +139,8 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes page, refused, passed_over, signals, came, hurry, held, at_start, no_chld, child, state, listed, gone
         changes entry_text, entry_room, own_page, polled, act, info, about, above, path, kids, first, told
-        uses    alone, stops, removable
+        changes removable
+        uses    alone, stops
         asks    clock_gettime, close, fork, fstat, getdents64, getpid, getppid, getuid, kill
         asks    mmap, open, openat, poll, prctl, read, rt_sigaction, rt_sigprocmask, signalfd4, unlinkat
         asks    wait4
@@ -290,6 +299,33 @@ function six_at_end {
     }
 }
 
+function beside_name {
+    regs  rsi one   : *u8
+          rcx k     : i64
+          rax left  : i64
+          rdx digit : i64
+          rdx c     : u8
+          rdi num   : i64
+
+    mov removable.again, one
+    mov removable.who, left
+    imul 1000, left
+    mov n, num
+    add num, left
+    dec left
+    mov 25, k                          # after .jp10-
+    loop {
+        dec k
+        idiv 10, left -> left, digit
+        add '0', digit
+        if num = 0 { mov 'X', digit }
+        fit digit, c
+        je { trap }
+        mov c, one[k]
+        cmp 6, k
+    } jg
+}
+
 function now_ms {
     regs  rsi t    : *i64
           rcx nano : i64
@@ -393,6 +429,7 @@ function end_by {
           rax me   : i32
 
     mov sig, sig0
+    mov ask prctl(DUMPABLE, 0, 0, 0, 0), _     # the core file is the child's
     mov sig0, k
     dec k
     mov 1, bit
@@ -721,10 +758,11 @@ function wait_for_child {
                 mov now_ms(), now
                 mov until, ms
                 sub now, ms
-                if ms <= 0 {
+                if ms <= 0 || (hurry != 0 && phase = 1) {
                     cmp 2, phase
                     je break
                     mov 2, phase
+                    mov now, until
                     mov child, who
                     call send_signal(who, 0, SIGKILL)
                     add PATIENCE, until
@@ -756,7 +794,8 @@ function wait_for_child {
 }
 
 # With the list, all that has lost its parent is ours, but not when there were
-# children before the fork: nothing tells theirs from ours, so only the group of the
+# children before the fork, nor for the first process of a container, which gets the
+# orphans of everyone in it: nothing tells theirs from ours, so only the group of the
 # tool counts.  Its number stays its own as long as the tool was not waited for, or
 # as wait4 finds one of the group.
 #
@@ -773,6 +812,7 @@ function stop_left {
           rax r     : i32
           rax yes   : i64
           rax now   : i64
+          rax me    : i32
           rdi l     : *Numbers
           rdi was   : reads *Numbers
           rdi who   : i32
@@ -789,20 +829,21 @@ function stop_left {
         mov page, pg
         mov pg.tool, group             # looked at once
         if group < 2 { mov 0, group }
+        lea first, was                 # also when the list cannot be read any more
+        mov has_number(was, group), yes
+        if yes != 0 { mov 0, group }
         mov 0, whole
         if listed != 0 {
             mov read_kids(), yes
             mov yes, listed
         }
         if listed != 0 {
-            if first.n = 0 { mov 1, whole }
+            mov ask getpid(), me
+            if first.n = 0 && me != 1 { mov 1, whole }     # process 1 gets everyone's orphans
             if group != 0 {
                 lea kids, l
                 mov has_number(l, group), yes
                 if yes = 0 { mov 0, group }
-                lea first, was
-                mov has_number(was, group), yes
-                if yes != 0 { mov 0, group }
             }
         } else if group != 0 {
             mov group, who
@@ -1080,14 +1121,17 @@ function clear_up {
           rdi dir : i32
           rsi one : reads *u8
           rax n   : i32
+          rax wrong : i64
           rdi new : *u8
 
     preserve rbx {
         mov page, pg
         # The program first, and the map only when that is gone: a map alone does no
         # harm, and a program without one does.
-        if removable.file != 0 && pg.output != 0 {
-            if pg.output != 1 {
+        mov 0, wrong
+        if removable.runs != 0 && pg.ready != 0 && pg.ready != 1 { mov 1, wrong }
+        if removable.file != 0 && (pg.output != 0 || wrong != 0) {
+            if pg.output != 1 || wrong != 0 {
                 call not_ours(removable.dir, "", removable.file)
             } else {
                 mov removable.dir_fd, dir
@@ -1115,17 +1159,15 @@ function clear_up {
             }
         }
         if removable.again != 0 && pg.again != 0 {
-            if pg.again != 1 {
+            mov pg.new_at, n
+            if n < 1 || n > BESIDE { mov 0, n }
+            call beside_name(n)
+            if pg.again != 1 || pg.new_at < 1 || pg.new_at > BESIDE {
                 call not_ours(removable.dir, "", removable.again)
             } else {
                 mov removable.dir_fd, dir
                 mov removable.again, one
-                mov remove_name(dir, one, 0), r
-                if r = -EISDIR {                       # C's remove takes an empty folder too
-                    mov removable.dir_fd, dir
-                    mov removable.again, one
-                    call remove_name(dir, one, REMOVEDIR)
-                }
+                call remove_name(dir, one, 0)
             }
         }
         call remove_folder()
@@ -1159,6 +1201,8 @@ function guard_start {
     if alone != 0 {
         lea at_start, was              # the program of run gets it back
         mov ask rt_sigprocmask(0, 0, was, 8), _
+        mov ask getpid(), r
+        mov r, removable.who
         mov 0, role
         return
     }
@@ -1220,6 +1264,8 @@ function guard_start {
                 mov ask prctl(DEATHSIG, SIGKILL, 0, 0, 0), _   # it goes when the guardian is killed
                 mov ask getppid(), r
                 if r != me { ask exit_group(1) }               # it was, before that
+                mov ask getpid(), r
+                mov r, removable.who
                 mov 0, refused
             }
             mov signals, fd
@@ -1232,6 +1278,8 @@ function guard_start {
             return
         }
         mov 0, refused
+        mov child, r
+        mov r, removable.who
         call wait_for_child()
         mov state, stat
         mov 0, ready

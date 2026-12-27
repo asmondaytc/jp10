@@ -58,7 +58,9 @@ Only `send_signal` sends a signal, and it refuses 1 and less: `self/ftest.sh` fi
 
 A message is whole, however long, as in `./jp10`: no name is cut, and `fail_text` in `self/drive.j10` only puts in the four spaces. Of the lines that use a variable 20 are named, `LINES_NAMED` in `self/check.j10`, and then how many more. A decimal of more than 399 characters is refused where the reader meets it, `DECIMAL_MOST` in `self/scan.j10`; a minus sign is not one of them. `self/wtest.sh` runs main's `tests/loudcheck.sh`, which has most of it.
 
-What a tool started belongs to the guardian only when the tool has ended, so `stop_left` sees whether it had ended *before* it reads the list of children, and is done when nothing was waited for in a whole look.
+What a tool started belongs to the guardian only when the tool has ended, so `stop_left` sees whether it had ended *before* it reads the list of children, and is done when nothing was waited for in a whole look. As process 1 of a container it goes by the group of the tool alone: the orphans of everyone there come to it.
+
+The new file of `header --again` has the name `file_replace` in `lib/files` would give it, `.jp10-` and 19 digits, from the number of the child and the try. The child writes only the try into the page, and `beside_name` works the name out in both. A `FILE.new` is the user's and is never touched.
 
 For `run`, `start_guard` comes back in the parent when all is cleared up, and that process runs the program, by `run_line`. `fork_shell` starts the shell for a tool and for the program: a tool gets a group of its own, and the program stays in the group of `jp10`, with every signal as it was before `jp10` began.
 

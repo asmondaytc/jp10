@@ -389,6 +389,26 @@ void half_written(const char *path)
     half_file = path;
 }
 
+int file_beside(const char *path, int mode, char **name)
+{
+    const char *slash = strrchr(path, '/');
+    int folder = slash == NULL ? 0 : (int)(slash + 1 - path), i, fd = -1;
+
+    *name = xmalloc((size_t)folder + 40);
+    catch_stops(NULL);
+    for (i = 0; fd < 0 && i < 1000; i++) {
+        sprintf(*name, "%.*s.jp10-%019ld", folder, path, (long)getpid() * 1000 + i);
+        hold_stop_signals(1);
+        fd = open(*name, O_WRONLY | O_CREAT | O_EXCL, mode);
+        if (fd >= 0)
+            half_written(*name);
+        hold_stop_signals(0);
+        if (fd < 0 && errno != EEXIST)
+            break;
+    }
+    return fd;
+}
+
 static void stopped(int sig)
 {
     stop_running();             /* first, or it could write there again */

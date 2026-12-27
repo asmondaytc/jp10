@@ -833,7 +833,7 @@ function start_guard {
             mov r, removable.dir_fd
             add n, path
             if to = TO_AGAIN {
-                mov joined(path, ".new", "", "", ""), got
+                mov joined(".jp10-", "XXXXXXXXXXXXXXXXXXX", "", "", ""), got
                 mov got, removable.again
             } else {
                 mov path, removable.file

@@ -55,5 +55,5 @@ cp made.j10 before.j10
 CPATH=. "$jp10" header --again made.j10 > said 2>&1
 [ $? = 1 ] && grep -q 'found nothing to write in function.h' said || wrong "--again: $(cat said)"
 cmp -s made.j10 before.j10 || wrong "--again changed the file"
-[ ! -e made.j10.new ] || wrong "--again leaves its new file"
+[ -z "$(find . -name '.jp10-*')" ] || wrong "--again leaves its new file"
 exit 0

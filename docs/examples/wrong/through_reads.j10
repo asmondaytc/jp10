@@ -1,0 +1,25 @@
+# refused: s is a reads pointer, so nothing can be written through it
+program through_reads
+use print
+
+struct  Page { rows: i64, top: i64 }
+buffers page : Page
+
+functions
+    show(rbx s: reads *Page)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    start()
+
+code
+function show {
+    inc s.top
+    call print(s.top, " of ", s.rows, "\n")
+}
+
+function start {
+    regs  rbx s : reads *Page
+
+    lea page, s
+    call show(s)
+    call exit(0)
+}

@@ -3394,7 +3394,7 @@ mkdir -p "$OUT/docs"
     games/lightwall/*.j10 tests/gtk/gtkshow.j10 apps/mdedit/*.j10 apps/jpterm/*.j10 lib/*.j10) | writes doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
 while read -r kind where what; do
     case "$kind $where" in
-        "skip docs/ai-start.md"*|"other docs/ai-start.md"*)
+        "skip docs/ai-start.md"*|"other docs/ai-start.md"*|"skip docs/ai-lessons.md"*|"other docs/ai-lessons.md"*)
             bad "docs: $where is checked, as every example of that page is" "doccheck took it for a form, or not for JP10"
             continue ;;
     esac
@@ -3411,6 +3411,12 @@ while read -r kind where what; do
                         ok "docs: $where is refused, as it says: ${how#refused: }"
                     else
                         bad "docs: $where is refused ($what)" "wanted: ${how#refused: }" "status $status: $(head -3 "$OUT/docs.err")"
+                    fi ;;
+                "warns: "?*)
+                    if [ $status = 0 ] && grep 'warning: ' "$OUT/docs.err" | grep -qF -- "${how#warns: }"; then
+                        ok "docs: $where builds with a warning, as it says: ${how#warns: }"
+                    else
+                        bad "docs: $where builds with a warning ($what)" "wanted: ${how#warns: }" "status $status: $(head -3 "$OUT/docs.err")"
                     fi ;;
                 "prints: "*)
                     if [ $status = 0 ] && said=$("$OUT/docs/wrong") && [ "$said" = "${how#prints: }" ]; then
@@ -3518,23 +3524,26 @@ if [ -z "$unrun" ]; then
 else
     bad "docs: every program in docs/examples/run.txt was found in docs/" "not:$unrun"
 fi
-# docs/ai-start.md: its right examples do what they should, each wrong one
-# is on the page
-docs/examples/ai_start > "$OUT/docs.out" 2>&1
-status=$?
-if [ $status = 0 ] && cmp -s "$OUT/docs.out" docs/examples/ai_start.out; then
-    ok "docs: the right examples of ai-start.md print what docs/examples/ai_start.out says"
-else
-    bad "docs: the right examples of ai-start.md" "status $status" "$(diff docs/examples/ai_start.out "$OUT/docs.out")"
-fi
+# docs/ai-start.md and docs/ai-lessons.md: their right examples do what they
+# should, and each wrong one is on one of the two pages
+for page in ai-start ai-lessons; do
+    name=$(echo $page | tr - _)
+    "docs/examples/$name" > "$OUT/docs.out" 2>&1
+    status=$?
+    if [ $status = 0 ] && cmp -s "$OUT/docs.out" "docs/examples/$name.out"; then
+        ok "docs: the right examples of $page.md print what docs/examples/$name.out says"
+    else
+        bad "docs: the right examples of $page.md" "status $status" "$(diff "docs/examples/$name.out" "$OUT/docs.out")"
+    fi
+done
 unseen=
 for src in docs/examples/wrong/*.j10; do
-    grep -q "^wrong docs/ai-start.md:.* $src$" "$OUT/docs.list" || unseen="$unseen $src"
+    grep -q "^wrong docs/ai-[a-z]*.md:.* $src$" "$OUT/docs.list" || unseen="$unseen $src"
 done
 if [ -z "$unseen" ]; then
-    ok "docs: each of the $(ls docs/examples/wrong/*.j10 | wc -l) wrong programs is shown in ai-start.md"
+    ok "docs: each of the $(ls docs/examples/wrong/*.j10 | wc -l) wrong programs is shown in ai-start.md or ai-lessons.md"
 else
-    bad "docs: each wrong program is shown in ai-start.md" "not:$unseen"
+    bad "docs: each wrong program is shown in ai-start.md or ai-lessons.md" "not:$unseen"
 fi
 }       # section 18
 

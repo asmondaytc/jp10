@@ -1,0 +1,12 @@
+# refused: text is a word JP10 keeps for itself
+program taken_word
+
+functions
+    start()
+
+code
+function start {
+    regs  rsi text : reads *u8
+
+    call exit(0)
+}
