@@ -1,0 +1,97 @@
+######################################################################
+##  wide.j10: the high half of a 64 by 64 bit multiply
+######################################################################
+# Two 64-bit numbers multiply to 128 bits.  imul keeps the low 64;
+# mul_high_u64 and mul_high_i64 give the high 64, which the processor's
+# mul and imul with one operand put in rdx.  They take some ten cycles
+# where the instruction takes four (bench/wide/RESULTS.md).
+#
+# The low half is one line, the same for signed and unsigned:
+#
+#     mov a, low
+#     imul b, low                     # a, b and low are u64
+#
+# For signed numbers read both as u64, as in "mov n as u64, low": an i64
+# imul that overflows stops a program built with --check.
+#
+# How: each number is two halves of 32 bits, which makes four products of
+# 64 bits, as in multiplying on paper with two digits.  They are added in
+# an order in which no sum is too big for its register, so no carry is
+# lost ("multiply high" in Hacker's Delight, chapter 8).
+library wide
+
+const   HALF = 0xFFFFFFFF              # the low 32 bits
+
+functions
+    # The high 64 bits of a * b, both unsigned.
+    public mul_high_u64(rdi a: u64, rsi b: u64)
+        returns rax high: u64
+        changes rcx, rdx, rsi, rdi, r8
+
+    # The high 64 bits of a * b, both signed.
+    public mul_high_i64(rdi a: i64, rsi b: i64)
+        returns rax high: i64
+        changes rcx, rdx, rsi, rdi, r8
+
+code
+function mul_high_u64 {
+    regs  rax low   : u64              # low half times low half
+          rcx a_low : u64
+          rdx b_low : u64
+          r8  half  : u64
+
+    mov HALF, half
+    mov a, a_low
+    and half, a_low
+    mov b, b_low
+    and half, b_low
+    shr 32, a                          # a and b are their high halves now
+    shr 32, b
+    mov a_low, low
+    imul b_low, low
+    shr 32, low                        # what it carries into the middle
+    imul a, b_low
+    add low, b_low                     # the first middle sum: fits, always
+    imul b, a_low
+    and b_low, half                    # only its low half goes into the second,
+    add half, a_low                    # so that fits too
+    shr 32, b_low                      # what each carries into the high half
+    shr 32, a_low
+    mov a, high
+    imul b, high
+    add b_low, high
+    add a_low, high
+    return
+}
+
+# The same steps.  A high half has the sign, so it is taken with sar, and so
+# is what the middle sums carry; the low halves have none.
+function mul_high_i64 {
+    regs  rax low   : u64              # low half times low half: unsigned
+          rcx a_low : i64
+          rdx b_low : i64
+          r8  half  : i64
+
+    mov HALF, half
+    mov a, a_low
+    and half, a_low
+    mov b, b_low
+    and half, b_low
+    sar 32, a                          # a and b are their high halves now
+    sar 32, b
+    mov a_low as u64, low
+    imul b_low as u64, low
+    shr 32, low                        # what it carries into the middle
+    imul a, b_low
+    add low as i64, b_low              # the first middle sum: fits, always
+    imul b, a_low
+    and b_low, half                    # only its low half goes into the second,
+    add half, a_low                    # so that fits too
+    sar 32, b_low                      # what each carries into the high half
+    sar 32, a_low
+    mov a, high
+    imul b, high
+    add b_low, high
+    add a_low, high
+    return
+}

@@ -24,6 +24,9 @@ functions
         changes rcx, rdx, rsi, rdi, r11, rbx, buf
         asks    close, read, write
 
+    low_half(rdi a: u64, rsi b: u64)
+        returns rax low: u64
+
     start()
 
 code
@@ -57,6 +60,12 @@ function pass_on {
     return n
 }
 
+function low_half {
+    mov a, low
+    imul b, low                 # a, b and low are u64
+    return
+}
+
 function start {
     regs  rbx small : i32
 
@@ -69,5 +78,6 @@ function start {
         call f()
     }
     if pass_on(-1) != -9 { call exit(3) }        # no such file
+    if low_half(0xFFFFFFFFFFFFFFFF, 2) != 0xFFFFFFFFFFFFFFFE { call exit(4) }
     call exit(0)
 }

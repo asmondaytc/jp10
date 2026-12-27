@@ -2219,6 +2219,10 @@ check_libs() {   # JP10
     [ -f "$L9/hash.want" ] || writes hashagree "$L9"
     tests/hash/hashcheck "$L9/hash.data" 2> /dev/null | cmp -s - "$L9/hash.want" \
         || { why="the hash differs from C"; return 1; }
+    $j10 build tests/wide/widecheck.j10 2> /dev/null || { why="widecheck does not build"; return 1; }
+    [ -f "$L9/wide.want" ] || writes wideagree "$L9" 20000 7 > /dev/null
+    tests/wide/widecheck "$L9/wide.data" 2> /dev/null | cmp -s - "$L9/wide.want" \
+        || { why="the high half of a multiply differs from C"; return 1; }
     $j10 build tests/strbuf/strbufdrive.j10 2> /dev/null || { why="strbufdrive does not build"; return 1; }
     [ -f "$L9/steps" ] || writes strbufagree "$L9" 20000 3
     tests/strbuf/strbufdrive "$L9/steps" > "$L9/strbuf.got" 2> "$L9/strbuf.err"
@@ -5040,6 +5044,19 @@ wait $grower 2> /dev/null
 [ "$got" = "error File changed while being read" ] && ok "hash: hash_file of a large file that grows while it is read gives: $got" \
     || bad "hash: hash_file of a growing file" "$got"
 rm -f "$S9/growing"
+
+# wide: the high half of a multiply, unsigned and signed, against C's __int128
+wide_pairs=$(numbers wideagree "$S9" 100000 1)
+for kind in normal check; do
+    what="wide: the high half of $wide_pairs multiplies, unsigned and signed, is C's: every edge by every edge, and 100000 random pairs ($kind build)"
+    if ! jbuild $kind tests/wide/widecheck.j10 2> "$S9/build.err"; then
+        bad "$what" "$(cat "$S9/build.err")"
+    elif tests/wide/widecheck "$S9/wide.data" > "$S9/wide.got" 2> "$S9/wide.err" && cmp -s "$S9/wide.got" "$S9/wide.want"; then
+        ok "$what"
+    else
+        bad "$what" "$(cat "$S9/wide.err"; diff "$S9/wide.want" "$S9/wide.got" | head -3)"
+    fi
+done
 
 # dupes: the right answer, from tests/dupes-scripts/answer.sh (find, cmp
 # and awk alone); its status is 3 if dupes did not give back all its memory.

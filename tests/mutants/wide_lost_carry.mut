@@ -1,0 +1,6 @@
+# The high half of an unsigned multiply loses a carry: what the low halves' product carries into the middle is not added.
+file lib/wide.j10
+old
+    add low, b_low                     # the first middle sum: fits, always
+new
+end

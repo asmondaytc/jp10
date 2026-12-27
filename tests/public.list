@@ -272,3 +272,5 @@ lib/term.j10	function term_cursor_show() changes rax, rcx, rdx, rsi, rdi, r8, r9
 lib/term.j10	function term_size(rdi: *i32, rsi: *i32) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/term.j10	function term_flush() returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/term.j10	function term_key() returns rax: i32 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/wide.j10	function mul_high_u64(rdi: u64, rsi: u64) returns rax: u64 changes rcx, rdx, rsi, rdi, r8
+lib/wide.j10	function mul_high_i64(rdi: i64, rsi: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8
