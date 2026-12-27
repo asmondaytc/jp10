@@ -4,8 +4,7 @@
 #   sh bench/dupes/stages.sh < tests/dupes.j10 > stages.j10
 #
 # Each mark(STAGE) adds the time since the last mark to that stage, read
-# with clock_gettime(CLOCK_MONOTONIC) in an asm block (JP10 declared no
-# clock then).  At the end the totals go to standard error, in nanoseconds, as
+# with clock_gettime(CLOCK_MONOTONIC).  At the end the totals go to standard error, in nanoseconds, as
 # one line: "stages walk=N sort=N group_sort=N hash=N compare=N other=N
 # report=N free=N".  The marks go around the calls that sort, match and
 # report; if dupes.j10 has changed so that a stage gets none, this says so
@@ -22,10 +21,10 @@ function mark(what) { print "    call mark(T_" toupper(what) ")"; marked[what]++
 /^const / { sub(/^const  /, "       "); print "const   T_START = 15"
             for (i = 1; i <= n; i++) print "        T_" toupper(names[i]) " = " slot[names[i]] }
 /^buffers / { sub(/^buffers/, "       "); print "buffers timer : i64[16]" }
-/^functions/ { print; declaring = 1; print "    mark(rdi stage: i64)"; print "        changes timer"; next }
+/^functions/ { print; declaring = 1; print "    mark(rdi stage: i64)"; print "        changes timer"; print "        asks    clock_gettime"; next }
 /^code/ { declaring = 0; coding = 1 }
 # those that mark, and those that call them, change timer
-declaring && lists && !/^        / { print "        changes timer"; lists = 0 }
+declaring && lists && !/^        / { print "        changes timer"; print "        asks    clock_gettime"; lists = 0 }
 declaring && /^    (narrow|match_files)\(/ { lists = 1; declared++ }
 /^function / { fn = $2 }
 !coding { print; next }
@@ -35,12 +34,7 @@ declaring && /^    (narrow|match_files)\(/ { lists = 1; declared++ }
     print "          r9  now : i64"
     print "    preserve rax, rcx, rdx, rsi, rdi, r8, r9, r11 {"
     print "        mov stage, s"
-    print "        asm changes rax, rcx, rdx, rsi, rdi, r11, timer {"
-    print "            movl $228, %eax"
-    print "            movl $1, %edi"
-    print "            leaq timer(%rip), %rsi"
-    print "            syscall"
-    print "        }"
+    print "        mov ask clock_gettime(1, timer), _"
     print "        mov timer[0], now"
     print "        imul 1000000000, now"
     print "        add timer[1], now"

@@ -348,10 +348,11 @@ static void load_libraries(Program *prog, const char *path, const char *decl_pat
 static int allow_library = 0;
 
 /* Steps 1 to 4: from a file name to the lowered program. */
-static Lowered *translate(const char *path, Source **src_out)
+static Lowered *translate(const char *path, Source **src_out, Program **prog_out)
 {
     Program *prog = read_program(path, src_out);
 
+    *prog_out = prog;
     check_program(prog);                /* step 3 */
     return lower_program(prog);         /* step 4 */
 }
@@ -1204,14 +1205,16 @@ int main(int argc, char **argv)
     }
     /* jp10 asm --text FILE (stage 6) */
     if (argc == 4 && strcmp(argv[1], "asm") == 0 && strcmp(argv[2], "--text") == 0) {
+        Program *prog;
         Source *src;
         Lowered *low;
 
         free(output_name(argv[3]));
         source_use_stdin(argv[3]);
         allow_library = 1;
-        low = translate(argv[3], &src);
+        low = translate(argv[3], &src, &prog);
         write_listing(stdout, low, src);
+        asm_note(prog);
         return 0;
     }
 
@@ -1239,8 +1242,11 @@ int main(int argc, char **argv)
 
     /* check and asm take a library too (stage 7); build and run do not */
     if (strcmp(cmd, "check") == 0) {
+        Program *prog;
+
         allow_library = 1;
-        translate(path, NULL);
+        translate(path, NULL, &prog);
+        asm_note(prog);
         return 0;
     }
 
@@ -1276,13 +1282,15 @@ int main(int argc, char **argv)
     }
 
     if (strcmp(cmd, "asm") == 0) {
+        Program *prog;
         Source *src;
         Lowered *low;
 
         allow_library = 1;
-        low = translate(path, &src);
+        low = translate(path, &src, &prog);
 
         write_listing(stdout, low, src);
+        asm_note(prog);
         return 0;
     }
 
@@ -1294,6 +1302,7 @@ int main(int argc, char **argv)
         n = notes_report(prog, NULL);
         if (n > 0)
             fprintf(stderr, "%d note%s\n", n, n == 1 ? "" : "s");
+        asm_note(prog);
         return 0;
     }
 
@@ -1327,6 +1336,7 @@ int main(int argc, char **argv)
             *end++ = '\'';
             *end = '\0';
         }
+        asm_note(built);
         status = run_command(line);
         if (status < 0)
             error_plain("could not run %s\nCheck that the file was built.", prog);

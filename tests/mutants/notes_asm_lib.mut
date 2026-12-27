@@ -1,0 +1,7 @@
+# The note on asm blocks counts those of JP10's own libraries.
+file notes.c
+old
+    if (from_jp10(p->src->path))
+new
+    if (0)
+end

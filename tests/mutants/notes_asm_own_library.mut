@@ -1,0 +1,8 @@
+# The note on asm blocks leaves out the own libraries that the program names.
+file notes.c
+old
+    for (i = 0; i < prog->nuses; i++)
+        asm_in_file(&a, prog->used[i]);
+new
+
+end

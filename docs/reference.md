@@ -10,6 +10,8 @@ This covers JP10 1.4, and what 2.0 adds so far, for x86-64 Linux. `PLAN.md` is t
 
 A new reserved word: `trap` and `ud2` are words of the language from 2.0 on, so a variable named `trap` needs another name. A bug: `idiv 5, n -> cells[2 + 1], cells[3]` was taken, and gave a wrong answer, as both answers went to one place.
 
+**`asm` blocks are the one exception.** They are deprecated from 2.0 on, and a later release removes them. The promise covers neither the blocks nor their removal: `jp10 upgrade` does not change them, and there will be no fix for them.
+
 **2.0 makes one planned change.** The 1.x promise held for all of 1.x, apart from new system call names that clashed with a program's own functions (listed in `PLAN.md` from the start); `ask` ends that for good. From 2.0 on, a system call is written with `ask`: `ask write(1, text, n)`, and no longer `call write(1, text, n)`. JP10 now shows what a program asks of the kernel, and so the line that asks says so. `jp10 upgrade FILE` makes the change for you. `call exit(0)` stays as it is: it is the program's exit.
 
 ## 1. Files and sections
@@ -282,7 +284,7 @@ je { trap }                 # it always fits: big is a digit
 - No path goes on past it, as after `call exit(1)`: a function with a result needs no `return` there, and a register changed only on the way to it need not be in `changes`. Variables have to be listed as always.
 - jp10 never takes it as proof. After `if n > 9 { trap }`, `n` is still any `i64`, and the test and the `ud2` are always written.
 - Nothing is cleaned up: what `print_text` still holds is not written, and C's `exit` does not run. For a mistake of the user, a full disk or a missing file, write a message and `call exit(1)`. `trap` is for a mistake in the program.
-- `trap` and `ud2` are words JP10 keeps for itself. In an `asm` block `ud2` is an instruction like any other.
+- `trap` and `ud2` are words JP10 keeps for itself.
 
 ## 8. Functions
 
@@ -335,7 +337,7 @@ Both go at the top of the function, before any code, in either order.
 
 **One register can have two names.** Writing one name destroys the value under the other.
 
-**Lists of registers may use ranges** of the numbered ones: `changes rax, r8-r11, xmm0-xmm3`. A range runs upward, within `r8`-`r15` or within `xmm0`-`xmm15`. It works in `changes`, `preserve`, `restore` and an `asm` block's `reads` and `changes`.
+**Lists of registers may use ranges** of the numbered ones: `changes rax, r8-r11, xmm0-xmm3`. A range runs upward, within `r8`-`r15` or within `xmm0`-`xmm15`. It works in `changes`, `preserve` and `restore`.
 
 **Numbers and pointers on the stack** are checked the same way. Arrays and structs are not. Once you take the address of a stack number into a pointer without `reads`, it counts as having a value; into a `reads` pointer, it must already have one.
 
@@ -368,15 +370,7 @@ Both go at the top of the function, before any code, in either order.
 
 ## 11. Raw assembly
 
-```
-asm reads rdi returns rax changes rcx {
-    popcntq %rdi, %rax
-}
-```
-
-The lines inside are plain GAS. The clauses come in the order `reads`, `returns`, `uses`, `changes`, `asks`, and each is optional. JP10 trusts what they say. The `returns` register needs exactly one name in `regs`, and that name then holds the value. If GAS cannot read one of them, `jp10 build` shows it, with the lines around it and the line of its `asm`.
-
-**A block with a system call in it** says which: `asm returns rax changes rcx, r11 asks getpid {`. The names have to be in the function’s `asks`. A block with `syscall`, `sysenter` or `int $0x80` and no `asks` gives a warning. `exit` may stand here, and goes no further.
+`asm { ... }` puts raw assembly in a function. It is deprecated, outside the promise, and will be removed. Don't use it.
 
 ## 12. Printing: use print
 
@@ -532,7 +526,7 @@ A library is a file that starts with `library NAME` instead of `program NAME`. I
 - The program names every library it ends up with, including those its libraries use. A missing one is an error that says which library needs it. Libraries that use each other are an error.
 - A shared declarations file is a library with public entries and no code.
 - Every function of every library is checked. Only those the program reaches go into it, and only those give warnings. `jp10 check` and `jp10 asm` take a library on its own, and then check and list all of it.
-- Only the texts a program uses go into it, once each, its own as well as a library's: `lib/sdl2.j10` has 212, and a program that names one hint carries one. A text is used when code that goes into the program has its address, when a variable in `data` holds it, or when an `asm` block names it. A block with a `\` or an `.include` in it may make names of its own, so then every text goes in. `NAME.len` alone is only a number and brings no text.
+- Only the texts a program uses go into it, once each, its own as well as a library's: `lib/sdl2.j10` has 212, and a program that names one hint carries one. A text is used when code that goes into the program has its address, or when a variable in `data` holds it. `NAME.len` alone is only a number and brings no text.
 - In the output a public name keeps its own name; a private one gets the library's name in front, such as `print.buf`.
 
 ## 16. Memory: use arena, use heap
@@ -1026,7 +1020,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `name never used` | A name in `regs` or `stack` that nothing in its function names |
 | `library unneeded` | A `use` line that can go: the file has none of the library's public names, and no other library needs it |
 
-An `asm` block uses the names that stand in its lines as whole words; one with a `\` or an `.include` may name anything, so then every function and variable counts as used. A library given on its own is looked at as `jp10 check` does: its public functions are called from outside. JP10's own libraries are left out, unless one is the FILE.
+A library given on its own is looked at as `jp10 check` does: its public functions are called from outside. JP10's own libraries are left out, unless one is the FILE.
 
 **Upgrade.** In 1.x a system call was written with `call` or `mov`, as a function is. From 2.0 that is an error, and `jp10 upgrade FILE` changes it: libraries first, each file on its own. While a library that FILE uses still needs it, FILE is refused and left as it was, and the message names the library, so the order never changes the result. It is the one command that changes a file you wrote, and does these two things to it, and nothing else:
 
@@ -1072,7 +1066,7 @@ The number stays the same when a word, a new kind of line or a field at the end 
 - One array or struct can be up to 1 GiB, and so can `data` and `buffers` together.
 - An index through a plain pointer is never checked, because a pointer does not know its length.
 - The translator trusts declarations of system calls and `asm` blocks.
-- It cannot follow a stack pointer that leaves through `as`, an `asm` block, or a function that keeps it.
+- It cannot follow a stack pointer that leaves through `as`, or a function that keeps it.
 - Pointers cannot be subtracted from each other. Keep positions as numbers, as `tac` does.
 - A crash, a `trap` or `kill` can leave a `term` program's terminal in a bad state. Typing `reset` repairs it.
 - `cvtsi2sd` from a `u64` and `fit` from a decimal into a `u64` are not supported yet, and neither are sums of decimal constants.

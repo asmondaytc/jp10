@@ -1,0 +1,10 @@
+# The note on asm blocks comes before as is asked, so also when the build fails.
+file main.c
+old
+    low = lower_program(prog);          /* step 4 */
+    make_work(base);
+new
+    low = lower_program(prog);          /* step 4 */
+    asm_note(prog);
+    make_work(base);
+end

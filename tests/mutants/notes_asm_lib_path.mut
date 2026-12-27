@@ -1,0 +1,7 @@
+# A library of JP10 named by a relative path is taken for the user's.
+file common.c
+old
+    same = stat(folder[0] != '\0' ? folder : ".", &a) == 0 && stat(builtin_dir, &b) == 0
+new
+    same = 0 && stat(folder[0] != '\0' ? folder : ".", &a) == 0 && stat(builtin_dir, &b) == 0
+end

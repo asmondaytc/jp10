@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -191,6 +192,21 @@ void set_builtin_dir(const char *dir)
 int is_builtin(const char *path)
 {
     return builtin_dir != NULL && strncmp(path, builtin_dir, strlen(builtin_dir)) == 0;
+}
+
+int from_jp10(const char *path)
+{
+    struct stat a, b;
+    char *folder;
+    int same;
+
+    if (builtin_dir == NULL || is_builtin(path))
+        return builtin_dir != NULL;
+    folder = folder_of(path);
+    same = stat(folder[0] != '\0' ? folder : ".", &a) == 0 && stat(builtin_dir, &b) == 0
+           && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+    free(folder);
+    return same;
 }
 
 const char *shown_path(const char *path)

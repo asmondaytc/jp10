@@ -1278,7 +1278,7 @@ check_instructions() {      # JP10
     done
 }
 check_notes() {             # JP10
-    for each in kinds count mistakes; do
+    for each in kinds count asm mistakes; do
         why="$each: $(sh tests/notescheck.sh "$1" "$OUT/notes-check" $each 2>&1)" || return 1
     done
 }
@@ -5327,6 +5327,20 @@ else
     bad "learn: nothing is left in TMPDIR" "$left"
 fi
 
+# jp10 check said nothing of FILE; or, when FILE has asm blocks, the note on them alone.
+only_asm_note() {   # FILE SAID
+    blocks=$(grep -c '^ *asm .*{' "$1")
+    if [ "$blocks" = 0 ]; then
+        [ ! -s "$2" ]
+    else
+        [ "$(wc -l < "$2")" = 2 ] && head -1 "$2" | grep -q "^jp10: note: $blocks asm blocks*: "
+    fi
+}
+# The same of a build, which may also say how many notes there are.
+only_asm_note_built() {     # FILE SAID
+    sed '/^[0-9][0-9]* notes*$/d' "$2" > "$2.rest"
+    only_asm_note "$1" "$2.rest"
+}
 learn_lesson() {    # LESSON [FOLDER [STATUS]]: the C is FOLDER/LESSON.c (learn/ if not given)
     src="${2:-learn}/$1.c"
     $JP10 learn "$src" > "$LE/$1.j10" 2> "$LE/$1.err"
@@ -5353,7 +5367,7 @@ learn_lesson() {    # LESSON [FOLDER [STATUS]]: the C is FOLDER/LESSON.c (learn/
             junk) (cd "$LE" && JP10_TEST_BUILD=1 $JP10_ABS build "drive_$1.j10") > "$LE/$1.build" 2>&1 ;;
             check) (cd "$LE" && $JP10_ABS build --check "drive_$1.j10") > "$LE/$1.build" 2>&1 ;;
         esac
-        if [ $? != 0 ] || { [ $kind != junk ] && [ -n "$(but_count "$LE/$1.build")" ]; }; then
+        if [ $? != 0 ] || { [ $kind != junk ] && ! only_asm_note_built "$LE/$1.j10" "$LE/$1.build"; }; then
             bad "the driver for $1 builds ($kind)" "$(cat "$LE/$1.build")"
             continue
         fi
@@ -5423,9 +5437,10 @@ if grep -q '^# parity: not written in JP10$' "$LE/bits.j10" \
 else
     bad "learn: the refused parity" "$(cat "$LE/bits.err")"
 fi
-# what jp10 learn writes must build as it is, with nothing to say
+# what jp10 learn writes must build as it is, with nothing to say but the
+# note on asm blocks, where it wrote one for the top half of a multiply
 for lesson in count length largest reverse pairs months fib divide bits primes widen inplace items list clib casts; do
-    if (cd "$LE" && $JP10_ABS check "$lesson.j10") > "$LE/check.out" 2>&1 && [ ! -s "$LE/check.out" ]; then
+    if (cd "$LE" && $JP10_ABS check "$lesson.j10") > "$LE/check.out" 2>&1 && only_asm_note "$LE/$lesson.j10" "$LE/check.out"; then
         ok "learn: $lesson.j10 checks with no error or warning"
     else
         bad "learn: $lesson.j10 checks" "$(cat "$LE/check.out")"
@@ -5566,7 +5581,7 @@ else
     bad "learn: jp10 check refused $bycheck random functions learn wrote" \
         "$(grep "^#   why:  jp10's own check" "$LR/rnd.j10" | head -3 | cut -c1-160)"
 fi
-if (cd "$LR" && $JP10_ABS check rnd.j10) > "$LR/check.out" 2>&1 && [ ! -s "$LR/check.out" ]; then
+if (cd "$LR" && $JP10_ABS check rnd.j10) > "$LR/check.out" 2>&1 && only_asm_note "$LR/rnd.j10" "$LR/check.out"; then
     ok "learn: the random functions' JP10 checks with no error or warning"
 else
     bad "learn: the random functions' JP10 checks" "$(head -5 "$LR/check.out")"
@@ -5582,7 +5597,7 @@ else
             junk) (cd "$LR" && JP10_TEST_BUILD=1 $JP10_ABS build drive_rnd.j10) > "$LR/rnd.build" 2>&1 ;;
             check) (cd "$LR" && $JP10_ABS build --check drive_rnd.j10) > "$LR/rnd.build" 2>&1 ;;
         esac
-        if [ $? != 0 ] || { [ $kind != junk ] && [ -n "$(but_count "$LR/rnd.build")" ]; }; then
+        if [ $? != 0 ] || { [ $kind != junk ] && ! only_asm_note_built "$LR/rnd.j10" "$LR/rnd.build"; }; then
             bad "the driver for the random functions builds ($kind)" "$(head -5 "$LR/rnd.build")"
             continue
         fi
@@ -5660,7 +5675,7 @@ fi
 own_bad=                    # only what this check finds
 for f in "$LO"/*.j10; do
     [ -s "$f" ] || continue     # learn wrote nothing: reported above
-    (cd "$LO" && $JP10_ABS check "$(basename "$f")") > "$LO/check.out" 2>&1 && [ ! -s "$LO/check.out" ] \
+    (cd "$LO" && $JP10_ABS check "$(basename "$f")") > "$LO/check.out" 2>&1 && only_asm_note "$f" "$LO/check.out" \
         || { own_bad="$own_bad $f"; break; }
 done
 if [ -z "$own_bad" ]; then
@@ -7649,6 +7664,7 @@ section_36() {
 
 for each in "kinds:jp10 notes: every kind, in the order of the files and lines; and the notes on uses and changes are the warnings" \
             "count:the line after a build says how many notes there are, in all four builds, and nothing else says it" \
+            "asm:check, build, run and asm end with one note on the asm blocks of the program and its own libraries, and none on lib/" \
             "mistakes:jp10 notes on what is wrong has the messages of jp10 check, and it writes and runs nothing" \
             "found:jp10 notes finds in jpterm, mdedit and lightwall what docs/papers/notes.md says is there" \
             "safe:each use line and each name that is listed can be taken out, alone or all at once, in every program"; do

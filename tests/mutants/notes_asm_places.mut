@@ -1,0 +1,7 @@
+# One place too few is said to be left out, past the 20 named.
+file notes.c
+old
+        a.places = textf("%s and %d more", a.places, a.n - PLACES_NAMED);
+new
+        a.places = textf("%s and %d more", a.places, a.n - PLACES_NAMED - 1);
+end

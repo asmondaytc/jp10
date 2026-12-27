@@ -779,3 +779,65 @@ int notes_report(const Program *prog, FILE *out)
     free(ns.notes);
     return ns.total;
 }
+
+/* ------------------------------------------------------------------ */
+/* Asm blocks, which are deprecated                                   */
+/* ------------------------------------------------------------------ */
+
+#define PLACES_NAMED 20         /* then "and 60 more" */
+
+typedef struct {
+    int n;
+    const char *places;         /* "rays.j10:41, rays.j10:88" */
+} AsmBlocks;
+
+static void asm_in_block(AsmBlocks *a, const Program *p, const Block *b)
+{
+    int i;
+
+    for (i = 0; i < b->n; i++) {
+        const Stmt *s = &b->stmts[i];
+
+        if (s->kind == S_ASM && a->n++ < PLACES_NAMED)
+            a->places = textf("%s%s%s:%d", a->places, a->n == 1 ? "" : ", ", p->src->path, s->line);
+        asm_in_block(a, p, &s->body);
+        asm_in_block(a, p, &s->other);
+    }
+}
+
+static void asm_in_file(AsmBlocks *a, const Program *p)
+{
+    int i;
+
+    if (from_jp10(p->src->path))
+        return;
+    for (i = 0; i < p->nfuncs; i++)
+        asm_in_block(a, p, &p->funcs[i].body);
+}
+
+void asm_note(const Program *prog)
+{
+    AsmBlocks a = { 0, "" };
+    int i, k;
+
+    asm_in_file(&a, prog);
+    for (i = 0; i < prog->nuses; i++)
+        asm_in_file(&a, prog->used[i]);
+    /* A library read on its own does not name those that its own use. */
+    for (k = 0; k < prog->nlibs; k++) {
+        for (i = 0; i < prog->nuses && prog->used[i] != prog->libs[k]; i++)
+            ;
+        if (i == prog->nuses)
+            asm_in_file(&a, prog->libs[k]);
+    }
+    /* After what is printed, when both go to one place.  If that cannot be
+     * written, jp10 ends with an error, and an error has no note. */
+    if (a.n == 0 || fflush(stdout) != 0)
+        return;
+    if (a.n > PLACES_NAMED)
+        a.places = textf("%s and %d more", a.places, a.n - PLACES_NAMED);
+    fprintf(stderr, "jp10: note: %d asm block%s: %s\n"
+            "    asm is deprecated and will be removed in a later release.  It is outside the "
+            "compatibility promise: no upgrade or fix will come.\n",
+            a.n, a.n == 1 ? "" : "s", a.places);
+}
