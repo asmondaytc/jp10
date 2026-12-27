@@ -238,6 +238,7 @@ The guardian clears up first, steps 1 to 3 above, lets the five through, closes 
 - **There are two processes.** `kill` with the number a shell gives reaches the guardian, and works. `kill -9` on it ends the child too, and leaves the folder, as today.
 - **`kill -STOP` with that number** stops only the guardian, and the child works on. `./jp10` stands still, but for a tool that runs. After `kill -CONT` the guardian ends as if nothing had been. Ctrl+Z reaches both, as said below.
 - **What a failed tool left running is stopped,** as after any bad end: a signal, or a status that is not 0. Today it runs on, in both translators. After a good end it still does, and so does what was there before `jp10`.
+- **As process 1 of a container,** which no signal of its own ends, it ends with 128 and the number of the signal: 143 after TERM. Today both translators go on there. Tried, with TERM while `as` works: they say that `as` was stopped, and end with 0, though there is no program.
 - **After a crash the folder is gone.** `./jp10` leaves it there.
 - **gdb, `strace` and `jp10 time`** on `self/check build` see the guardian, which only waits. `JP10_NO_GUARD=1` takes it away. Without that, gdb needs `set follow-fork-mode child`, and `strace` needs `-f`. For `jp10 time` it is `check` or `asm` that should be measured. The first target of the profiler is `check`, so it is not touched.
 
