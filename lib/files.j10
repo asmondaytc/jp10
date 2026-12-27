@@ -1,5 +1,16 @@
 ######################################################################
 ##  files.j10: files and folders (stage 9)
+##
+##  Changes, newest first
+##  2026-12-26  error_text
+##      was: "Unknown error" for 41 to 87, 94, 96, 102, 108, 109, 112 and 116
+##      to 133.
+##      now: C's words for every error from 1 to 133, but for 41 and 58, which
+##      C has none for.
+##      fix: a program that looked for "Unknown error" to find one of those has
+##      to look at the number.
+##      why: a network disk, a full quota or a file that is too large can give
+##      one of them, and a message has to say what is wrong.
 ######################################################################
 # What a file is (file_info), a whole file read or written at once,
 # walking a folder and everything below it a step at a time, path
@@ -41,7 +52,7 @@ const   public KIND_FILE    = 1        # a regular file
         PATH_MAX     = 4096            # Linux takes a path of fewer bytes than this
         MAX_DEPTH    = 512             # deeper folders are not entered, as nasmkit
         DENTS        = 32768           # bytes asked of getdents64 at a time
-        NERRORS      = 62
+        NERRORS      = 133
 
 struct  Stat {                         # Linux's struct stat on x86-64, 144 bytes
             dev:      u64
@@ -96,38 +107,65 @@ struct  Stat {                         # Linux's struct stat on x86-64, 144 byte
             state:   i32               # 0: the root comes next; 1: walking; 2: ended
         }
 
-data    codes : i32[NERRORS] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-            16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
-            35, 36, 37, 38, 39, 40, 88, 89, 90, 91, 92, 93, 95, 97, 98, 99, 100, 101,
-            103, 104, 105, 106, 107, 110, 111, 113, 114, 115 }
-        # the words nasmkit's eprint_errno gives, so dupes prints the same
-        words : reads *u8[NERRORS] = {
+        # C's words for the errors 1 to 133, in their order; it has none for 41 and 58
+data    words : reads *u8[NERRORS] = {
             "Operation not permitted", "No such file or directory", "No such process",
-            "Interrupted system call", "Input/output error", "No such device or address",
-            "Argument list too long", "Exec format error", "Bad file descriptor",
-            "No child processes", "Resource temporarily unavailable",
-            "Cannot allocate memory", "Permission denied", "Bad address",
-            "Block device required", "Device or resource busy", "File exists",
-            "Invalid cross-device link", "No such device", "Not a directory",
-            "Is a directory", "Invalid argument", "Too many open files in system",
-            "Too many open files", "Inappropriate ioctl for device", "Text file busy",
-            "File too large", "No space left on device", "Illegal seek",
-            "Read-only file system", "Too many links", "Broken pipe",
-            "Numerical argument out of domain", "Numerical result out of range",
-            "Resource deadlock avoided", "File name too long", "No locks available",
-            "Function not implemented", "Directory not empty",
-            "Too many levels of symbolic links", "Socket operation on non-socket",
+            "Interrupted system call", "Input/output error",
+            "No such device or address", "Argument list too long", "Exec format error",
+            "Bad file descriptor", "No child processes",
+            "Resource temporarily unavailable", "Cannot allocate memory",
+            "Permission denied", "Bad address", "Block device required",
+            "Device or resource busy", "File exists", "Invalid cross-device link",
+            "No such device", "Not a directory", "Is a directory", "Invalid argument",
+            "Too many open files in system", "Too many open files",
+            "Inappropriate ioctl for device", "Text file busy", "File too large",
+            "No space left on device", "Illegal seek", "Read-only file system",
+            "Too many links", "Broken pipe", "Numerical argument out of domain",
+            "Numerical result out of range", "Resource deadlock avoided",
+            "File name too long", "No locks available", "Function not implemented",
+            "Directory not empty", "Too many levels of symbolic links", "Unknown error",
+            "No message of desired type", "Identifier removed",
+            "Channel number out of range", "Level 2 not synchronized", "Level 3 halted",
+            "Level 3 reset", "Link number out of range", "Protocol driver not attached",
+            "No CSI structure available", "Level 2 halted", "Invalid exchange",
+            "Invalid request descriptor", "Exchange full", "No anode",
+            "Invalid request code", "Invalid slot", "Unknown error",
+            "Bad font file format", "Device not a stream", "No data available",
+            "Timer expired", "Out of streams resources",
+            "Machine is not on the network", "Package not installed",
+            "Object is remote", "Link has been severed", "Advertise error",
+            "Srmount error", "Communication error on send", "Protocol error",
+            "Multihop attempted", "RFS specific error", "Bad message",
+            "Value too large for defined data type", "Name not unique on network",
+            "File descriptor in bad state", "Remote address changed",
+            "Can not access a needed shared library",
+            "Accessing a corrupted shared library", ".lib section in a.out corrupted",
+            "Attempting to link in too many shared libraries",
+            "Cannot exec a shared library directly",
+            "Invalid or incomplete multibyte or wide character",
+            "Interrupted system call should be restarted", "Streams pipe error",
+            "Too many users", "Socket operation on non-socket",
             "Destination address required", "Message too long",
             "Protocol wrong type for socket", "Protocol not available",
-            "Protocol not supported", "Operation not supported",
+            "Protocol not supported", "Socket type not supported",
+            "Operation not supported", "Protocol family not supported",
             "Address family not supported by protocol", "Address already in use",
             "Cannot assign requested address", "Network is down",
-            "Network is unreachable", "Software caused connection abort",
-            "Connection reset by peer", "No buffer space available",
-            "Transport endpoint is already connected",
-            "Transport endpoint is not connected", "Connection timed out",
-            "Connection refused", "No route to host", "Operation already in progress",
-            "Operation now in progress" }
+            "Network is unreachable", "Network dropped connection on reset",
+            "Software caused connection abort", "Connection reset by peer",
+            "No buffer space available", "Transport endpoint is already connected",
+            "Transport endpoint is not connected",
+            "Cannot send after transport endpoint shutdown",
+            "Too many references: cannot splice", "Connection timed out",
+            "Connection refused", "Host is down", "No route to host",
+            "Operation already in progress", "Operation now in progress",
+            "Stale file handle", "Structure needs cleaning",
+            "Not a XENIX named type file", "No XENIX semaphores available",
+            "Is a named type file", "Remote I/O error", "Disk quota exceeded",
+            "No medium found", "Wrong medium type", "Operation canceled",
+            "Required key not available", "Key has expired", "Key has been revoked",
+            "Key was rejected by service", "Owner died", "State not recoverable",
+            "Operation not possible due to RF-kill", "Memory page has hardware error" }
 
 buffers st    : Stat
         link  : u8[PATH_MAX]           # what a link says
@@ -232,7 +270,7 @@ functions
     public error_text(rdi err: i64)
         returns rax words_of: reads *u8   # "No such file or directory" for -2
         changes rcx, rdx, rsi, rdi, r8-r11
-        uses    codes, words
+        uses    words
 
     # ---- the library's own ----
     text_length(rdi s: reads *u8)
@@ -1424,8 +1462,7 @@ function path_match {
 
 # ---- errors --------------------------------------------------------------------------------
 function error_text {
-    regs  rcx i : i64
-          rdx e : i64
+    regs  rcx e : i64
 
     if err = FILE_CHANGED {
         lea changed, words_of
@@ -1433,15 +1470,10 @@ function error_text {
     }
     mov err, e
     neg e
-    mov 0, i
-    loop {
-        cmp NERRORS, i
-        jge break                      # not in the list
-        if codes[i] = e {
-            mov words[i], words_of
-            return
-        }
-        inc i
+    if e < 1 || e > NERRORS {
+        lea unknown, words_of
+        return
     }
-    lea unknown, words_of
+    dec e
+    mov words[e], words_of
 }

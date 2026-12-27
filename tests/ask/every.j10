@@ -225,6 +225,36 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
         asks    signalfd4
+    r_access()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    access
+    r_kill()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    kill
+    r_setpgid()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    setpgid
+    r_prctl()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    prctl
+    r_mkdir()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    mkdir
+    r_unlinkat()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    unlinkat
 
 code
 function start {
@@ -641,6 +671,66 @@ function start {
     mov again, d64
     mov ask signalfd4(v1, v10, v3, 4) as u32, us
     mov r_signalfd4(), s
+    ask access(v2, v1)
+    mov ask access(v2, v1), s
+    mov ask access(v2, v1), _
+    mov ask access(v2, v1), d32
+    mov ask access(v2, v1), box.s
+    mov ask access(v2, v1), here
+    mov ask access(v2, v1), again
+    mov again, d64
+    mov ask access(v2, v1) as u32, us
+    mov r_access(), s
+    ask kill(v1, 2)
+    mov ask kill(v1, 2), s
+    mov ask kill(v1, 2), _
+    mov ask kill(v1, 2), d32
+    mov ask kill(v1, 2), box.s
+    mov ask kill(v1, 2), here
+    mov ask kill(v1, 2), again
+    mov again, d64
+    mov ask kill(v1, 2) as u32, us
+    mov r_kill(), s
+    ask setpgid(1, v1)
+    mov ask setpgid(1, v1), s
+    mov ask setpgid(1, v1), _
+    mov ask setpgid(1, v1), d32
+    mov ask setpgid(1, v1), box.s
+    mov ask setpgid(1, v1), here
+    mov ask setpgid(1, v1), again
+    mov again, d64
+    mov ask setpgid(1, v1) as u32, us
+    mov r_setpgid(), s
+    ask prctl(v1, v6, v6, 4, v6)
+    mov ask prctl(v1, v6, v6, 4, v6), s
+    mov ask prctl(v1, v6, v6, 4, v6), _
+    mov ask prctl(v1, v6, v6, 4, v6), d32
+    mov ask prctl(v1, v6, v6, 4, v6), box.s
+    mov ask prctl(v1, v6, v6, 4, v6), here
+    mov ask prctl(v1, v6, v6, 4, v6), again
+    mov again, d64
+    mov ask prctl(v1, v6, v6, 4, v6) as u32, us
+    mov r_prctl(), s
+    ask mkdir(v2, 2)
+    mov ask mkdir(v2, 2), s
+    mov ask mkdir(v2, 2), _
+    mov ask mkdir(v2, 2), d32
+    mov ask mkdir(v2, 2), box.s
+    mov ask mkdir(v2, 2), here
+    mov ask mkdir(v2, 2), again
+    mov again, d64
+    mov ask mkdir(v2, 2) as u32, us
+    mov r_mkdir(), s
+    ask unlinkat(v1, v2, 3)
+    mov ask unlinkat(v1, v2, 3), s
+    mov ask unlinkat(v1, v2, 3), _
+    mov ask unlinkat(v1, v2, 3), d32
+    mov ask unlinkat(v1, v2, 3), box.s
+    mov ask unlinkat(v1, v2, 3), here
+    mov ask unlinkat(v1, v2, 3), again
+    mov again, d64
+    mov ask unlinkat(v1, v2, 3) as u32, us
+    mov r_unlinkat(), s
     ask exit_group(1)
 }
 function r_write { return ask write(1, v2, 3) }
@@ -684,3 +774,9 @@ function r_uname { return ask uname(v4) }
 function r_clock_gettime { return ask clock_gettime(v1, v9) }
 function r_rt_sigprocmask { return ask rt_sigprocmask(v1, v10, v11, 4) }
 function r_signalfd4 { return ask signalfd4(v1, v10, v3, 4) }
+function r_access { return ask access(v2, v1) }
+function r_kill { return ask kill(v1, 2) }
+function r_setpgid { return ask setpgid(1, v1) }
+function r_prctl { return ask prctl(v1, v6, v6, 4, v6) }
+function r_mkdir { return ask mkdir(v2, 2) }
+function r_unlinkat { return ask unlinkat(v1, v2, 3) }

@@ -1145,9 +1145,22 @@ check_lists() {             # JP10 [SEEDS]
 # ask, asks, jp10 upgrade and jp10 asks (2.0): tests/askcheck.sh, and more of it in
 # section 37.
 check_ask() {               # JP10
-    for each in results lists old blocks upgrade order report names same runs circles exit stops; do
+    for each in results lists old newer blocks upgrade order report names same runs circles exit stops; do
         why="$each: $(sh tests/askcheck.sh "$1" "$OUT/ask-check" $each 2>&1)" || return 1
     done
+}
+# The words of every error, as C has them (section 23)
+check_words() {             # JP10
+    p=$OUT/words
+    mkdir -p "$p"
+    cp tests/files/errwords.j10 "$p/"
+    why="errwords.j10 does not build"
+    "$1" build "$p/errwords.j10" > "$p/err" 2>&1 || return 1
+    writes errwords > "$p/want"
+    "$p/errwords" > "$p/got"
+    [ "$(wc -l < "$p/want")" = 134 ] || { why="tests/tools/errwords gave $(wc -l < "$p/want") lines"; return 1; }
+    why="wanted < and got >: $(diff "$p/want" "$p/got" | sed -n 2,5p)"
+    cmp -s "$p/want" "$p/got"
 }
 # print_failed (2.0): tests/printfailed.j10 ends with the number of the check that is
 # wrong; also with C, where lib/print_c.j10 is read for use print.
@@ -2540,7 +2553,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors values trap elseif calltest lists notes ask instructions loud printed again runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values trap elseif calltest lists notes ask instructions loud printed again words runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -2550,7 +2563,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; */printed_*) first=printed ;; */again_*) first=again ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; */printed_*) first=printed ;; */again_*) first=again ;; */words_*) first=words ;; */newer_*) first=ask ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
@@ -4671,6 +4684,13 @@ if cmp -s "$S9/glob.want" "$S9/glob.got"; then
 else
     bad "files: path_match agrees with fnmatch" "$(cat "$S9/build.err")" \
         "first difference on pair $(paste -d' ' "$S9/glob.want" "$S9/glob.got" | awk '$1 != $2 { print NR; exit }')"
+fi
+
+# files: the words of every error, as C has them
+if check_words "$JP10_ABS"; then
+    ok "files: error_text has C's words for every error, and \"Unknown error\" where C has none"
+else
+    bad "files: error_text has C's words" "$why"
 fi
 
 # files: path names and error words
@@ -7477,6 +7497,7 @@ section_37() {
 
 ask_parts="same:every system call but exit, by ask in every place it may stand, has the instructions 1.4 wrote for call, in all four builds
 runs:a program that asks for files, a pipe, a child and a socket; and ask and asks are still names, in all four builds
+newer:access, kill, setpgid, prctl, mkdir and unlinkat do what they say, and are refused as Linux refuses them, in all four builds
 names:a program and a library may name a function as any system call but exit, and ask still means the kernel
 exit:call exit ends a program with C and one without, and ask exit is refused where C would lose what it holds
 old:a system call without ask is refused, in a program and in a library, wherever it stands and from every command

@@ -251,3 +251,39 @@ syscall 14 rt_sigprocmask(rdi how: i32, rsi set: reads *u64, rdx old: *u64, r10 
 syscall 289 signalfd4(rdi fd: i32, rsi set: reads *u64, rdx size: i64, r10 flags: i32)
     returns rax i32
     changes rcx, r11
+
+# Processes, signals and folders, for a program that starts others and clears
+# up after them (2.0, for jp10 itself).  access says whether path may be used
+# as how says: 0 there, 4 read, 2 write, 1 run, or their sum.  kill sends a
+# signal to the process pid, or to the group -pid when pid is below 0; signal
+# 0 sends none and only says whether it could.  setpgid puts the process pid
+# in the group, 0 for itself and for a group of its own.  prctl sets one thing
+# of this process: what 1 (PR_SET_PDEATHSIG) has it sent the signal a when its
+# parent ends.  Those that what does not use are 0.
+syscall 21 access(rdi path: reads *u8, rsi how: i32)
+    returns rax i32
+    changes rcx, r11
+
+syscall 62 kill(rdi pid: i32, rsi signal: i32)
+    returns rax i32
+    changes rcx, r11
+
+syscall 109 setpgid(rdi pid: i32, rsi group: i32)
+    returns rax i32
+    changes rcx, r11
+
+syscall 157 prctl(rdi what: i32, rsi a: u64, rdx b: u64, r10 c: u64, r8 d: u64)
+    returns rax i32
+    changes rcx, r11
+
+# mkdir makes a folder; mode holds the permission bits, less what the umask
+# takes off.  unlinkat deletes a file, or a symbolic link itself, never what it
+# leads to; with 0x200 (AT_REMOVEDIR) in flags it deletes an empty folder.
+# dirfd is an open folder that path starts from, or -100 (AT_FDCWD).
+syscall 83 mkdir(rdi path: reads *u8, rsi mode: i32)
+    returns rax i32
+    changes rcx, r11
+
+syscall 263 unlinkat(rdi dirfd: i32, rsi path: reads *u8, rdx flags: i32)
+    returns rax i32
+    changes rcx, r11
