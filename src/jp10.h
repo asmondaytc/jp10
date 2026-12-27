@@ -787,6 +787,7 @@ int name_at(NameTable *t, const void *list, size_t size, size_t at, int n,
 
 typedef struct Program {
     const Source *src;
+    TokenList toks;             /* all of its tokens: names point into them */
     char *name;                 /* from "program name" or "library name" */
     int line;
     int is_library;             /* the file starts with "library name" */
