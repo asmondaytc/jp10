@@ -1390,7 +1390,7 @@ static void layout_struct(Program *prog, StructDef *s)
 static unsigned long long decimal_bits(const char *path, int line, int negative,
                                        const char *text, int bits)
 {
-    char buf[400];
+    char buf[DECIMAL_MOST + 2];         /* and a minus sign */
     unsigned long long out = 0;
 
     snprintf(buf, sizeof buf, "%s%s", negative ? "-" : "", text);

@@ -1,0 +1,7 @@
+# A decimal that is too long is read from its first 399 characters, and nothing is said.
+file read.c
+old
+            if (p - start > DECIMAL_MOST)
+new
+            if (p < start)
+end

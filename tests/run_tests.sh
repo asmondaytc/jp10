@@ -1469,6 +1469,11 @@ done
 if [ "$dec_fail" -eq 0 ] && [ "$programs" -gt 0 ]; then
     ok "decimals agree with C, bit for bit: $cases cases in $programs programs, in 3 builds"
 fi
+if check_long_decimals "$JP10"; then
+    ok "decimal constants of 399 characters, the most there may be, and a minus sign are rounded as gcc rounds them"
+else
+    bad "decimal constants of 399 characters, the most there may be, and a minus sign" "$why"
+fi
 
 # Calls between JP10 and C (stage 8): tests/tools/cagree writes each
 # program, its description file and its C functions, which become
@@ -2109,7 +2114,37 @@ check_guard() {   # JP10
         && guard_run 133 "$GUARD_WRITTEN" tests/heap/shared_written
 }
 
+# Constants as long as they may be, 399 characters and a minus sign: 1 and a half of
+# its last bit, and then zeros, or a 1 in the last place, which alone says to round up.
+# gcc reads the same ones.  (One longer is refused: tests/errors/read_decimal_*.)
+check_long_decimals() {     # JP10
+    e=$OUT/longdec
+    rm -rf "$e"
+    mkdir -p "$e"
+    awk -v dir="$e" 'BEGIN {
+        half["f64"] = "1.00000000000000011102230246251565404236316680908203125"
+        half["f32"] = "1.000000059604644775390625"
+        n["f64"] = "double"; n["f32"] = "float"
+        for (t in half) {
+            zeros = half[t]
+            while (length(zeros) < 398) zeros = zeros "0"
+            list = zeros "0, " zeros "1, -" zeros "0, -" zeros "1"
+            jp10 = jp10 sprintf("%s%s : %s[4] = { %s }\n", jp10 == "" ? "data    " : "        ", t "s", t, list)
+            if (t == "f32") gsub(/[01](,|$)/, "&f", list)
+            gsub(/,f/, "f,", list)
+            c = c sprintf("static const %s %ss[4] = { %s };\n", n[t], t, list)
+        }
+        print "program longdec\n\n" jp10 "\nfunctions\n    start()\n\ncode\nfunction start {\n    regs  rsi p : reads *f64\n          rsi q : reads *f32\n\n    lea f64s, p\n    mov ask write(1, p as reads *u8, 32), _\n    lea f32s, q\n    mov ask write(1, q as reads *u8, 16), _\n    ask exit_group(0)\n}" > dir "/longdec.j10"
+        print "#include <stdio.h>\n" c "int main(void) { fwrite(f64s, 1, 32, stdout); fwrite(f32s, 1, 16, stdout); return 0; }" > dir "/c.c"
+    }'
+    gcc -std=c99 -o "$e/c" "$e/c.c" 2> "$e/err" && "$e/c" > "$e/want" && [ "$(wc -c < "$e/want")" = 48 ] \
+        || { why="constants of 399 characters: no answer from gcc: $(head -1 "$e/err")"; return 1; }
+    $1 build "$e/longdec.j10" 2> "$e/err" || { why="constants of 399 characters are refused: $(cut -c1-200 "$e/err" | head -1)"; return 1; }
+    "$e/longdec" > "$e/got"
+    cmp -s "$e/got" "$e/want" || { why="constants of 399 characters are not what gcc makes of them: $(cmp "$e/got" "$e/want" 2>&1 | sed 's/.*: //')"; return 1; }
+}
 check_decimals() {   # JP10: decimals against C, and decimal printing (stage 8)
+    check_long_decimals "$1" || return 1
     i=1
     while [ -f "$OUT/dec/dec$i.j10" ]; do
         $1 build "$OUT/dec/dec$i.j10" 2> /dev/null || { why="decimal program $i does not build"; return 1; }

@@ -1,0 +1,2 @@
+tests/errors/read_decimal_400.j10:4: error: this decimal has 400 characters, and the limit is 399
+    Write it with fewer digits: 17 significant digits are enough for any f64.
