@@ -254,7 +254,7 @@ done
 fake gcc 'exit 1'
 "$JP10" header --again "$D/part/ctypes.j10" > "$D/said" 2>&1
 status=$?
-if [ $status = 1 ] && [ ! -e "$D/part/ctypes.j10.new" ] && [ -s "$D/ctypes.old" ] && cmp -s "$D/part/ctypes.j10" "$D/ctypes.old" && [ -z "$(ls -A "$D/tmp")" ]; then
+if [ $status = 1 ] && [ -z "$(find "$D/part" -name '.jp10-*')" ] && [ -s "$D/ctypes.old" ] && cmp -s "$D/part/ctypes.j10" "$D/ctypes.old" && [ -z "$(ls -A "$D/tmp")" ]; then
     pass "jp10 header --again that fails leaves the old file, and no new one"
 else
     fail "jp10 header --again that fails leaves the old file, and no new one" "status $status" "$(ls -A "$D/part" "$D/tmp")" "$(head -3 "$D/said")"

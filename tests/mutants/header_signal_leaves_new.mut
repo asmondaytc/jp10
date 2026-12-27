@@ -1,7 +1,7 @@
-# A signal that stops jp10 header --again leaves half a FILE.new.
-file main.c
+# A signal that stops jp10 header --again leaves half a new file.
+file common.c
 old
-                half_written(tmp);
+            half_written(*name);
 new
-                half_written(NULL);
+            half_written(NULL);
 end

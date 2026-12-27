@@ -85,6 +85,10 @@ void hold_stop_signals(int hold);
 void catch_stops(void (*clean)(void));
 void half_written(const char *path);
 
+/* A new file in the folder of PATH, open for writing, under a name no file
+ * has; -1 if it cannot be made.  It is half_written's, and for a rename. */
+int file_beside(const char *path, int mode, char **name);
+
 /* A folder of COMMAND's own in TMPDIR, jp10-COMMAND-XXXXXX, one in a run.
  * It goes when jp10 ends, on every way out, unless keep_own_folder. */
 const char *own_folder(const char *command);

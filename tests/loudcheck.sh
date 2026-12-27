@@ -198,25 +198,36 @@ cp made.j10 before.j10
 "$jp10" header --again made.j10 > /dev/full 2> err
 is "header --again, which prints nothing" "0 " "$? $(cat err)"
 cmp -s made.j10 before.j10 || wrong "header --again changed the file"
-# A made.j10.new that is there and cannot be written is the user's, and stays: a
-# read-only file (not for root, who may write it), and a folder.
-for kind in file folder; do
-    if [ $kind = file ]; then
-        echo mine > made.j10.new
-        chmod 444 made.j10.new
-        [ ! -w made.j10.new ] || { rm -f made.j10.new; continue; }
-    else
-        mkdir made.j10.new
-    fi
-    before=$(ls -ld made.j10.new)
-    "$jp10" header --again made.j10 > said 2>&1
-    is "header --again beside a $kind made.j10.new it cannot write" "1 jp10: error: cannot write made.j10.new
-    Check that you can write to that folder." "$? $(cat said)"
-    [ "$(ls -ld made.j10.new 2> /dev/null)" = "$before" ] || wrong "header --again took away the user's made.j10.new, a $kind"
-    [ $kind = folder ] || [ "$(cat made.j10.new)" = mine ] || wrong "header --again wrote in the user's made.j10.new"
-    cmp -s made.j10 before.j10 || wrong "header --again changed the file, though it could not write the new one"
+# A made.j10.new is the user's: never opened, written or removed, whatever it is.
+# (A pipe that nobody reads would hold up whoever opens it.)
+echo mine > target
+for kind in "a file" "a link" "a pipe" "a file for reading only" "a folder"; do
+    case $kind in
+        "a file") echo mine > made.j10.new ;;
+        "a link") ln -s target made.j10.new ;;
+        "a pipe") mkfifo made.j10.new ;;
+        "a file for reading only") echo mine > made.j10.new; chmod 444 made.j10.new ;;
+        "a folder") mkdir made.j10.new ;;
+    esac
+    before=$(ls -lid made.j10.new target)
+    echo "# an old line" >> made.j10
+    timeout -k 5 20 "$jp10" header --again made.j10 > said 2>&1
+    is "header --again beside $kind made.j10.new" "0 " "$? $(cat said)"
+    [ "$(ls -lid made.j10.new target 2>&1)" = "$before" ] || wrong "header --again touched the user's made.j10.new, $kind"
+    [ ! -f made.j10.new ] || [ "$(cat made.j10.new)" = mine ] || wrong "header --again wrote in the user's made.j10.new, $kind"
+    cmp -s made.j10 before.j10 || wrong "header --again did not make the file again beside $kind"
     rm -rf made.j10.new
 done
+# A folder it may not write in (root may in all)
+if [ "$(id -u)" != 0 ]; then
+    chmod a-w .
+    said=$("$jp10" header --again made.j10 2>&1)
+    status=$?
+    chmod u+w .
+    is "header --again in a folder for reading only" "1 jp10: error: cannot write made.j10
+    Check that you can write to that folder." "$status $said"
+    cmp -s made.j10 before.j10 || wrong "header --again changed the file in a folder for reading only"
+fi
 # Only the first write fails, and there is room again for the rest: a part in the
 # middle is lost, and that is a failure too.
 if command -v strace > /dev/null 2>&1; then
@@ -233,11 +244,19 @@ if command -v strace > /dev/null 2>&1; then
     seq 400 | sed 's/.*/#define NUMBER_& &/' >> made.h
     "$jp10" header made made.h > made.j10 || wrong "header: $?"
     cp made.j10 before.j10
-    first -P "$PWD/made.j10.new" "$jp10" header --again made.j10 > said 2>&1
+    # (its name has the process's number in it, so strace is given those that come
+    # next, and it is tried again when others took them all)
+    for try in 1 2 3 4 5; do
+        last=$(cut -d' ' -f5 /proc/loadavg)
+        first $(seq -f "-P $PWD/.jp10-%016.0f000" $((last + 1)) $((last + 300))) "$jp10" header --again made.j10 > said 2>&1
+        status=$?
+        ! grep -q INJECTED trace || break
+    done
+    grep -q INJECTED trace || wrong "header --again: strace did not find its new file"
     is "header --again, when a first write fails" "1 jp10: error: cannot write made.j10
-    Check that you can write to that folder." "$? $(cat said)"
+    Check that you can write to that folder." "$status $(cat said)"
     cmp -s made.j10 before.j10 || wrong "header --again changed the file, though a write failed"
-    [ ! -e made.j10.new ] || wrong "header --again leaves its new file"
+    [ -z "$(find . -name '.jp10-*')" ] || wrong "header --again leaves its new file"
 else
     echo "skip: a first write that fails, with room for the rest"
 fi

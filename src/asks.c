@@ -338,7 +338,7 @@ static int replace_file(const char *path, const Text *t)
     char *target = realpath(path, NULL), *folder, *made, *slash;
     size_t done = 0;
     struct stat st;
-    int fd, i, ok;
+    int fd, ok;
 
     if (target == NULL || stat(target, &st) != 0 || !S_ISREG(st.st_mode))
         return 0;
@@ -350,18 +350,7 @@ static int replace_file(const char *path, const Text *t)
     folder = xstrdup(target);
     slash = strrchr(folder, '/');       /* realpath gives one */
     slash[1] = '\0';
-    made = xmalloc(strlen(folder) + 40);
-    catch_stops(NULL);
-    for (i = 0, fd = -1; fd < 0 && i < 1000; i++) {
-        sprintf(made, "%s.jp10-%019ld", folder, (long)getpid() * 1000 + i);
-        hold_stop_signals(1);
-        fd = open(made, O_WRONLY | O_CREAT | O_EXCL, 0600);
-        if (fd >= 0)
-            half_written(made);
-        hold_stop_signals(0);
-        if (fd < 0 && errno != EEXIST)
-            return 0;
-    }
+    fd = file_beside(target, 0600, &made);
     if (fd < 0)
         return 0;
     ok = same_access(fd, &st);

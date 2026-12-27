@@ -1,0 +1,12 @@
+# jp10 header --again writes to FILE.new, which may be a file of the user's.
+file main.c
+old
+            fd = file_beside(argv[3], 0666, &tmp);
+new
+            tmp = join(argv[3], "", ".new");
+            {
+                FILE *f = fopen(tmp, "w");
+
+                fd = f == NULL ? -1 : dup(fileno(f));
+            }
+end

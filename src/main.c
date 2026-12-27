@@ -1113,25 +1113,21 @@ int main(int argc, char **argv)
          * installed, from its "# Made by:" line */
         if (argc == 4 && strcmp(argv[2], "--again") == 0) {
             char *words[4], *tmp;
-            int nwords = made_by(argv[3], words), opened;
+            int nwords = made_by(argv[3], words), fd;
 
             if (nwords < 2)
                 error_plain("%s was not written by jp10 header\nIt has no \"# Made by: jp10 "
                             "header ...\" line near its top, so there is nothing to make again.",
                             argv[3]);
-            tmp = join(argv[3], "", ".new");
-            catch_stops(NULL);
-            atexit(remove_half_again);
-            /* What is there and cannot be written is not ours to remove. */
-            hold_stop_signals(1);
-            opened = freopen(tmp, "w", stdout) != NULL;
-            if (opened) {
-                half_written(tmp);
+            /* under a name of its own, so that no file of the user's is touched */
+            fd = file_beside(argv[3], 0666, &tmp);
+            if (fd >= 0) {
                 half_again = tmp;
+                atexit(remove_half_again);
             }
-            hold_stop_signals(0);
-            if (!opened)
-                error_plain("cannot write %s\nCheck that you can write to that folder.", tmp);
+            if (fd < 0 || dup2(fd, 1) < 0)
+                error_plain("cannot write %s\nCheck that you can write to that folder.", argv[3]);
+            close(fd);
             jp10_header(words[0], words[1], nwords == 3 ? words[2] : NULL, decl_path);
             output_done();
             if ((ferror(stdout) | fclose(stdout)) || rename(tmp, argv[3]) != 0) {
