@@ -1,0 +1,27 @@
+# errwords: error_text for -1 to -134, a line for each: the number and the words.
+# tests/tools/errwords.c writes the same from C's strerror.
+program errwords
+use print
+use heap
+use files
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+          rax e : i64
+          rcx w : reads *u8
+
+    mov 1, n
+    loop {
+        mov n, e
+        neg e
+        mov error_text(e), w
+        call print(n, " ", w, "\n")
+        inc n
+        cmp 134, n
+    } jle
+    call exit(0)
+}

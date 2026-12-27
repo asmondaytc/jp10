@@ -106,6 +106,8 @@
 /tests/files/fileops
 /tests/files/globcheck
 /tests/files/paths
+/tests/files/errwords
+/tests/files/twoprocs
 /tests/sort/sortcheck
 /tests/sort/sortbad
 /tests/strbuf/strbufdrive
@@ -138,6 +140,7 @@
 /tests/tools/mdref
 /tests/tools/mdplaces
 /tests/tools/stopat
+/tests/tools/errwords
 /tests/tools/mdpress
 /tests/tools/mdedits
 /tests/tools/mdacts

@@ -140,7 +140,8 @@ cmp -s made.j10 before.j10 || wrong "header --again changed the file"
 # Only the first write fails, and there is room again for the rest: a part in the
 # middle is lost, and that is a failure too.
 if command -v strace > /dev/null 2>&1; then
-    first() { strace -qq -o trace -e trace=write -e inject=write:error=ENOSPC:when=1 "$@"; }
+    # (-f: the process that writes may be a child of the one started)
+    first() { strace -f -qq -o trace -e trace=write -e inject=write:error=ENOSPC:when=1 "$@"; }
     first "$jp10" asm long.j10 > part 2> err
     is "a first write that fails" "1 $lost" "$? $(cat err)"
     [ -s part ] || wrong "every write failed, not only the first"

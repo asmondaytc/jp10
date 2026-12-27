@@ -1,0 +1,7 @@
+# prctl takes its last argument in the wrong register.
+file lib/syscalls.j10
+old
+r10 c: u64, r8 d: u64)
+new
+r10 c: u64, r9 d: u64)
+end

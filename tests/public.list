@@ -107,6 +107,7 @@ lib/files.j10	function path_base(rdi: reads *u8) returns rax: reads *u8 changes 
 lib/files.j10	function path_dir_length(rdi: reads *u8) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/files.j10	function path_match(rdi: reads *u8, rsi: reads *u8) returns rax: i32 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/files.j10	function error_text(rdi: i64) returns rax: reads *u8 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/files.j10	note 2026-12-26 error_text
 lib/hash.j10	struct Hash { v1: u64, v2: u64, v3: u64, v4: u64, total: i64, kept: i64, rest: u8[32] }
 lib/hash.j10	function hash_bytes(rdi: reads *u8, rsi: i64) returns rax: u64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/hash.j10	function hash_start(rdi: *Hash) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11

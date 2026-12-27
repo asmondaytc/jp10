@@ -1,0 +1,8 @@
+# error_text gives the words of the next error.
+file lib/files.j10
+old
+    dec e
+    mov words[e], words_of
+new
+    mov words[e], words_of
+end

@@ -1,0 +1,7 @@
+# error_text has no words for the last error.
+file lib/files.j10
+old
+    if e < 1 || e > NERRORS {
+new
+    if e < 1 || e >= NERRORS {
+end

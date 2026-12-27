@@ -71,9 +71,13 @@
 #  37. ask and asks, jp10 upgrade and jp10 asks
 #  38. jp10 instructions
 
+# Which of them run and in which order: JP10_SECTIONS, JP10_FIRST and JP10_GO_ON,
+# below.  The run stops after the first section with a failure.
+
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 FORTIFY='-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2'     # for every C tool, as in the Makefile
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
+JP10_GIVEN=$JP10
 case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac    # for a test in another folder
 
 # How many things run at once where they can (the broken copies, the
@@ -218,30 +222,54 @@ enough() {
     fi
 }
 
-# section NUMBER: a section starts (and the one before it ends).  Is it one
-# of those to run?  JP10_SECTIONS="11 18" runs only those, and what they need.
-SECTIONS=""
-for n in $JP10_SECTIONS; do
-    case $n in
-        3) SECTIONS="$SECTIONS 1 3" ;;
-        8|22) SECTIONS="$SECTIONS 5 $n" ;;
-        12) SECTIONS="$SECTIONS 5 9 10 11 12" ;;
-        *) SECTIONS="$SECTIONS $n" ;;
-    esac
-done
-SECTIONS=$(echo $(printf '%s\n' $SECTIONS | sort -nu))
-section() {
-    section_end
-    if [ -n "$SECTIONS" ]; then
-        case " $SECTIONS " in *" $1 "*) ;; *) return 1 ;; esac
-    fi
+# --- Which sections run, and in which order ----------------------------
+#
+# Each section is a function, section_1 and so on, and they are called one after
+# another at the end of this file.  Never two at once: they use the same names in
+# tests/out.
+#   JP10_SECTIONS="11 18"   only those, and what they need
+#   JP10_FIRST="7 36"       those before the others: the ones a change touches
+#   JP10_GO_ON=1            goes on after a section with a failure; otherwise the
+#                           run stops there, as it cannot pass any more
+# Those that failed last time come before all others.  They are in the git directory
+# of this folder, so each worktree has its own; without git nothing is remembered.
+# Only ./jp10 itself counts there, and only a run in full takes a section out of it.
+FAILED=
+if [ -e .git ] && [ "$JP10_GIVEN" = ./jp10 ] && FAILED=$(git rev-parse --git-dir 2> /dev/null); then
+    FAILED=$FAILED/jp10-failed-sections
+fi
+SECTIONS_ALL=$(echo $(sed -n 's/^section_\([0-9][0-9]*\)() {$/\1/p' tests/run_tests.sh))
+sections_failed=""
+[ -n "$FAILED" ] && [ -f "$FAILED" ] && sections_failed=$(echo $(cat "$FAILED"))
+SECTIONS=$(sh tests/order.sh list "$SECTIONS_ALL" "$JP10_SECTIONS" "$sections_failed" "$JP10_FIRST") || exit 2
+# (whatever the order, not one is left out)
+if [ -z "$SECTIONS" ] || { [ -z "$JP10_SECTIONS" ] \
+        && [ "$(printf '%s\n' $SECTIONS | sort -n)" != "$(printf '%s\n' $SECTIONS_ALL | sort -n)" ]; }; then
+    echo "run_tests.sh: tests/order.sh gave '$SECTIONS', and the sections are $SECTIONS_ALL"
+    exit 1
+fi
+[ -z "$sections_failed$JP10_FIRST" ] || echo "sections: $SECTIONS (failed last time: ${sections_failed:-none}; JP10_FIRST: ${JP10_FIRST:-none})"
+
+section_remember() {        # failed|passed SECTION
+    [ -n "$FAILED" ] || return 0
+    [ "$1" = passed ] && { [ $QUICK = 1 ] || [ ! -f "$FAILED" ]; } && return 0
+    sh tests/order.sh "$1" "$FAILED" "$2" || echo "note  $FAILED could not be written"
+}
+
+section() {     # NUMBER: runs it; false if something in it failed
     section_now=$1
     section_from=$((pass + fail + skipped + stands))
+    section_fails=$fail
     section_want=$(count_of "$1")
-    return 0
+    section_$1
+    section_end
+    if [ $fail -gt $section_fails ]; then
+        section_remember failed "$1"
+        return 1
+    fi
+    section_remember passed "$1"
 }
 section_end() {
-    [ -n "$section_now" ] || return 0
     section_ran=$((pass + fail + skipped + stands - section_from))
     [ -f "$HUNG.watched" ] || echo "tests/tools/timelimit did not start $(cat "$HUNG.err")" >> "$HELPERS"
     if [ -s "$HELPERS" ]; then
@@ -374,6 +402,7 @@ untested() {        # WHAT DIR [ITS_OUTPUT]: says so, and is true, if the copy i
 # ends there.  (In a subshell only that ends, and then the run at the end of
 # the section.)
 gave_up() {
+    section_remember failed "$section_now"
     echo
     echo "$HUNG_ENOUGH programs hung, so the tests stop here:"
     cat "$HUNG.all"
@@ -455,7 +484,7 @@ have pkg-config && HAVE_PKG=yes
 # ------------------------------------------------------------------
 # 1. Programs that run
 # ------------------------------------------------------------------
-if section 1; then
+section_1() {
 
 # run_program NAME STATUS: build tests/NAME.j10, run it, and compare its
 # output with tests/NAME.expected, byte for byte.
@@ -581,12 +610,12 @@ for kind in normal junk check; do
             "$(cat "$OUT/items.err")"
     fi
 done
-fi      # section 1
+}       # section 1
 
 # ------------------------------------------------------------------
 # 2. jp10 run and jp10 asm
 # ------------------------------------------------------------------
-if section 2; then
+section_2() {
 
 $JP10 run tests/hello.j10 > "$OUT/run.out"
 status=$?
@@ -631,12 +660,12 @@ if cmp -s "$OUT/hello.asm" tests/hello.asm.expected; then
 else
     bad "jp10 asm shows hello as expected" "$(diff tests/hello.asm.expected "$OUT/hello.asm")"
 fi
-fi      # section 2
+}       # section 2
 
 # ------------------------------------------------------------------
 # 3. gdb
 # ------------------------------------------------------------------
-if section 3; then
+section_3() {
 
 if [ $HAVE_GDB = no ]; then
     skip "gdb: source lines, stepping and the call stack (section 3)" "$NEED_GDB" 29
@@ -729,12 +758,12 @@ else
     bad "greet builds" "$(cat "$OUT/greet.err")"
 fi
 fi      # gdb
-fi      # section 3
+}       # section 3
 
 # ------------------------------------------------------------------
 # 4. Each kind of line becomes the assembly chapter 4 says
 # ------------------------------------------------------------------
-if section 4; then
+section_4() {
 
 # The lines of tests/forms/*.j10 carry the expected assembly in #=
 # comments, written by hand from the tables of chapter 4.
@@ -748,7 +777,7 @@ for src in tests/forms/*.j10; do
         bad "$short" "$(cat "$OUT/forms.out")"
     fi
 done
-fi      # section 4
+}       # section 4
 
 # Starting values for structs, and for one reads *u8 (tests/values).
 # The assembly of FILE.j10 there: what as is given, and nothing left out.
@@ -1116,9 +1145,22 @@ check_lists() {             # JP10 [SEEDS]
 # ask, asks, jp10 upgrade and jp10 asks (2.0): tests/askcheck.sh, and more of it in
 # section 37.
 check_ask() {               # JP10
-    for each in results lists old blocks upgrade order report names same runs circles exit stops; do
+    for each in results lists old newer blocks upgrade order report names same runs circles exit stops; do
         why="$each: $(sh tests/askcheck.sh "$1" "$OUT/ask-check" $each 2>&1)" || return 1
     done
+}
+# The words of every error, as C has them (section 23)
+check_words() {             # JP10
+    p=$OUT/words
+    mkdir -p "$p"
+    cp tests/files/errwords.j10 "$p/"
+    why="errwords.j10 does not build"
+    "$1" build "$p/errwords.j10" > "$p/err" 2>&1 || return 1
+    writes errwords > "$p/want"
+    "$p/errwords" > "$p/got"
+    [ "$(wc -l < "$p/want")" = 134 ] || { why="tests/tools/errwords gave $(wc -l < "$p/want") lines"; return 1; }
+    why="wanted < and got >: $(diff "$p/want" "$p/got" | sed -n 2,5p)"
+    cmp -s "$p/want" "$p/got"
 }
 # print_failed (2.0): tests/printfailed.j10 ends with the number of the check that is
 # wrong; also with C, where lib/print_c.j10 is read for use print.
@@ -1303,7 +1345,7 @@ check_calltest() {          # JP10
 # ------------------------------------------------------------------
 # 5. Agreement with C
 # ------------------------------------------------------------------
-if section 5; then
+section_5() {
 
 # tests/tools/agree writes the programs and works out every answer in C;
 # each program exits with the number of the first case that disagrees.
@@ -1729,7 +1771,7 @@ if [ $HAVE_GDB = yes ]; then
 else
     skip "gdb: a breakpoint on an else if stops once, at its test, and next shows each test" "$NEED_GDB"
 fi
-fi      # section 5
+}       # section 5
 
 # Things deep in each other: 1,000 are an ordinary program, 5,000 the most there
 # may be, and more gets its message, with the 8 MB of stack Linux gives.  And
@@ -1857,7 +1899,7 @@ END
 # ------------------------------------------------------------------
 # 6. One failing program per error
 # ------------------------------------------------------------------
-if section 6; then
+section_6() {
 
 # Each tests/errors/NAME.j10 has its exact message in NAME.expected.
 # If NAME.syscalls exists, it is used as the declarations file.
@@ -1898,12 +1940,12 @@ fi
 
 what="5,000 blocks, sums, tests, constants or structs in each other, a message for more, and 18 loops in no time"
 if check_deep "$JP10"; then ok "$what"; else bad "$what" "$why"; fi
-fi      # section 6
+}       # section 6
 
 # ------------------------------------------------------------------
 # 7. Warnings: printed, and the program still builds
 # ------------------------------------------------------------------
-if section 7; then
+section_7() {
 
 for src in tests/warnings/*.j10; do
     name=${src%.j10}
@@ -1930,7 +1972,7 @@ else
     bad "functions that call each other: what their lists do not need" "$why"
 fi
 
-fi      # section 7
+}       # section 7
 
 # ------------------------------------------------------------------
 # Checks used both here and on the broken copies of section 12.  Each
@@ -2358,7 +2400,7 @@ check_arguments() {
 # ------------------------------------------------------------------
 # 8. The test-only build: the same results with junk in registers
 # ------------------------------------------------------------------
-if section 8; then
+section_8() {
 
 if check_runs "$JP10"; then
     ok "the programs that run give the same results in the test build"
@@ -2381,12 +2423,12 @@ done
 if [ "$agree_fail" -eq 0 ]; then
     ok "agreement with C in the test build too, $agree_programs programs"
 fi
-fi      # section 8
+}       # section 8
 
 # ------------------------------------------------------------------
 # 9. The register check in both directions
 # ------------------------------------------------------------------
-if section 9; then
+section_9() {
 
 mkdir -p "$OUT/paths"
 if counts=$(tests/tools/pathcheck "$OUT/paths" $PATH_PROGRAMS) && [ -n "$counts" ]; then
@@ -2398,12 +2440,12 @@ if counts=$(tests/tools/pathcheck "$OUT/paths" $PATH_PROGRAMS) && [ -n "$counts"
 else
     bad "the path check programs are written"
 fi
-fi      # section 9
+}       # section 9
 
 # ------------------------------------------------------------------
 # 10. Contracts kept
 # ------------------------------------------------------------------
-if section 10; then
+section_10() {
 
 mkdir -p "$OUT/contracts"
 writes contract "$OUT/contracts" $CONTRACT_PROGRAMS
@@ -2412,12 +2454,12 @@ if check_contracts "$JP10"; then
 else
     bad "contracts kept" "$why"
 fi
-fi      # section 10
+}       # section 10
 
 # ------------------------------------------------------------------
 # 11. Arguments loaded in a safe order
 # ------------------------------------------------------------------
-if section 11; then
+section_11() {
 
 mkdir -p "$OUT/args"
 ARG_PROGRAMS=$(numbers argorder "$OUT/args")
@@ -2433,12 +2475,12 @@ if check_jumps $JP10; then
 else
     bad "jumps leaving a loop" "$why"
 fi
-fi      # section 11
+}       # section 11
 
 # ------------------------------------------------------------------
 # 12. Broken copies of jp10 are caught
 # ------------------------------------------------------------------
-if section 12; then
+section_12() {
 
 # jp10 learn (after stage 9), quickly, for the broken copies: what it writes
 # for eight lessons and the C library calls (only with gcc $LEARN_GCC, which
@@ -2511,7 +2553,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors values trap elseif calltest lists notes ask instructions loud printed again runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values trap elseif calltest lists notes ask instructions loud printed again words runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -2521,7 +2563,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; */printed_*) first=printed ;; */again_*) first=again ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; */printed_*) first=printed ;; */again_*) first=again ;; */words_*) first=words ;; */newer_*) first=ask ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
@@ -2579,10 +2621,17 @@ run_mutant() {   # MUT ROOT
     fi
 }
 
+# After a copy that failed no more are started: the run stops here anyway.
+mutant_stop() {     # FOLDER NUMBER
+    [ "$JP10_GO_ON" = 1 ] || ! grep -q '^FAIL  ' "$1/$2.out" || : > "$1/stop"
+}
+
 # Which broken copies run: every one, or in the quick run those of what
 # changed since the last commit (the file a copy breaks, or the copy itself)
 mutants=""
-if [ $QUICK = 1 ] && git rev-parse --git-dir > /dev/null 2>&1; then
+# (.git: in a copy without it, git would answer for a folder above, as for one that
+# tests/sabotage.sh makes)
+if [ $QUICK = 1 ] && [ -e .git ] && git rev-parse --git-dir > /dev/null 2>&1; then
     changed=$( (git diff --name-only HEAD; git ls-files --others --exclude-standard) 2> /dev/null)
     for mut in tests/mutants/*.mut; do
         f=$(sed -n 's/^file //p' "$mut" | head -1)
@@ -2624,8 +2673,10 @@ if [ "$JOBS" -gt 1 ] && [ "$nmut" -gt 1 ]; then
             k=0
             for mut in $mutants; do
                 k=$((k + 1))
+                [ -f "$ROOT/$OUT/mutres/stop" ] && break
                 mkdir "$ROOT/$OUT/mutres/$k.taken" 2> /dev/null || continue
                 run_mutant "$mut" "$ROOT" > "$ROOT/$OUT/mutres/$k.out" 2>&1
+                mutant_stop "$ROOT/$OUT/mutres" $k
             done
         ) &
         s=$((s + 1))
@@ -2635,12 +2686,16 @@ else
     k=0
     for mut in $mutants; do
         k=$((k + 1))
+        [ -f "$OUT/mutres/stop" ] && break
         (run_mutant "$mut" "$ROOT") > "$OUT/mutres/$k.out" 2>&1     # counted below
+        mutant_stop "$OUT/mutres" $k
     done
 fi
 k=0
+mutants_left=0
 for mut in $mutants; do
     k=$((k + 1))
+    [ -f "$OUT/mutres/$k.out" ] || { mutants_left=$((mutants_left + 1)); continue; }
     cat "$OUT/mutres/$k.out"
     pass=$((pass + $(grep -c '^pass  ' "$OUT/mutres/$k.out")))
     fail=$((fail + $(grep -c '^FAIL  ' "$OUT/mutres/$k.out")))
@@ -2650,13 +2705,17 @@ for mut in $mutants; do
   - \1\
       it needs \2/p' "$OUT/mutres/$k.out")"
 done
+if [ -f "$OUT/mutres/stop" ] && [ $mutants_left -gt 0 ]; then
+    echo "note  $mutants_left broken copies did not run, as one before them failed"
+    section_want=$((section_want - mutants_left))
+fi
 rm -rf "$OUT/work"
-fi      # section 12
+}       # section 12
 
 # ------------------------------------------------------------------
 # 13. Errors from the jp10 command itself
 # ------------------------------------------------------------------
-if section 13; then
+section_13() {
 
 # The two limits on memory, above: how many at once, and each translator's.
 printf 'MemTotal: 32000000 kB\nMemAvailable: 9000000 kB\n' > "$OUT/meminfo"
@@ -2906,6 +2965,20 @@ command_error "--check with the check command" 1 \
     Write it as: jp10 build --check FILE" \
     -- $JP10 check --check tests/hello.j10
 
+# tests/loudcheck.sh also lets a write fail when a child of what it started does the
+# writing, as self/check's does (docs/papers/drop-c.md).
+printf '#!/bin/sh\n"%s" "$@"\nexit $?\n' "$JP10_ABS" > "$OUT/guarded"
+chmod +x "$OUT/guarded"
+if ! have strace; then
+    skip "a write that fails in a child of the command (section 13)" "strace (Debian and Ubuntu: apt install strace)"
+elif [ ! -w /dev/full ]; then
+    skip "a write that fails in a child of the command (section 13)" "/dev/full"
+elif said=$(sh tests/loudcheck.sh "$PWD/$OUT/guarded" "$OUT/loud-child" 2>&1); then
+    ok "a write that fails is seen when a child of the command does the writing"
+else
+    bad "a write that fails is seen when a child of the command does the writing" "$said"
+fi
+
 # What jp10 prints is written, or it says so and does not end with 0.
 said=$(sh tests/loudcheck.sh "$JP10_ABS" "$OUT/loud" 2>&1)
 status=$?
@@ -2917,12 +2990,41 @@ case $status$said in
     *) bad "every command that writes reports a write that failed" "$said" ;;
 esac
 [ -z "$late" ] || skip "$late (section 13)" "strace (Debian and Ubuntu: apt install strace)" 0
-fi      # section 13
+
+# tests/order.sh, which says in which order these sections run
+order_is() {        # ONLY FAILED FIRST WANTED
+    got=$(sh tests/order.sh list "1 2 3 5 8 9 10 11 12 13 22" "$1" "$2" "$3" 2>&1)
+    [ "$got" = "$4" ] || order_bad="$order_bad
+only '$1', failed '$2', first '$3': $got"
+}
+order_bad=""
+order_is "" "" "" "1 2 3 5 8 9 10 11 12 13 22"
+order_is "" "13 9" "22 2" "13 9 5 22 2 1 3 8 10 11 12"
+order_is "" "12" "3" "5 9 10 11 12 1 3 2 8 13 22"
+order_is "" "99 2 2" "2" "2 1 3 5 8 9 10 11 12 13 22"
+order_is "3 13" "9 13" "" "13 1 3"
+order_is "12" "" "11" "11 5 9 10 12"
+order_is "2 15" "" "" "order.sh: JP10_SECTIONS: there is no section 15"
+order_is "" "" "15" "order.sh: JP10_FIRST: there is no section 15"
+order_is "2" "" "3" "order.sh: JP10_FIRST has section 3, and JP10_SECTIONS does not"
+rm -f "$OUT/failed-list"
+for each in "failed 12:12" "failed 7:7 12" "failed 12:7 12" "passed 2:7 12" "passed 12:7" "passed 7:"; do
+    sh tests/order.sh ${each%% *} "$OUT/failed-list" $(echo "${each#* }" | cut -d: -f1)
+    got=$(echo $(cat "$OUT/failed-list"))
+    [ "$got" = "${each#*:}" ] || order_bad="$order_bad
+$each: the file has '$got'"
+done
+if [ -z "$order_bad" ]; then
+    ok "the order of the sections: those that failed, those given, the rest, each after what it needs; and what failed is remembered"
+else
+    bad "the order of the sections" "$order_bad"
+fi
+}       # section 13
 
 # ------------------------------------------------------------------
 # 14. --check
 # ------------------------------------------------------------------
-if section 14; then
+section_14() {
 
 # Each tests/checks/NAME.j10 is built with --check.  If NAME.expected
 # holds a message, the program must stop with it on stderr and status
@@ -2980,12 +3082,12 @@ if [ "$pushes" -gt 0 ] && [ "$pushes" -eq "$pops" ]; then
 else
     bad "--check keeps the flags around each test" "$pushes pushfq, $pops popfq"
 fi
-fi      # section 14
+}       # section 14
 
 # ------------------------------------------------------------------
 # 16. The print and strings libraries
 # ------------------------------------------------------------------
-if section 16; then
+section_16() {
 
 # print: tests/tools/printagree writes prints and eprints of random and
 # edge values of every type, with width, hex and char, from every
@@ -3120,12 +3222,12 @@ if have strace; then
 else
     skip "print, when a signal interrupts its writes (section 16)" "strace (Debian and Ubuntu: apt install strace)"
 fi
-fi      # section 16
+}       # section 16
 
 # ------------------------------------------------------------------
 # 17. bits, from docs/getting-started.md
 # ------------------------------------------------------------------
-if section 17; then
+section_17() {
 
 # bits_case ARGUMENT STATUS OUTPUT: what bits prints, on its standard
 # output and standard error together, and its status.
@@ -3148,12 +3250,12 @@ if jbuild normal tests/bits.j10 2> "$OUT/bits.err"; then
 else
     bad "bits builds" "$(cat "$OUT/bits.err")"
 fi
-fi      # section 17
+}       # section 17
 
 # ------------------------------------------------------------------
 # 18. The code in docs/
 # ------------------------------------------------------------------
-if section 18; then
+section_18() {
 
 # tests/tools/doccheck sorts every code block of docs/*.md.  A whole
 # program is built and run as docs/examples/run.txt says, and its output
@@ -3310,12 +3412,12 @@ if [ -z "$unseen" ]; then
 else
     bad "docs: each wrong program is shown in ai-start.md" "not:$unseen"
 fi
-fi      # section 18
+}       # section 18
 
 # ------------------------------------------------------------------
 # 19. jp10 regs and jp10 names, for the editor (stage 6)
 # ------------------------------------------------------------------
-if section 19; then
+section_19() {
 
 # Every program here that checks, line by line: a line that reads a name
 # must be refused exactly where jp10 regs says the name has no value, and
@@ -3438,12 +3540,12 @@ if grep -q 'mov 7, c' "$OUT/asm-text.out"; then
 else
     bad "jp10 asm --text lists the unsaved text" "$(head -5 "$OUT/asm-text.out")"
 fi
-fi      # section 19
+}       # section 19
 
 # ------------------------------------------------------------------
 # 20. The editor (stage 6)
 # ------------------------------------------------------------------
-if section 20; then
+section_20() {
 
 # notty, the editor's helper for F9 on a full-screen program, builds
 # (into tests/out: nothing is written beside the plugin).
@@ -3496,12 +3598,12 @@ for kind in alone x11; do
     [ -n "$what" ] && bad "$label: $what" "$detail"
     grep -q '^pass \|^FAIL \|^skip ' "$file" || echo "the $label's tests gave no result" >> "$HELPERS"
 done
-fi      # section 20
+}       # section 20
 
 # ------------------------------------------------------------------
 # 21. Stage 7: several files, the libraries, tac, the heap, term
 # ------------------------------------------------------------------
-if section 21; then
+section_21() {
 
 # --- Programs of several files: the library rules (chapter 5) ---------
 
@@ -3912,12 +4014,12 @@ else
     bad "term output goes out together" "writes: $writes" "$(tail -c 300 "$OUT/term.out")"
 fi
 fi      # gdb
-fi      # section 21
+}       # section 21
 
 # ------------------------------------------------------------------
 # 22. Stage 8: stats against the same program in C
 # ------------------------------------------------------------------
-if section 22; then
+section_22() {
 
 # The files: random numbers written every way str_to_f64 takes them, big
 # enough that lines cross read's 65536-byte chunks; and the edges: no
@@ -4420,12 +4522,12 @@ command_error "jp10 header with a header gcc cannot find" 1 \
 "jp10: error: gcc cannot find no/such_header.h
     Give it as you would #include it, such as SDL2/SDL.h, and the pkg-config name if it has one." \
     -- $JP10 header nope no/such_header.h
-fi      # section 22
+}       # section 22
 
 # ------------------------------------------------------------------
 # 23. Stage 9: the everyday libraries, written in JP10
 # ------------------------------------------------------------------
-if section 23; then
+section_23() {
 
 # The difficult folder (tests/dupes-scripts/make-folder.sh) holds what a
 # walk must get right: links that are not followed, a loop of links, a
@@ -4547,6 +4649,33 @@ else
     bad "files: a count below 0" "got: $got" "the file: $(cat "$FO/neg")"
 fi
 
+# stopat on a child: only its calls count, and the parent runs on and sees its end
+jbuild normal tests/files/twoprocs.j10 2> "$S9/build.err"
+two_bad=$(cat "$S9/build.err")
+jbuild normal tests/files/paths.j10 2> /dev/null      # one that starts no other
+while IFS='|' read -r how two_want; do
+    got=$(tests/tools/stopat $how tests/files/twoprocs 2>&1 | tr '\n' ';')
+    [ "$got" = "$two_want" ] || two_bad="$two_bad
+$how: $got"
+done <<END
+child count|child;the child: 1792;call -1 of 3, status 3, child 7;
+child kill 1|the child: 9;call 1 of 1, status 3, child -1;
+child kill 2|child;the child: 9;call 39 of 2, status 3, child -1;
+child kill 3|child;the child: 9;call 60 of 3, status 3, child -1;
+child kill 4|child;the child: 1792;call -1 of 3, status 3, child 7;
+child fail 1 5|the child: 2048;call 1 of 3, status 3, child 8;
+count|child;the child: 1792;call -1 of 4, status 3;
+fail 1 11|call 57 of 2, status 9;
+END
+got=$(tests/tools/stopat child count tests/files/paths 2>&1 > /dev/null)
+[ "$?$got" = "99stopat: the program started no other" ] || two_bad="$two_bad
+no child: $got"
+if [ -z "$two_bad" ]; then
+    ok "stopat counts, kills and fails the calls of a program's child, and its parent runs on"
+else
+    bad "stopat on a program's child" "$two_bad"
+fi
+
 # files: file_replace, killed and failed at each of its system calls; then
 # broken copies of it, each in a library folder of its own
 sh tests/files/replace.sh "$S9/replace" "$ROOT/tests/files/fileops" "$ROOT/tests/tools/stopat" > "$S9/replace.out" 2>&1
@@ -4596,6 +4725,13 @@ if cmp -s "$S9/glob.want" "$S9/glob.got"; then
 else
     bad "files: path_match agrees with fnmatch" "$(cat "$S9/build.err")" \
         "first difference on pair $(paste -d' ' "$S9/glob.want" "$S9/glob.got" | awk '$1 != $2 { print NR; exit }')"
+fi
+
+# files: the words of every error, as C has them
+if check_words "$JP10_ABS"; then
+    ok "files: error_text has C's words for every error, and \"Unknown error\" where C has none"
+else
+    bad "files: error_text has C's words" "$why"
 fi
 
 # files: path names and error words
@@ -5018,12 +5154,12 @@ fi
 
 chmod -R u+rwx "$S9" 2> /dev/null
 
-fi      # section 23
+}       # section 23
 
 # ------------------------------------------------------------------
 # 24. jp10 learn: C as gcc compiled it, in JP10 (after stage 9)
 # ------------------------------------------------------------------
-if section 24; then
+section_24() {
 
 # Each lesson in learn/: jp10 learn's output is what tests/learn/LESSON.expected
 # says, and builds; then tests/tools/learnagree runs each function on 10,000
@@ -5399,12 +5535,12 @@ if [ -z "$own_bad" ]; then
 else
     bad "learn: what it writes for JP10's own source checks" "$own_bad" "$(head -3 "$LO/check.out")"
 fi
-fi      # section 24
+}       # section 24
 
 # ------------------------------------------------------------------
 # 25. Stage 10: SDL, and lightwall, a game with it
 # ------------------------------------------------------------------
-if section 25; then
+section_25() {
 
 # The game with no window: games/lightwall/walltext.  A test program is not
 # in the game's folder, where its libraries are found, so both are copied
@@ -6023,12 +6159,12 @@ else
     bad "make in a copy of the project" "first: $(cat "$MC/make1.out" | cut -c1-80)" \
         "second: $(cat "$MC/make2.out" | cut -c1-80)"
 fi
-fi      # section 25
+}       # section 25
 
 # ----------------------------------------------------------------------
 # 26. Stage 11: markdown, the library of the editor mdedit
 # ----------------------------------------------------------------------
-if section 26; then
+section_26() {
 
 # mdshow prints what the library finds, or writes it as HTML.  It is built
 # in folders of its own, once for each kind of build.
@@ -6315,12 +6451,12 @@ for mut in tests/mdedit/broken/*.mut; do
     pass=$((pass + $(grep -c '^pass  ' "$line")))
     fail=$((fail + $(grep -c '^FAIL  ' "$line")))
 done
-fi      # section 26
+}       # section 26
 
 # ----------------------------------------------------------------------
 # 27. Stage 11: GTK
 # ----------------------------------------------------------------------
-if section 27; then
+section_27() {
 
 # lib/gtk3.j10 is what jp10 header writes, and nothing else; then
 # tests/gtk/gtkshow.j10, a small program with what the editor needs.  Never
@@ -6460,12 +6596,12 @@ if grep -q '^lib/sort[.]j10' tests/public.list && ! grep -q '^lib/gtk3[.]j10' te
 else
     bad "the public list leaves out lib/gtk3.j10"
 fi
-fi      # section 27
+}       # section 27
 
 # ----------------------------------------------------------------------
 # 28. Stage 11: the editor's parts that know no GTK
 # ----------------------------------------------------------------------
-if section 28; then
+section_28() {
 
 ED="$OUT/mdparts"
 rm -rf "$ED"
@@ -6676,12 +6812,12 @@ for mut in tests/mdedit/broken_parts/*.mut; do
         bad "broken copy of the editor's parts not caught: ${what#\# }"
     fi
 done
-fi      # section 28
+}       # section 28
 
 # ----------------------------------------------------------------------
 # 29. Stage 11: the editor in a window
 # ----------------------------------------------------------------------
-if section 29; then
+section_29() {
 
 # Never on the screen in use: tests/mdedit/x11.sh gives each its own X
 # display, home folder and settings.
@@ -6792,12 +6928,12 @@ else
         done
     fi
 fi
-fi      # section 29
+}       # section 29
 
 # ----------------------------------------------------------------------
 # 30. Stage 12: jpterm's window library, which talks to the X server itself
 # ----------------------------------------------------------------------
-if section 30; then
+section_30() {
 
 # Never on the screen in use: tests/jpterm/x11.sh starts an Xvfb for each
 # of its parts, and gives it a home folder of its own.
@@ -6924,12 +7060,12 @@ else
         fi
     done
 fi
-fi      # section 30
+}       # section 30
 
 # ----------------------------------------------------------------------
 # 31. Stage 12: jpterm's screen model against tmux and xterm
 # ----------------------------------------------------------------------
-if section 31; then
+section_31() {
 
 # No window: tests/tools/screenagree runs tmux on a socket of its own with no
 # settings, and what xterm shows is recorded (tests/jpterm/record-screens.sh).
@@ -7057,12 +7193,12 @@ for mut in $js_muts; do
         bad "broken copy of jpscreen not caught: ${what#\# }"
     fi
 done
-fi      # section 31
+}       # section 31
 
 # ----------------------------------------------------------------------
 # 32. Stage 12: jpterm itself, in a window
 # ----------------------------------------------------------------------
-if section 32; then
+section_32() {
 
 # Never on the screen in use, and never your shell or your home folder:
 # tests/jpterm/term.sh sees to both, and real.sh, which has the real programs.
@@ -7158,12 +7294,12 @@ else
         fi
     done
 fi
-fi      # section 32
+}       # section 32
 
 # ----------------------------------------------------------------------
 # 33. Stage 12: copy and paste in jpterm
 # ----------------------------------------------------------------------
-if section 33; then
+section_33() {
 
 # tests/jpterm/clip.sh, with xclip, xsel and xterm for others, and
 # tests/tools/clipside, which is not always a good one.
@@ -7246,12 +7382,12 @@ else
         fi
     done
 fi
-fi      # section 33
+}       # section 33
 
 # ----------------------------------------------------------------------
 # 34. Stage 12: the lines above the screen in jpterm
 # ----------------------------------------------------------------------
-if section 34; then
+section_34() {
 
 # tests/jpterm/back.sh, whose parts without a window are tests/tools/ringagree
 # against the two libraries and wrapagree against the screen, and with one xterm, and pictures of the window.
@@ -7333,12 +7469,12 @@ else
         fi
     done
 fi
-fi      # section 34
+}       # section 34
 
 # ------------------------------------------------------------------
 # 35. The line map
 # ------------------------------------------------------------------
-if section 35; then
+section_35() {
 
 # NAME.jplmap, beside every program, against objdump, nm, readelf, as and
 # XXH64 in C (tests/mapcheck.sh).  What a build that fails leaves is in
@@ -7371,12 +7507,12 @@ while IFS= read -r line; do
     esac
 done < "$OUT/map.out"
 [ $maps -gt 0 ] || bad "tests/mapcheck.sh ran" "$(tail -3 "$OUT/map.out")"
-fi      # section 35
+}       # section 35
 
 # ------------------------------------------------------------------
 # 36. jp10 notes: what a program has and does not need
 # ------------------------------------------------------------------
-if section 36; then
+section_36() {
 
 for each in "kinds:jp10 notes: every kind, in the order of the files and lines; and the notes on uses and changes are the warnings" \
             "count:the line after a build says how many notes there are, in all four builds, and nothing else says it" \
@@ -7393,15 +7529,16 @@ done
 if grep -q '^left out: ' "$OUT/notes.safe"; then
     skip "what jp10 notes lists, taken out of $(sed -n 's/^left out: //p' "$OUT/notes.safe" | tr '\n' ' ')" "the C libraries these programs use"
 fi
-fi      # section 36
+}       # section 36
 
 # ------------------------------------------------------------------
 # 37. ask and asks, jp10 upgrade and jp10 asks
 # ------------------------------------------------------------------
-if section 37; then
+section_37() {
 
 ask_parts="same:every system call but exit, by ask in every place it may stand, has the instructions 1.4 wrote for call, in all four builds
 runs:a program that asks for files, a pipe, a child and a socket; and ask and asks are still names, in all four builds
+newer:access, kill, setpgid, prctl, mkdir and unlinkat do what they say, and are refused as Linux refuses them, in all four builds
 names:a program and a library may name a function as any system call but exit, and ask still means the kernel
 exit:call exit ends a program with C and one without, and ask exit is refused where C would lose what it holds
 old:a system call without ask is refused, in a program and in a library, wherever it stands and from every command
@@ -7435,12 +7572,12 @@ $ask_parts
 END
 [ $ROOT_USER = no ] || skip "jp10 upgrade on a file and in a folder it cannot write to (section 37)" "$NEED_USER" 0
 have strace || skip "jp10 upgrade and what a program asks for, seen from outside (section 37)" "strace (Debian and Ubuntu: apt install strace)" 3
-fi      # section 37
+}       # section 37
 
 # ------------------------------------------------------------------
 # 38. jp10 instructions: what jp10 knows of its words
 # ------------------------------------------------------------------
-if section 38; then
+section_38() {
 
 for each in "format:jp10 instructions has the words of src/parse.c, each line in its form; a word too many gives the usage, and a full disk a message" \
             "programs:what it says of each instruction is what jp10 check takes and refuses, with every type and every jump after it" \
@@ -7454,9 +7591,21 @@ for each in "format:jp10 instructions has the words of src/parse.c, each line in
     fi
 done
 [ -w /dev/full ] || skip "jp10 instructions on a full disk (section 38)" "/dev/full" 0
-fi      # section 38
+}       # section 38
 
-section_end
+# ------------------------------------------------------------------
+# The sections, one after another
+# ------------------------------------------------------------------
+sections_left=$SECTIONS
+stopped=""
+for n in $SECTIONS; do
+    sections_left=${sections_left#"$n"}
+    sections_left=${sections_left# }
+    section $n && continue
+    [ "$JP10_GO_ON" = 1 ] && continue
+    stopped=$n
+    break
+done
 
 ls -la --time-style=+%s lib > "$OUT/lib.after"
 if cmp -s "$OUT/lib.before" "$OUT/lib.after"; then
@@ -7483,9 +7632,14 @@ if [ -n "$section_new" ]; then
     echo "tests/checks.count has fewer checks than were run: raise these lines"
     echo "(the $(q first second) number):$section_new"
 fi
-if [ -n "$SECTIONS" ]; then
-    echo
+echo
+if [ -n "$stopped" ]; then
+    echo "Stopped after section $stopped, the first with a failure (JP10_GO_ON=1 goes on)."
+    echo "These did not run: ${sections_left:-none}"
+elif [ -n "$JP10_SECTIONS" ]; then
     echo "Only these sections ran (JP10_SECTIONS): $SECTIONS"
+else
+    echo "Every section ran."
 fi
 if [ $QUICK = 1 ]; then
     echo

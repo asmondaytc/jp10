@@ -1,0 +1,29 @@
+# twoprocs: a process and its child, for tests/tools/stopat.  The child makes three
+# system calls: it writes "child", asks who it is, and ends with 7, or with 8 when
+# the write failed.  The parent waits, writes how the child ended, and ends with 3.
+program twoprocs
+use print
+
+data    status : i32[1] = { 0 }
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx pid : i32
+          r12 n   : i64
+
+    mov ask fork(), pid
+    if pid < 0 { call exit(9) }
+    if pid = 0 {
+        mov ask write(1, "child\n"), n
+        mov ask getpid(), _
+        if n < 0 { call exit(8) }
+        call exit(7)
+    }
+    mov ask wait4(pid, status, 0, 0), pid
+    if pid < 0 { call exit(9) }
+    call print("the child: ", status[0], "\n")
+    call exit(3)
+}

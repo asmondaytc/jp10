@@ -189,6 +189,11 @@ than one for each 2 GB of memory that is available, and say how many at the
 start; `JP10_JOBS=2 make test` uses at most two, and `JP10_JOBS=1` runs
 everything one after another. Each translator a test starts may take 2 GB.
 
+The tests are in numbered sections, and a run stops after the first section
+with a failure. `JP10_FIRST="7 36" make test` runs those two before the rest,
+`JP10_SECTIONS="7 36"` runs only those, and `JP10_GO_ON=1` goes on after a
+failure.
+
 ## What is optional, and what each gives you
 
 | Install | Gives you | Debian and Ubuntu |

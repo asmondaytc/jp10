@@ -489,6 +489,9 @@ A system call written the old way, `call write(...)`, is an error, and `jp10 upg
 
 | `creat(path, mode)` | `i32`: a new, empty file, open for writing. `mode` holds the permission bits, such as `0x1A4` for rw-r--r-- |
 | `unlink(path)` | `i32`: the file deleted |
+| `unlinkat(dirfd, path, flags)` | `i32`: the file deleted, or the link itself; with `0x200` in `flags`, an empty folder. `dirfd` is an open folder `path` starts from, or -100 for the current one |
+| `mkdir(path, mode)` | `i32`: a new folder. `mode` as for `creat`, such as `0x1C0` for rwx------ |
+| `access(path, how)` | `i32`: 0 if `path` may be used so. `how` is 0 for "is it there", or the sum of 4 to read, 2 to write and 1 to run |
 | `rename(from, to)` | `i32`: `from` takes the name `to`, in one step, in the place of a file that was there |
 | `lseek(fd, offset, whence)` | `i64`: the new position. `whence` is `SEEK_SET`, `SEEK_CUR` or `SEEK_END` |
 | `mmap(addr, len, prot, flags, fd, offset)` | `i64`: the address, or below 0. Read it with `as *u8` after the test |
@@ -500,6 +503,9 @@ A system call written the old way, `call write(...)`, is an error, and `jp10 upg
 | `wait4(pid, status, options, usage)` | `i32`: the child that ended |
 | `pipe2(fds, flags)`, `dup2(fd, new_fd)`, `fcntl(fd, command, arg)` | `i32` |
 | `setsid()`, `rt_sigaction(signal, action, old, mask_size)` | `i32` |
+| `kill(pid, signal)` | `i32`: the signal sent to a process, or to the group `-pid`. Signal 0 sends none, and says whether it could |
+| `setpgid(pid, group)` | `i32`: the process put in a group; 0 is itself, and a group of its own |
+| `prctl(what, a, b, c, d)` | `i32`. Sets one thing of this process: with 1, `a` is the signal it gets when its parent ends. What is not used is 0 |
 | `socket(domain, kind, protocol)`, `connect(fd, address, length)` | `i32`: the file, and 0 |
 | `sendto(fd, buf, count, flags, address, length)` | `i64`: how many bytes went. `MSG_NOSIGNAL` (0x4000) in `flags` makes a connection whose other end has gone `-EPIPE`, and no signal |
 | `uname(names)` | `i32`. Six texts of 65 bytes; the second is the computer’s name |
@@ -590,7 +596,7 @@ What a file is, a whole file read or written at once, a folder walked a step at 
 | `path_join(dir, name)` | `*u8`: `dir/name`, a piece from the heap, or 0 |
 | `path_base(path)`, `path_dir_length(path)` | The part after the last `/`; the bytes before it |
 | `path_match(pattern, name)` | `i32`: 1 if `name` matches, as the shell matches `*`, `?`, `[a-z]`, `[!a]` and `\x` |
-| `error_text(err)` | `reads *u8`: the words for a -errno, such as "Permission denied", or "File changed while being read" |
+| `error_text(err)` | `reads *u8`: the words for a -errno, such as "Permission denied", or "File changed while being read". C's own words for all from 1 to 133; for 41, 58 and any other, "Unknown error" |
 
 - The walk goes depth first, each folder's entries in the folder's own order, and never follows a symbolic link, so a loop of links cannot trap it. A path may be any length Linux takes; folders more than 512 deep are not entered (-40). `walk_next` reuses `w.path`: copy what you keep.
 - **`file_replace`** is for a file someone would miss. `file_write_all` empties the old file first, so a full disk or a power cut in the middle loses it. `file_replace` writes a new file beside the old one (`.jp10-` and a number), waits until it is on the disk, and renames it over the old one; if anything goes wrong, the old one is as it was and the new one is gone. A program stopped in the middle can leave the new one behind. The permissions stay, and a link stays a link: the file it leads to is replaced. A read-only file is refused, though a rename would work, and so is anything but a regular file (-22). Another name of the same file (a hard link) keeps the old text, and extra attributes (ACLs) are not copied.

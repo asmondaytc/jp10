@@ -1,0 +1,107 @@
+# The six system calls of 2.0, each done and each refused: access, kill, setpgid,
+# prctl, mkdir and unlinkat.  It works in the current folder, prints nothing, and
+# ends with the number of the check that is wrong, or 0.  (Section 37 of
+# tests/run_tests.sh)
+program newer
+
+const   AT_FDCWD     = -100
+        AT_REMOVEDIR = 0x200
+        PDEATHSIG    = 1               # prctl: the signal when the parent ends
+        NO_NEW_PRIVS = 38              # prctl: b, c and d have to be 0
+        ENOENT       = 2
+        ESRCH        = 3
+        EEXIST       = 17
+        ENOTDIR      = 20
+        EINVAL       = 22
+        ENOTEMPTY    = 39
+
+data    status : i32[1] = { 0 }
+
+functions
+    start()
+    # got is what it should be, or the program ends with number
+    want(rdi number: i32, rsi got: i32, rdx right: i32)
+
+code
+function want {
+    if got != right { call exit(number) }
+}
+
+function start {
+    regs  rbx child : i32
+          rbp group : i32
+          r12 got   : i32
+
+    # folders and files
+    mov ask mkdir("made", 0x1C0), got
+    call want(1, got, 0)
+    mov ask mkdir("made", 0x1C0), got
+    call want(2, got, -EEXIST)
+    mov ask access("made", 7), got          # read, write and run
+    call want(3, got, 0)
+    mov ask access("made/file", 0), got
+    call want(4, got, -ENOENT)
+    mov ask creat("made/file", 0x180), got
+    if got < 0 { call exit(5) }
+    mov ask close(got), got
+    call want(6, got, 0)
+    mov ask access("made/file", 6), got
+    call want(7, got, 0)
+    mov ask unlinkat(AT_FDCWD, "made", AT_REMOVEDIR), got
+    call want(8, got, -ENOTEMPTY)
+    mov ask unlinkat(AT_FDCWD, "made/file", AT_REMOVEDIR), got
+    call want(9, got, -ENOTDIR)
+    mov ask open("made", 0), child          # from an open folder
+    if child < 0 { call exit(10) }
+    mov ask unlinkat(child, "file", 0), got
+    call want(11, got, 0)
+    mov ask unlinkat(child, "file", 0), got
+    call want(12, got, -ENOENT)
+    mov ask close(child), got
+    call want(13, got, 0)
+    mov ask unlinkat(AT_FDCWD, "made", AT_REMOVEDIR), got
+    call want(14, got, 0)
+    mov ask access("made", 0), got
+    call want(15, got, -ENOENT)
+
+    # a child with a group of its own, which a signal to the group ends
+    mov ask fork(), child
+    if child < 0 { call exit(20) }
+    if child = 0 {
+        loop { mov ask poll(0, 0, 1000), _ }
+    }
+    mov ask setpgid(child, 0), got
+    call want(21, got, 0)
+    mov ask setpgid(child, -1), got
+    call want(22, got, -EINVAL)
+    mov ask kill(child, 0), got             # it is there
+    call want(23, got, 0)
+    mov ask kill(child, 999), got           # no signal
+    call want(24, got, -EINVAL)
+    mov child, group
+    neg group
+    mov ask kill(group, 9), got
+    call want(25, got, 0)
+    mov ask wait4(child, status, 0, 0), got
+    call want(26, got, child)
+    call want(27, status[0], 9)
+    mov ask kill(child, 0), got
+    call want(28, got, -ESRCH)
+    mov ask kill(group, 9), got
+    call want(29, got, -ESRCH)
+
+    # all five of prctl's arguments
+    mov ask prctl(PDEATHSIG, 9, 0, 0, 0), got
+    call want(30, got, 0)
+    mov ask prctl(PDEATHSIG, 999, 0, 0, 0), got
+    call want(31, got, -EINVAL)
+    mov ask prctl(NO_NEW_PRIVS, 1, 1, 0, 0), got
+    call want(32, got, -EINVAL)
+    mov ask prctl(NO_NEW_PRIVS, 1, 0, 1, 0), got
+    call want(33, got, -EINVAL)
+    mov ask prctl(NO_NEW_PRIVS, 1, 0, 0, 1), got
+    call want(34, got, -EINVAL)
+    mov ask prctl(NO_NEW_PRIVS, 1, 0, 0, 0), got
+    call want(35, got, 0)
+    call exit(0)
+}

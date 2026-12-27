@@ -61,7 +61,7 @@ TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
         tests/tools/dupesfolder tests/tools/learnagree tests/tools/cgen \
         tests/tools/wallcheck tests/tools/wallsee tests/tools/timelimit \
         tests/tools/mdagree tests/tools/mdref tests/tools/mdplaces \
-        tests/tools/stopat tests/tools/mdpress tests/tools/mdedits tests/tools/mdacts tests/tools/mdsteps tests/tools/utf8agree \
+        tests/tools/stopat tests/tools/errwords tests/tools/mdpress tests/tools/mdedits tests/tools/mdacts tests/tools/mdsteps tests/tools/utf8agree \
         tests/tools/mdlooks tests/tools/fontpaint tests/tools/xfake tests/tools/screenagree tests/tools/selagree tests/tools/ringagree tests/tools/wrapagree tests/tools/termscene
 
 # glibc stops a tool that writes past a buffer, on every system: Ubuntu's gcc
