@@ -1,0 +1,7 @@
+# jp10 asm turns the lines under each source line round.
+file write.c
+old
+    for (i = out.count - 1; i >= 0; i--) {
+new
+    for (i = 0; i < out.count; i++) {
+end
