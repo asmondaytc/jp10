@@ -2,15 +2,9 @@
 ##  sh.j10: the C calls the build driver makes
 ######################################################################
 # A program cannot hold a c line.  system runs a program jp10 run made, and
-# execl a tool.  The others stop a tool, and tidy up, when a signal stops jp10.
-# They all go: docs/papers/drop-c.md.
+# execl a tool.  They go too: docs/papers/drop-c.md.
 library sh
 
 functions
     public c system(command: reads *u8) returns i32
-    public c atexit(what: callback) returns i32
     public c execl(path: reads *u8, name: reads *u8, ...) returns i32
-    public c kill(pid: i32, sig: i32) returns i32
-    public c prctl(what: i32, ...) returns i32
-    public c setpgid(pid: i32, group: i32) returns i32
-    public c signal(sig: i32, what: callback) returns u64

@@ -8,7 +8,7 @@
 # It runs self/rtest.sh, self/ptest.sh, self/dtest.sh, self/itest.sh,
 # self/utest.sh, self/htest.sh, self/ftest.sh, self/mtest.sh, self/ltest.sh,
 # self/vtest.sh, self/etest.sh, self/qtest.sh, self/ntest.sh, self/ktest.sh,
-# self/xtest.sh, self/btest.sh, self/stest.sh, self/wtest.sh, self/otest.sh, self/gtest.sh,
+# self/xtest.sh, self/btest.sh, self/stest.sh, self/wtest.sh, self/otest.sh, self/jtest.sh, self/gtest.sh,
 # self/ttest.sh, self/ctest.sh and self/atest.sh.  The last four take their files in
 # parts, and JP10_JOBS parts run at once: 4 if not set, and fewer when there is little
 # memory (self/jobs.sh).  The parts are the same for
@@ -27,6 +27,7 @@ CPARTS=24
 APARTS=24
 TPARTS=6
 GPARTS=4
+JPARTS=16
 
 # Once, here: the parts read self/check while others run.
 echo "building the JP10 checker"
@@ -69,6 +70,11 @@ export parts
     echo "stest 0 1"
     echo "wtest 0 1"
     echo "otest 0 1"
+    k=0
+    while [ "$k" -lt "$JPARTS" ]; do
+        echo "jtest $k $JPARTS"
+        k=$((k + 1))
+    done
     k=0
     while [ "$k" -lt "$GPARTS" ]; do
         echo "gtest $((GPARTS - 1 - k)) $GPARTS"
@@ -166,6 +172,8 @@ report stest 1
 echo "what cannot be written"
 report wtest 1
 report otest 1
+echo "the guardian"
+report jtest "$JPARTS"
 echo "self/check builds itself"
 report btest 1
 echo "jp10 upgrade and jp10 asks"

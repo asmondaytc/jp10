@@ -8,6 +8,7 @@
 # starting value.  With --check each file
 # is checked too, and an error on such a line has the library's notes.
 library users
+use guard
 use drive
 use files
 use heap
@@ -81,10 +82,10 @@ functions
         returns rax count: i64
         changes rcx
     find_files(rdi found: *Found, rsi folders: **u8, rdx n: i64, rcx tmp: reads *u8)
-        uses    work_s, work_o
+        uses    work_s, work_o, page, alone, refused
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
         changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
-        asks    fork, rt_sigaction, rt_sigprocmask, wait4
+        asks    fork, rt_sigaction, rt_sigprocmask, wait4, getpid, getppid, setpgid
     uses_library(rdi f: *File, rsi unit: reads *u8, rdx lib: *File)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
@@ -110,16 +111,16 @@ functions
         returns rax n: i64
         changes named, rcx, rdx, rsi, rdi, r8, r9, r11
     check_one(rdi me: reads *u8, rsi f: *File, rdx lib: *File, rcx name: reads *u8, r8 lines: *i64, r9 nlines: i64)
-        uses    work_check
+        uses    work_check, page, alone, refused
         changes named, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6
         changes xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
-        asks    fork, rt_sigaction, rt_sigprocmask, wait4
+        asks    fork, rt_sigaction, rt_sigprocmask, wait4, getpid, getppid, setpgid
     one_library(rdi lib: *File, rsi fs: *Found, rdx name: reads *u8, rcx check: i64, r8 me: reads *u8)
         returns rax yes: i64
-        uses    sections, kinds, work_check
+        uses    sections, kinds, work_check, page, alone, refused
         changes named, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
         changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
-        asks    fork, rt_sigaction, rt_sigprocmask, wait4
+        asks    fork, rt_sigaction, rt_sigprocmask, wait4, getpid, getppid, setpgid
     uses_it(rdi f: *File, rsi lib: *File)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
@@ -1411,6 +1412,7 @@ function users_run {
         call leave(1)
     }
     if bad > 0 { call leave(1) }
+    call work_done()
     call leave(0)
 }
 

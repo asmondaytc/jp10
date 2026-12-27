@@ -19,22 +19,26 @@ trap 'rm -rf "$work"' EXIT
 fail=0
 
 line() { printf '%s\t%s\t%s\t%s\n' "$@"; }
-fits="call atexit(at_end)"
-line drive keep_clean "$fits" '' > "$work/good"
+fits="call hold_stops(1)"
+line drive own_folder "$fits" '' > "$work/good"
 {
     cat "$work/good"
-    line drive keep_clean 'call no_such()' ''
+    line drive own_folder 'call no_such()' ''
     line drive no_such "$fits" ''
-    line drive keep_clean "$fits" "$fits"
-    line drive keep_clean 'call ' ''
-    line check:no_such keep_clean "$fits" ''
+    line drive own_folder "$fits" "$fits"
+    line drive own_folder 'call ' ''
+    line check:no_such own_folder "$fits" ''
+    line guard:no_such own_folder "$fits" ''
+    line guard:page send_signal 'if who <= 1 {' 'if who = 1 {'
 } > "$work/rows"
 cat > "$work/want" << 'END'
-drive, keep_clean: call no_such(): its text is not in the function
-drive, no_such: call atexit(at_end): there is not one function no_such
-drive, keep_clean: call atexit(at_end): it changes nothing
-drive, keep_clean: call : its text is in 3 lines
-check:no_such, keep_clean: call atexit(at_end): there is no test self/asm/no_such.j10
+drive, own_folder: call no_such(): its text is not in the function
+drive, no_such: call hold_stops(1): there is not one function no_such
+drive, own_folder: call hold_stops(1): it changes nothing
+drive, own_folder: call : its text is in 7 lines
+check:no_such, own_folder: call hold_stops(1): there is no test self/asm/no_such.j10
+guard:no_such, own_folder: call hold_stops(1): self/jtest.sh has no part no_such
+guard:page, send_signal: if who <= 1 {: no copy may have that one broken
 END
 if sh self/broken.sh fit "$work/rows" > "$work/said" 2>&1 || ! cmp -s "$work/said" "$work/want"; then
     echo "FAIL a row that cannot be applied is found"
@@ -66,6 +70,18 @@ if sh self/broken.sh fit > "$work/said" 2>&1; then
 else
     echo "FAIL a row of self/broken.sh cannot be applied: change it with the code"
     cat "$work/said"
+    fail=1
+fi
+
+# One function sends signals, and nothing else does: it refuses 1 and less.
+if grep -nE '\bt?kill\(|\btgkill\(' self/*.j10 | grep -v '^self/sh.j10:.*c kill\|^self/[a-z]*.j10:[0-9]*: *#' > "$work/said"; [ "$(grep -c . "$work/said")" != 1 ] || ! grep -q '^self/guard.j10:.*mov ask kill(who, s), r$' "$work/said"; then
+    echo "FAIL a signal is sent by something other than send_signal of self/guard.j10:"
+    cat "$work/said"
+    fail=1
+fi
+line guard:page send_signal 'if who <= 1 {' 'if who = 1 {' > "$work/no"
+if sh self/broken.sh run "$work/no" > "$work/said" 2>&1 || [ "$(cat "$work/said")" != "no copy may have send_signal broken" ]; then
+    echo "FAIL broken.sh runs a row that breaks send_signal"
     fail=1
 fi
 

@@ -111,7 +111,7 @@ if [ $# -eq 0 ]; then
         FNR == 1 { f = "" }
         /^function / { f = $2 }
         f != "leave" && /^[^"#]*call exit\(/ { print FILENAME ":" FNR ": " $0 }
-    ' self/check.j10 self/drive.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/scan.j10 self/users.j10 > "$t/exits"
+    ' self/check.j10 self/drive.j10 self/guard.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/scan.j10 self/users.j10 > "$t/exits"
     is "what leaves by exit, and not by leave" "" "$(cat "$t/exits")"
 fi
 

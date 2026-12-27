@@ -1,0 +1,1269 @@
+######################################################################
+##  guard.j10: the guardian, which clears up after a command
+######################################################################
+# docs/papers/drop-c.md.  A command that makes something works in a child.  The
+# guardian, its parent, holds the signals back and waits.  However the child
+# has ended, it stops what still runs, removes what is to be removed, and ends as
+# the child did.  The two share one page, with flags and numbers and no path: what
+# the guardian may remove it has named itself, before the fork.
+library guard
+use heap
+use print
+use scan
+use strings
+
+const   SIGKILL     = 9
+        SIGTERM     = 15
+        SIGCHLD     = 17
+        SIG_IGN     = 1
+        STOP_MASK   = 20487            # bit N - 1 for each signal N in stops
+        CHLD_MASK   = 65536
+        NSTOPS      = 5
+        BLOCK       = 0                # rt_sigprocmask
+        UNBLOCK     = 1
+        SETMASK     = 2
+        DEATHSIG    = 1                # PR_SET_PDEATHSIG
+        SUBREAPER   = 36               # PR_SET_CHILD_SUBREAPER
+        WNOHANG     = 1
+        POLLIN      = 1
+        ENOENT      = 2
+        EPERM       = 1
+        EINTR       = 4
+        ENOTDIR     = 20
+        EISDIR      = 21
+        ELOOP       = 40
+        PAGE        = 4096
+        SHARED      = 0x21             # MAP_SHARED, MAP_ANONYMOUS
+        AT_EXEC     = 0x80000          # O_CLOEXEC, SFD_CLOEXEC
+        FOLDER      = 0xB0000          # O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC
+        REMOVEDIR   = 0x200            # AT_REMOVEDIR: unlinkat takes an empty folder
+        ENTRIES     = 32768            # bytes of a folder read at once
+        ENTRY_NAME  = 19               # where the name is in one of getdents64
+        PATIENCE    = 2000             # milliseconds a process has to end
+        NLETTERS    = 62
+        public TRIES = 100             # names for the folder, and for the map's new file
+
+        public OWNER_FINE  = 0
+        public OWNER_OTHER = 1         # someone else's
+        public OWNER_OPEN  = 2         # and others can write to the folder it is in
+
+struct  public Shared {                # what the child says, and nothing else
+            made:   i32                # the folder is there
+            at:     i32                # which of its 100 names it has: 1 to 100
+            keep:   i32                # it stays, for a person to look at
+            tool:   i32                # the group of the tool that runs, or 0
+            ready:  i32                # run: the program is built, and is to be run
+            output: i32                # the program and its map are not whole yet
+            new_on: i32                # the map before its rename is there
+            new_at: i32                # which of its 100 names it has
+            again:  i32                # header --again: NAME.new is ours
+        }
+        public Names {                 # all that may be removed; 0: never made here
+            start:   u64               # the six letters come from it
+            tmp:     reads *u8         # the folder for temporary files
+            tmp_fd:  i32               # and it, open, or -1
+            dir_fd:  i32               # the folder of FILE, open, or -1
+            dir:     reads *u8         # what stands before the names in it: "", or up to its /
+            folder:  *u8               # jp10-build-XXXXXX
+            file:    reads *u8         # the program
+            map:     reads *u8         # its map
+            map_new: *u8               # and that before its rename, with XXXXXX
+            again:   reads *u8         # NAME.new
+            keeps:   i64               # the folder may be kept
+            runs:    i64               # a program is run when all is done
+        }
+        Numbers { p: *i32, n: i64, room: i64 }
+        Pollfd  { fd: i32, events: i16, revents: i16 }
+        Action  { handler: u64, flags: u64, restorer: u64, mask: u64 }
+        Stat {                         # what fstat gives, 144 bytes
+            dev:   u64
+            ino:   u64
+            links: u64
+            mode:  u32
+            uid:   u32
+            rest:  u8[112]
+        }
+
+data    public page  : *Shared = 0
+        public alone : i64 = 0         # JP10_NO_GUARD=1: no guardian, on purpose
+        public refused : i64 = 0       # Linux refused one: nothing can be started
+        public passed_over : i64 = 0   # a path was not removed
+        stops    : i32[NSTOPS] = { 1, 2, 3, 13, SIGTERM }      # HUP INT QUIT PIPE TERM
+        signals  : i32 = -1            # the file of signals
+        came     : i32 = 0             # the first signal that was read
+        hurry    : i64 = 0             # there was a second one
+        held     : u64 = 0             # what the guardian holds back
+        at_start : u64 = 0             # what was held back before it
+        no_chld  : i64 = 0             # CHLD was ignored
+        child    : i32 = 0
+        state    : i32 = 0             # as wait4 gives it
+        listed   : i64 = 0             # the list of children can be read
+        gone     : i64 = 0             # the process group_of looked at has ended
+        entry_text : *u8 = 0
+        entry_room : i64 = 0
+
+buffers public removable : Names
+        own_page : Shared              # when nobody shares it
+        polled  : Pollfd
+        act     : Action
+        info    : u32[32]              # what signalfd4 gives, 128 bytes
+        about   : Stat
+        above   : Stat
+        path    : u8[80]               # a file of /proc
+        kids    : Numbers              # the children there are now
+        first   : Numbers              # those there were before the fork
+        told    : Numbers              # those that were asked to end
+
+text    letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+functions
+    # The six letters of name number n, written over those at p.
+    public six_of(rdi start: u64, rsi n: i32, rdx p: *u8)
+        changes rax, rcx, rdx, r8, r9, r11
+    public six_at_end(rdi name: *u8, rsi n: i32)       # over its last six; XXXXXX for 0
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    removable
+    # Before a file is read.  0: go on and do the work.  1: all is done and
+    # cleared up, and the program is to be run; 2: that too, and then end with 1.
+    # When there is nothing to run the guardian ends here.
+    public guard_start()
+        returns rax role: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes page, refused, passed_over, signals, came, hurry, held, at_start, no_chld, child, state, listed, gone
+        changes entry_text, entry_room, own_page, polled, act, info, about, above, path, kids, first, told
+        uses    alone, stops, removable
+        asks    clock_gettime, close, fork, fstat, getdents64, getpid, getppid, getuid, kill
+        asks    mmap, open, openat, poll, prctl, read, rt_sigaction, rt_sigprocmask, signalfd4, unlinkat
+        asks    wait4
+    # What the page speaks of is removed.
+    public clear_up()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes passed_over, came, hurry, polled, info, about, above
+        uses    page, removable, signals
+        asks    close, fstat, getdents64, getuid, openat, poll, read, unlinkat
+    # May the folder be removed?  above and mode are of the folder it is in.
+    public owner_says(rdi owner: u32, rsi user: u32, rdx above_owner: u32, rcx mode: u32)
+        returns rax says: i64
+        changes rcx
+    # The only place that sends a signal: to a process, or to all of a group.
+    # Never to a number of 1 or less.  0, or -errno.
+    public send_signal(rdi who: i32, rsi group: i64, rdx sig: i32)
+        returns rax r: i32
+        changes rcx, rsi, rdi, r11
+        asks    kill
+    public stop_left()                 # after a bad end: the tool, and what it started
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes came, hurry, listed, gone, entry_text, entry_room, polled, info, path, kids, told
+        uses    page, signals, first
+        asks    clock_gettime, close, getpid, kill, open, poll, read, wait4
+    public children_at_start()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes listed, entry_text, entry_room, path, kids, first
+        asks    close, getpid, open, read
+    now_ms()
+        returns rax ms: i64
+        changes rcx, rdx, rsi, rdi, r11
+        asks    clock_gettime
+    # The next signal, or 0 when none comes in time; -1 waits for ever.
+    take_signal(rdi ms: i64)
+        returns rax sig: i32
+        changes rcx, rdx, rsi, rdi, r11, came, hurry, polled, info
+        uses    signals
+        asks    poll, read
+    look()                             # those that have come
+        changes rax, rcx, rdx, rsi, rdi, r11, came, hurry, polled, info
+        uses    signals
+        asks    poll, read
+    set_mask(rdi how: i32, rsi mask: u64)
+        changes rax, rcx, rdx, rsi, rdi, r10, r11
+        asks    rt_sigprocmask
+    chld_handler(rdi handler: u64)
+        changes rax, rcx, rdx, rsi, rdi, r10, r11, act
+        asks    rt_sigaction
+    add_number(rdi list: *Numbers, rsi x: i32)         # 0: no memory for it
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    has_number(rdi list: reads *Numbers, rsi x: i32)
+        returns rax yes: i64
+        changes rcx, rdx
+    drop_number(rdi list: *Numbers, rsi x: i32)
+        changes rax, rcx, rdx, r8
+    # The text of /proc/WHAT N REST, with a 0 after it, or 0.
+    read_proc(rdi what: reads *u8, rsi n: i32, rdx rest: reads *u8)
+        returns rax whole: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11, entry_text, entry_room, path
+        asks    close, open, read
+    read_kids()                        # fills kids; 0 when the list cannot be read
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, entry_text, entry_room, path, kids
+        asks    close, getpid, open, read
+    group_of(rdi pid: i32)             # and gone: whether it has ended
+        returns rax group: i32
+        changes rcx, rdx, rsi, rdi, r8-r11, entry_text, entry_room, path, gone
+        asks    close, open, read
+    wait_for_child()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, state, came, hurry, polled, info
+        uses    signals, child
+        asks    clock_gettime, kill, poll, read, wait4
+    # One name, after a look for signals.
+    remove_name(rdi dir: i32, rsi name: reads *u8, rdx flags: i32)
+        returns rax r: i32
+        changes rcx, rdx, rsi, rdi, r11, came, hurry, polled, info
+        uses    signals
+        asks    poll, read, unlinkat
+    empty_folder(rdi fd: i32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, came, hurry, polled, info
+        uses    signals
+        asks    close, getdents64, openat, poll, read, unlinkat
+    not_ours(rdi dir: reads *u8, rsi between: reads *u8, rdx name: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, passed_over
+    remove_folder()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes passed_over, came, hurry, polled, info, about, above
+        uses    page, removable, signals
+        asks    close, fstat, getdents64, getuid, openat, poll, read, unlinkat
+    end_by(rdi sig: i32)
+        returns never
+
+code
+function six_of {
+    regs  rbx into : *u8
+          r8  x   : u64
+          rax y   : u64
+          r9  all : reads *u8
+          rcx k   : i64
+          rdx at  : u64
+          rax c   : u8
+
+    preserve rbx {
+        mov p, into
+        mov n as u32, x                # another number for each start and each n
+        mov 0x9E3779B97F4A7C15, y
+        imul y, x
+        add start, x
+        mov x, y
+        shr 30, y
+        xor y, x
+        mov 0xBF58476D1CE4E5B9, y
+        imul y, x
+        mov x, y
+        shr 27, y
+        xor y, x
+        mov 0x94D049BB133111EB, y
+        imul y, x
+        shr 20, x                      # the lowest bits change least
+        lea letters, all
+        mov 0, k
+        loop {
+            div NLETTERS, x -> x, at
+            mov all[at], c
+            mov c, into[k]
+            inc k
+            cmp 6, k
+        } jl
+    }
+}
+
+function six_at_end {
+    regs  rbx one  : *u8
+          r12 n0   : i32
+          rax size : i64
+          rdi s    : u64
+          rcx k    : i64
+
+    preserve rbx, r12 {
+        mov name, one
+        mov n, n0
+        mov str_length(one), size
+        lea one[size - 6], one
+        if n0 != 0 {
+            mov removable.start, s
+            call six_of(s, n0, one)
+            return
+        }
+        mov 0, k
+        loop {
+            mov 'X', one[k]
+            inc k
+            cmp 6, k
+        } jl
+    }
+}
+
+function now_ms {
+    regs  rsi t    : *i64
+          rcx nano : i64
+    stack time : i64[2]
+
+    lea time, t
+    mov ask clock_gettime(1, t), _     # one that nobody sets
+    mov time[1], nano
+    idiv 1000000, nano -> nano, _
+    mov time[0], ms
+    imul 1000, ms
+    add nano, ms
+}
+
+# ---- signals ------------------------------------------------------------------
+function send_signal {
+    regs  rsi s : i32
+
+    if who <= 1 {                      # 1 is the first process of all, and -1 is everyone
+        mov -EPERM, r
+        return
+    }
+    if group != 0 { neg who }
+    mov sig, s
+    mov ask kill(who, s), r
+}
+
+function set_mask {
+    regs  rsi set : reads *u64
+    stack bits : u64
+
+    mov mask, bits
+    lea bits, set
+    mov ask rt_sigprocmask(how, set, 0, 8), _
+}
+
+function chld_handler {
+    regs  rsi new : reads *Action
+
+    mov handler, act.handler
+    mov 0, act.flags
+    mov 0, act.restorer
+    mov 0, act.mask
+    lea act, new
+    mov ask rt_sigaction(SIGCHLD, new as reads *u8, 0, 8), _
+}
+
+function take_signal {
+    regs  rsi one : u64
+          rdi pp  : *Pollfd
+          rdx wait : i32
+          rsi ip  : *u32
+          rax r   : i64
+          rax n   : i32
+          rdi fd  : i32
+
+    fit ms, wait
+    je { mov -1, wait }                # nobody waits as long
+    mov signals, polled.fd via rax
+    mov POLLIN, polled.events
+    mov 0, polled.revents
+    lea polled, pp
+    mov 1, one
+    mov ask poll(pp as *u8, one, wait), n
+    if n < 1 {
+        mov 0, sig
+        return
+    }
+    mov signals, fd
+    lea info, ip
+    mov ask read(fd, ip as *u8, 128), r
+    if r < 4 {
+        mov 0, sig
+        return
+    }
+    mov info[0] as i32, sig
+    if sig = SIGCHLD { return }
+    if came = 0 {
+        mov sig, came
+    } else {
+        mov 1, hurry
+    }
+}
+
+function look {
+    regs  rax sig : i32
+
+    if signals < 0 { return }
+    loop {
+        mov take_signal(0), sig
+        cmp 0, sig
+    } jne
+}
+
+# Ends by this signal, as the shell and make expect.  When that does not end it, as
+# for the first process of a container, by the number a shell shows for it.
+function end_by {
+    regs  rbx sig0 : i32
+          rcx k    : i32
+          rsi bit  : u64
+          rax me   : i32
+
+    mov sig, sig0
+    mov sig0, k
+    dec k
+    mov 1, bit
+    shl k, bit
+    call set_mask(UNBLOCK, bit)        # only this one: Linux would take the lowest first
+    mov ask getpid(), me
+    call send_signal(me, 0, sig0)
+    add 128, sig0
+    ask exit_group(sig0)
+}
+
+# ---- the children --------------------------------------------------------------
+function add_number {
+    regs  rbx l     : *Numbers
+          r12 x0    : i32
+          rax more  : *u8
+          rdi old   : *u8
+          rcx k     : i64
+          rsi bytes : i64
+          rdx p     : *i32
+
+    preserve rbx, r12 {
+        mov list, l
+        mov x, x0
+        mov l.n, k
+        if k >= l.room {
+            mov k, bytes
+            add 64, bytes
+            shl 2, bytes
+            mov l.p as *u8, old
+            if old = 0 {
+                mov heap_alloc(bytes), more
+            } else {
+                mov heap_resize(old, bytes), more
+            }
+            if more = 0 {
+                mov 0, yes
+                return
+            }
+            mov more as *i32, l.p
+            add 64, l.room
+        }
+        mov l.n, k
+        mov l.p, p
+        mov x0, p[k]
+        inc l.n
+        mov 1, yes
+    }
+}
+
+function has_number {
+    regs  rcx k : i64
+          rdx p : reads *i32
+
+    mov list.p, p
+    mov list.n, k
+    mov 0, yes
+    loop {
+        dec k
+        jl break
+        if p[k] = x {
+            mov 1, yes
+            return
+        }
+    }
+}
+
+function drop_number {
+    regs  rcx k    : i64
+          rdx p    : *i32
+          r8  last : i64
+          rax y    : i32
+
+    mov list.p, p
+    mov list.n, k
+    mov k, last
+    dec last
+    loop {
+        dec k
+        jl break
+        if p[k] = x {
+            mov p[last], y
+            mov y, p[k]
+            mov last, list.n
+            return
+        }
+    }
+}
+
+function read_proc {
+    regs  rbx at   : i64               # in path; and then what was read
+          r12 fd   : i32
+          r13 rest0 : reads *u8
+          r14 n0   : u64
+          rcx k    : i64
+          rax c    : u8
+          rax got  : i64
+          rax more : *u8
+          rdx left : u64
+          rsi to   : *u8
+          rsi size : i64
+          rdi file : reads *u8
+          rdi old  : *u8
+          rdx room : i64
+    stack digits : u8[24]
+
+    preserve rbx, r12-r14 {
+        mov rest, rest0
+        mov n as u32, n0
+        mov 0, at
+        loop {
+            mov what[at], c
+            cmp 0, c
+            je break
+            mov c, path[at]
+            inc at
+        }
+        mov 0, k
+        loop {
+            div 10, n0 -> n0, left
+            add '0', left
+            fit left, c
+            je { trap }
+            mov c, digits[k]
+            inc k
+            cmp 0, n0
+        } jne
+        loop {
+            dec k
+            mov digits[k], c
+            mov c, path[at]
+            inc at
+            cmp 0, k
+        } jne
+        mov 0, k
+        loop {
+            mov rest0[k], c
+            mov c, path[at]
+            inc at
+            inc k
+            cmp 0, c
+        } jne
+        lea path, file
+        mov ask open(file, AT_EXEC), fd
+        if fd < 0 {
+            mov 0, whole
+            return
+        }
+        mov 0, at
+        loop {
+            mov entry_room, size
+            mov size, room
+            sub at, room
+            if room < 2 {
+                mov entry_text, old
+                add PAGE, size
+                if old = 0 {
+                    mov heap_alloc(size), more
+                } else {
+                    mov heap_resize(old, size), more
+                }
+                if more = 0 {
+                    mov -1, at
+                    break
+                }
+                mov more, entry_text
+                add PAGE, entry_room
+                mov entry_room, room
+                sub at, room
+            }
+            dec room                   # and the 0
+            mov entry_text, to
+            add at, to
+            mov ask read(fd, to, room), got
+            cmp -EINTR, got
+            je continue
+            if got < 0 { mov -1, at }
+            cmp 0, got
+            jle break
+            add got, at
+        }
+        mov ask close(fd), _
+        if at < 0 {
+            mov 0, whole
+            return
+        }
+        mov entry_text, whole
+        mov 0, whole[at]
+    }
+}
+
+function read_kids {
+    regs  rbx s   : *u8
+          r12 x   : i32
+          r13 ok  : i64
+          rax c   : u8
+          rcx d   : i32
+          rax me  : i32
+          rdi l   : *Numbers
+
+    preserve rbx, r12, r13 {
+        mov 0, kids.n
+        mov ask getpid(), me
+        mov read_proc("/proc/self/task/", me, "/children"), s
+        if s = 0 {
+            mov 0, yes
+            return
+        }
+        mov 1, ok
+        mov 0, x
+        loop {
+            mov s[0], c
+            add 1, s
+            if c >= '0' && c <= '9' {
+                imul 10, x
+                mov c, d
+                sub '0', d
+                add d, x
+                continue
+            }
+            if x != 0 {
+                lea kids, l
+                mov add_number(l, x), yes
+                if yes = 0 { mov 0, ok }
+                mov 0, x
+            }
+            cmp 0, s[-1]
+        } jne
+        mov ok, yes
+    }
+}
+
+# The third field after the last ): the second one is the program's name, which
+# may have spaces and brackets of its own.
+function group_of {
+    regs  rcx s    : *u8
+          rdx k    : i64
+          rsi last : i64
+          rdx c    : u8
+          r8  d    : i32
+          rax x    : i32
+          rsi left : i64
+
+    mov 0, gone
+    mov read_proc("/proc/", pid, "/stat"), s
+    if s = 0 {
+        mov 0, group
+        return
+    }
+    mov 0, k
+    mov 0, last
+    loop {
+        cmp 0, s[k]
+        je break
+        if s[k] = ')' { mov k, last }
+        inc k
+    }
+    add last, s
+    if s[0] = ')' && s[2] = 'Z' { mov 1, gone }
+    mov 3, left                        # spaces before it
+    loop {
+        cmp 0, s[0]
+        je break
+        cmp 0, left
+        je break
+        if s[0] = ' ' { dec left }
+        add 1, s
+    }
+    mov 0, x
+    loop {
+        mov s[0], c
+        if c < '0' || c > '9' { break }
+        imul 10, x
+        mov c, d
+        sub '0', d
+        add d, x
+        add 1, s
+    }
+    mov x, group
+}
+
+function children_at_start {
+    regs  rbx k : i64
+          rax yes : i64
+          rdi l : *Numbers
+          rsi x : i32
+          rdx p : *i32
+
+    preserve rbx {
+        mov 0, first.n
+        mov read_kids(), yes
+        mov yes, listed
+        mov 0, k
+        loop {
+            cmp kids.n, k
+            jge break
+            mov kids.p, p
+            mov p[k], x
+            lea first, l
+            mov add_number(l, x), yes
+            if yes = 0 { mov 0, listed }
+            inc k
+        }
+    }
+}
+
+# As long as it works.  A signal is handed on: the child has no handler, so it ends at
+# once, or at the end of a stretch in which it holds signals back.
+function wait_for_child {
+    regs  rbx until : i64
+          r12 phase : i64              # 0: it works; 1: it was asked to end; 2: killed
+          rdi ms    : i64
+          rdi who   : i32
+          rdx sig   : i32
+          rax now   : i64
+          rax r     : i32
+          rsi p     : *i32
+    stack st : i32
+
+    preserve rbx, r12 {
+        mov 0, phase
+        mov 0, until
+        loop {
+            mov -1, ms
+            if phase != 0 {
+                mov now_ms(), now
+                mov until, ms
+                sub now, ms
+                if ms <= 0 {
+                    cmp 2, phase
+                    je break
+                    mov 2, phase
+                    mov child, who
+                    call send_signal(who, 0, SIGKILL)
+                    add PATIENCE, until
+                    continue
+                }
+            }
+            call take_signal(ms)
+            mov child, who
+            lea st, p
+            mov ask wait4(who, p, WNOHANG, 0), r
+            if r > 0 {
+                mov st, state via rax
+                return
+            }
+            if r < 0 && r != -EINTR {  # it cannot be ours any more
+                mov 256, state         # as if it had ended with 1
+                return
+            }
+            if came != 0 && phase = 0 {
+                mov 1, phase
+                mov came, sig
+                mov child, who
+                call send_signal(who, 0, sig)
+                mov now_ms(), until
+                add PATIENCE, until
+            }
+        }
+    }
+}
+
+# With the list, all that has lost its parent is ours, but not when there were
+# children before the fork: nothing tells theirs from ours, so only the group of the
+# tool counts.  Its number stays its own as long as the tool was not waited for, or
+# as wait4 finds one of the group.
+#
+# What one has started comes to us when it ends.  So a look finds nobody left only
+# when nothing was waited for in it, and the tool is waited for only when it had ended
+# before the list was read.
+function stop_left {
+    regs  rbx group : i32              # the tool's, or 0
+          r12 kid   : i32
+          r13 k     : i64
+          r14 left  : i64              # how many still run
+          r15 until : i64
+          rbp sig   : i32              # TERM, and later 9
+          rax r     : i32
+          rax yes   : i64
+          rax now   : i64
+          rdi l     : *Numbers
+          rdi was   : reads *Numbers
+          rdi who   : i32
+          rsi x     : i32
+          rcx p     : *i32
+          rcx pg    : *Shared
+    stack whole  : i64                 # all in the list, and not only the group
+          others : i64                 # those of the group, but for the tool
+          asked  : i32                 # what the group got last
+          ended  : i64                 # the tool had, before the list was read
+          taken  : i64                 # how many were waited for in this look
+
+    preserve rbx, rbp, r12-r15 {
+        mov page, pg
+        mov pg.tool, group             # looked at once
+        if group < 2 { mov 0, group }
+        mov 0, whole
+        if listed != 0 {
+            mov read_kids(), yes
+            mov yes, listed
+        }
+        if listed != 0 {
+            if first.n = 0 { mov 1, whole }
+            if group != 0 {
+                lea kids, l
+                mov has_number(l, group), yes
+                if yes = 0 { mov 0, group }
+                lea first, was
+                mov has_number(was, group), yes
+                if yes != 0 { mov 0, group }
+            }
+        } else if group != 0 {
+            mov group, who
+            mov ask wait4(who, 0, WNOHANG, 0), r
+            if r < 0 { mov 0, group }
+        }
+        if group = 0 && whole = 0 { return }
+        mov SIGTERM, sig
+        mov 0, asked
+        mov 0, told.n
+        mov now_ms(), until
+        add PATIENCE, until
+        loop {
+            mov 0, left
+            mov 0, taken
+            mov 0, ended
+            if listed != 0 {
+                if group != 0 {
+                    call group_of(group)
+                    mov gone, ended via rax
+                }
+                mov read_kids(), yes
+                if yes = 0 {                                   # it could be before
+                    mov 0, listed
+                    cmp 0, group
+                    je break
+                    continue
+                }
+                mov 0, others
+                mov 0, k
+                loop {
+                    cmp kids.n, k
+                    jge break
+                    mov kids.p, p
+                    mov p[k], kid
+                    inc k
+                    if kid = group { continue }                # last of all
+                    lea first, was
+                    mov has_number(was, kid), yes
+                    if yes != 0 { continue }
+                    mov group_of(kid), r
+                    if r != group || group = 0 {
+                        if whole = 0 { continue }
+                        mov 0, r
+                    }
+                    mov r, x                                   # its group, when it is the tool's
+                    mov kid, who
+                    preserve rsi {
+                        mov ask wait4(who, 0, WNOHANG, 0), r   # one that has ended
+                    }
+                    if r != 0 {
+                        inc taken
+                        lea told, l
+                        call drop_number(l, kid)               # the number may come again
+                        continue
+                    }
+                    inc left
+                    if x != 0 {
+                        inc others
+                        continue
+                    }
+                    lea told, l
+                    mov has_number(l, kid), yes
+                    if yes = 0 || sig = SIGKILL {
+                        call send_signal(kid, 0, sig)
+                        lea told, l
+                        if sig != SIGKILL { call add_number(l, kid) }
+                    }
+                }
+                if group != 0 {
+                    if asked != sig || sig = SIGKILL {
+                        call send_signal(group, 1, sig)
+                        mov sig, asked
+                    }
+                    if ended != 0 && others = 0 && taken = 0 {
+                        mov group, who
+                        mov ask wait4(who, 0, WNOHANG, 0), _
+                        mov 0, group
+                    } else {
+                        inc left
+                    }
+                }
+            } else {
+                loop {
+                    mov group, who
+                    neg who
+                    mov ask wait4(who, 0, WNOHANG, 0), r
+                    cmp 0, r
+                } jg
+                if r = 0 {
+                    mov 1, left
+                    if asked != sig || sig = SIGKILL {
+                        call send_signal(group, 1, sig)
+                        mov sig, asked
+                    }
+                }
+            }
+            if left = 0 && taken = 0 { break }
+            mov now_ms(), now
+            if now >= until || (hurry != 0 && sig = SIGTERM) {
+                cmp SIGKILL, sig
+                je break
+                mov SIGKILL, sig
+                mov now, until
+                add PATIENCE, until
+                continue
+            }
+            if taken = 0 { call take_signal(5) }
+        }
+    }
+}
+
+# ---- what is removed ------------------------------------------------------------
+# A page that cannot be right: said, and nothing there is touched.
+function not_ours {
+    call eprint("jp10: error: will not remove ", dir, between, name, ": it is not what this command makes\n    This is a bug in jp10.  Nothing was removed there.\n")
+    mov 1, passed_over
+}
+
+function remove_name {
+    regs  rbx one  : reads *u8
+          r12 dir0 : i32
+          r13 how  : i32
+
+    preserve rbx, r12, r13 {
+        mov dir, dir0
+        mov name, one
+        mov flags, how
+        call look()
+        mov ask unlinkat(dir0, one, how), r
+    }
+}
+
+# A symbolic link goes itself, and never what it leads to.
+function empty_folder {
+    regs  rbx buf  : *u8
+          r12 fd0  : i32
+          r13 at   : i64
+          r14 got  : i64
+          r15 name : *u8
+          rax r    : i32
+          rax half : *u16
+          rax size : u16
+          rcx step : i64
+          rdi in   : i32
+    stack inner : i32
+
+    preserve rbx, r12-r15 {
+        mov fd, fd0
+        mov heap_alloc(ENTRIES), buf
+        if buf = 0 { return }
+        loop {
+            mov ask getdents64(fd0, buf, ENTRIES), got
+            cmp 0, got
+            jle break
+            mov 0, at
+            loop {
+                lea buf[at], name
+                mov name as *u16, half
+                mov half[8], size      # 16 bytes on: how long this one is
+                mov size, step
+                add step, at
+                add ENTRY_NAME, name
+                mov 0, r
+                if name[0] = '.' && name[1] = 0 { mov 1, r }
+                if name[0] = '.' && name[1] = '.' && name[2] = 0 { mov 1, r }
+                if r = 0 {
+                    mov remove_name(fd0, name, 0), r
+                    if r = -EISDIR {
+                        mov ask openat(fd0, name, FOLDER, 0), r
+                        if r >= 0 {
+                            mov r, inner
+                            mov inner, in
+                            call empty_folder(in)
+                            mov inner, in
+                            mov ask close(in), _
+                        }
+                        call remove_name(fd0, name, REMOVEDIR)
+                    }
+                }
+                cmp got, at
+            } jl
+        }
+        call heap_free(buf)
+    }
+}
+
+# A disk may give everything to one owner.  That is let through only where nobody
+# else can have put the folder there.
+function owner_says {
+    mov OWNER_FINE, says
+    if owner = user { return }
+    mov OWNER_OPEN, says
+    and 0x12, mode                     # its group may write there, or everyone
+    if mode != 0 { return }
+    mov OWNER_FINE, says
+    if owner = above_owner { return }
+    mov OWNER_OTHER, says
+}
+
+function remove_folder {
+    regs  rbx pg   : *Shared
+          r12 fd   : i32
+          rax n    : i32
+          rdi tmp  : i32
+          rsi name : *u8
+          rdi one  : *u8
+          rsi st   : *Stat
+          rdi owner : u32
+          rsi user : u32
+          rdx top  : u32
+          rcx mode : u32
+          rax says : i64
+          rax uid  : u32
+
+    preserve rbx, r12 {
+        mov page, pg
+        if removable.folder = 0 { return }
+        # The number first, for the message
+        mov pg.at, n
+        if n < 1 || n > TRIES { mov 0, n }
+        mov removable.folder, one
+        call six_at_end(one, n)
+        mov pg.at, n
+        if pg.made != 0 {
+            if pg.made != 1 || n < 1 || n > TRIES || (removable.keeps != 0 && pg.keep != 0 && pg.keep != 1) {
+                call not_ours(removable.tmp, "/", removable.folder)
+                return
+            }
+        }
+        if pg.made = 0 { return }
+        if removable.keeps != 0 && pg.keep = 1 { return }
+        mov removable.tmp_fd, tmp
+        if tmp < 0 { return }
+        mov removable.folder, name
+        mov ask openat(tmp, name, FOLDER, 0), fd
+        if fd = -ENOTDIR || fd = -ELOOP {
+            call not_ours(removable.tmp, "/", removable.folder)
+            return
+        }
+        if fd < 0 { return }           # gone already, or not to be opened
+        lea about, st
+        mov ask fstat(fd, st as *u8), _
+        mov removable.tmp_fd, tmp
+        lea above, st
+        mov ask fstat(tmp, st as *u8), _
+        mov ask getuid(), uid
+        mov uid, user
+        mov about.uid, owner
+        mov above.uid, top
+        mov above.mode, mode
+        mov owner_says(owner, user, top, mode), says
+        if says = OWNER_FINE {
+            call empty_folder(fd)
+        } else {
+            mov 1, passed_over
+            if says = OWNER_OPEN {
+                call eprint("jp10: error: will not remove ", removable.tmp, "/", removable.folder, ": it belongs to another user, and others can write to ", removable.tmp, "\n    Set TMPDIR to a folder of yours that only you can write to.  Nothing was removed there.\n")
+            } else {
+                call eprint("jp10: error: will not remove ", removable.tmp, "/", removable.folder, ": it belongs to another user\n    Set TMPDIR to a folder of yours that only you can write to.  Nothing was removed there.\n")
+            }
+            mov ask close(fd), _
+            return
+        }
+        mov ask close(fd), _
+        mov removable.tmp_fd, tmp
+        mov removable.folder, name
+        call remove_name(tmp, name, REMOVEDIR)
+    }
+}
+
+function clear_up {
+    regs  rbx pg  : *Shared
+          rax r   : i32
+          rdi dir : i32
+          rsi one : reads *u8
+          rax n   : i32
+          rdi new : *u8
+
+    preserve rbx {
+        mov page, pg
+        # The program first, and the map only when that is gone: a map alone does no
+        # harm, and a program without one does.
+        if removable.file != 0 && pg.output != 0 {
+            if pg.output != 1 {
+                call not_ours(removable.dir, "", removable.file)
+            } else {
+                mov removable.dir_fd, dir
+                mov removable.file, one
+                mov remove_name(dir, one, 0), r
+                if r = 0 || r = -ENOENT {
+                    mov removable.dir_fd, dir
+                    mov removable.map, one
+                    call remove_name(dir, one, 0)
+                }
+            }
+        }
+        if removable.map_new != 0 && pg.new_on != 0 {
+            mov pg.new_at, n
+            if n < 1 || n > TRIES { mov 0, n }
+            mov removable.map_new, new
+            if n != 0 { add TRIES, n }                 # the second hundred
+            call six_at_end(new, n)
+            if pg.new_on != 1 || pg.new_at < 1 || pg.new_at > TRIES {
+                call not_ours(removable.dir, "", removable.map_new)
+            } else {
+                mov removable.dir_fd, dir
+                mov removable.map_new, one
+                call remove_name(dir, one, 0)
+            }
+        }
+        if removable.again != 0 && pg.again != 0 {
+            if pg.again != 1 {
+                call not_ours(removable.dir, "", removable.again)
+            } else {
+                mov removable.dir_fd, dir
+                mov removable.again, one
+                mov remove_name(dir, one, 0), r
+                if r = -EISDIR {                       # C's remove takes an empty folder too
+                    mov removable.dir_fd, dir
+                    mov removable.again, one
+                    call remove_name(dir, one, REMOVEDIR)
+                }
+            }
+        }
+        call remove_folder()
+        call look()
+    }
+}
+
+# ---- the guardian ---------------------------------------------------------------
+function guard_start {
+    regs  rbx k     : i64
+          r12 sig   : i32
+          r13 me    : i32
+          r14 ready : i64
+          r15 stat  : i32
+          rax r     : i32
+          rax mem   : i64
+          rax bit   : u64
+          rcx n     : i32
+          rsi old   : *Action
+          rsi set   : *u64
+          rdx was   : *u64
+          rdi how   : i32
+          rdi fd    : i32
+          rcx pg    : *Shared
+          rdx mask  : u64
+          rdi zero  : *u8
+
+    mov 0, role
+    lea own_page, pg
+    mov pg, page
+    if alone != 0 { return }
+    preserve rbx, r12-r15 {
+        mov 0, me
+        mov 1, refused                 # until all of it is there
+        mov 0, zero
+        mov ask mmap(zero, PAGE, 3, SHARED, -1, 0), mem
+        if mem < 0 && mem > -4096 {
+            mov 0, role
+            return
+        }
+        mov mem as *Shared, page
+        # One that is ignored is left out: held back, it would not be thrown away.
+        mov CHLD_MASK, held
+        mov 0, k
+        loop {
+            mov stops[k], sig
+            lea act, old
+            mov ask rt_sigaction(sig, 0, old as *u8, 8), r
+            if r = 0 && act.handler != SIG_IGN {
+                mov 1, bit
+                mov sig, n
+                dec n
+                shl n, bit
+                or bit, held
+            }
+            inc k
+            cmp NSTOPS, k
+        } jl
+        lea act, old
+        mov ask rt_sigaction(SIGCHLD, 0, old as *u8, 8), r
+        mov 0, no_chld
+        if r = 0 && act.handler = SIG_IGN { mov 1, no_chld }
+        lea held, set
+        lea at_start, was
+        mov BLOCK, how
+        mov ask rt_sigprocmask(how, set, was, 8), _
+        if no_chld != 0 { call chld_handler(0) }       # or its end would not be told
+        lea held, set
+        mov ask signalfd4(-1, set, 8, AT_EXEC), r
+        mov r, signals
+        if r >= 0 {
+            call children_at_start()
+            mov ask prctl(SUBREAPER, 1, 0, 0, 0), r
+            if r >= 0 {
+                mov ask getpid(), me
+                mov ask fork(), r
+                mov r, child
+                if r < 0 {
+                    mov ask prctl(SUBREAPER, 0, 0, 0, 0), _
+                    mov -1, r
+                }
+            }
+        }
+        if r < 0 || child = 0 {
+            # The child, or no guardian at all: as it was at the start.
+            if r = 0 {
+                mov ask prctl(DEATHSIG, SIGKILL, 0, 0, 0), _   # it goes when the guardian is killed
+                mov ask getppid(), r
+                if r != me { ask exit_group(1) }               # it was, before that
+                mov 0, refused
+            }
+            mov signals, fd
+            if fd >= 0 { mov ask close(fd), _ }
+            mov -1, signals
+            if no_chld != 0 { call chld_handler(SIG_IGN) }
+            mov at_start, mask
+            call set_mask(SETMASK, mask)
+            mov 0, role
+            return
+        }
+        mov 0, refused
+        call wait_for_child()
+        mov state, stat
+        mov 0, ready
+        mov page, pg
+        if removable.runs != 0 && pg.ready = 1 { mov 1, ready }
+        # A status of 1 with ready is a warning that could not be written.
+        mov stat, n
+        and 0x7F, n
+        if came != 0 || n != 0 {
+            mov 0, ready
+            call stop_left()
+        } else if ready = 0 && stat != 0 {
+            call stop_left()
+        }
+        call clear_up()
+        mov came, sig
+        if sig = 0 {
+            mov stat, sig
+            and 0x7F, sig
+        }
+        if sig != 0 { call end_by(sig) }
+        sar 8, stat
+        and 0xFF, stat
+        if passed_over != 0 {
+            mov 0, ready
+            if stat = 0 { mov 1, stat }
+        }
+        # Let through, also one that was held back before jp10 began.
+        mov at_start, mask
+        and 0xFFFFFFFFFFFFAFF8, mask     # all but STOP_MASK
+        call set_mask(SETMASK, mask)   # as at the start, but for that
+        if ready = 0 { call leave(stat) }
+        mov signals, fd
+        mov ask close(fd), _
+        mov -1, signals
+        mov ask prctl(SUBREAPER, 0, 0, 0, 0), _
+        mov 1, role
+        if stat != 0 { mov 2, role }
+    }
+}

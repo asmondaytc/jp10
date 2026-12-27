@@ -49,6 +49,7 @@ use scan
 use where
 use ptree
 use drive
+use guard
 
 buffers
     room : u8[4000000]
@@ -228,7 +229,9 @@ if has strace "names of new files that are there already, and every error jp10 u
     traced() {
         inject=$1
         shift
-        strace -o "$t/trace" -e "trace=${inject%%:*}" -e "inject=$inject" "$@" > "$t/said" 2>&1
+        [ "${JP10_NO_GUARD:-}" = 1 ] && follow= || follow=-f
+        # shellcheck disable=SC2086
+        strace $follow -o "$t/trace" -e "trace=${inject%%:*}" -e "inject=$inject" "$@" > "$t/said" 2>&1
         echo "$?"
     }
     folder='jp10-[a-z]*-[A-Za-z0-9]\{6\}'
@@ -252,10 +255,13 @@ if has strace "names of new files that are there already, and every error jp10 u
         is "$kind: another error is not tried again" 1 "$(asked "$folder" | wc -l)"
         is "$kind leaves no folder" "" "$(ls -d "$t"/jp10-* 2> /dev/null)"
     done
-    strace -o "$t/trace" -e trace=mkdir "$tr" build "$t/w/good.j10"
+    strace -f -o "$t/trace" -e trace=mkdir "$tr" build "$t/w/good.j10"
     is "the folder is for its owner alone" 1 "$(grep -c 'mkdir(.*, 0700) *= 0' "$t/trace")"
 
-    # The map's new file: which openat it is, and then that one refused.
+    # The map's new file: which openat it is, and then that one refused.  strace counts
+    # the calls of each process on their own, so this is in one: without a guardian.  With
+    # one, and names that are really there, it is in self/jtest.sh.
+    export JP10_NO_GUARD=1
     map='good\.jplmap\.[A-Za-z0-9]\{6\}'
     strace -o "$t/trace" -e trace=openat "$tr" build "$t/w/good.j10"
     k=$(grep '^openat' "$t/trace" | grep -n "$map.*O_CREAT|O_EXCL, 0666" | cut -d: -f1 | head -n 1)
@@ -269,7 +275,9 @@ if has strace "names of new files that are there already, and every error jp10 u
     Check that you can write to that folder, and that the disk is not full." "$(traced "openat:error=EEXIST:when=$k+" "$tr" build "$t/w/good.j10") $(cat "$t/said")"
     is "100 names for the map and no more" 100 "$(asked "$map" | wc -l)"
     asked "$map" >> "$t/names"
-    is "nothing is left beside the program" "good.j10 greet.j10" "$(ls "$t/w" | tr '\n' ' ' | sed 's/ $//')"
+    unset JP10_NO_GUARD
+    rm -rf "$t"/jp10-build-* "$t/w/good" "$t/w/good.jplmap"
+    is "no new map is left" "good.j10 greet.j10" "$(ls "$t/w" | tr '\n' ' ' | sed 's/ $//')"
 
     # 300 names, 1,800 characters: one of the 62 is missing once in ten million runs.
     is "names in all" 300 "$(sort -u "$t/names" | wc -l)"
@@ -278,7 +286,7 @@ if has strace "names of new files that are there already, and every error jp10 u
         some=$(cut -c "$k" "$t/names" | sort -u | wc -l)
         is "and more than 40 of them in place $k" 1 "$([ "$some" -gt 40 ] && echo 1)"
     done
-    strace -o "$t/trace" -e trace=mkdir,clock_gettime -e inject=mkdir:error=EEXIST \
+    strace -f -o "$t/trace" -e trace=mkdir,clock_gettime -e inject=mkdir:error=EEXIST \
         -e inject=clock_gettime:error=EPERM "$tr" build "$t/w/good.j10" > /dev/null 2>&1
     is "another name each time without a clock too" 100 "$(asked "$folder" | sort -u | wc -l)"
 
@@ -288,7 +296,7 @@ if has strace "names of new files that are there already, and every error jp10 u
     # Not 134: a new C library has words for it, and an older one has not.  Four at once.
     cat > "$t/said1" << 'END'
 # TRANSLATOR NAME FOLDER ERROR
-timeout 10 strace -o /dev/null -P "$3/shut.j10" -e trace=open,openat \
+timeout 10 strace -f -o /dev/null -P "$3/shut.j10" -e trace=open,openat \
     -e "inject=open,openat:error=$4" "$1" users greet "$3" 2>&1 | grep '^cannot read ' > "$3/../$2.$4"
 END
     { seq 1 133; echo 135; echo 136; } > "$t/errors"

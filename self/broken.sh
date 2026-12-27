@@ -24,7 +24,8 @@ cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
 export TMPDIR=self/scratch
 
-# row TEST FUNCTION OLD NEW: OLD is in one line of FUNCTION, and only one.
+# row TEST FUNCTION OLD NEW: OLD is in one line of FUNCTION, and only one.  "OLD @@ OLD"
+# with "NEW @@ NEW" changes two lines, for what is moved.  A ~~ in NEW is a new line.
 #
 # A TEST 152:NAME is NAME, for a mistake that never ends, or that is itself far too much
 # work: the copy MUST be ended by the limit on its processor time, which is status 152
@@ -42,9 +43,12 @@ export TMPDIR=self/scratch
 # is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, trap self/ttest.sh, elseif
 # self/etest.sh, calltest self/qtest.sh, notes self/ntest.sh, ask self/ktest.sh, upgrade
 # self/gtest.sh, deep self/xtest.sh, lists self/stest.sh, loud self/wtest.sh, and
-# wasc self/otest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
-# self/scan.j10, self/users.j10 or
+# wasc self/otest.sh.  guard:PART is that part of self/jtest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
+# self/scan.j10, self/users.j10, self/guard.j10 or
 # self/header.j10.
+#
+# No row may name send_signal: a copy in which that function is broken could send a signal
+# to every process there is.  fit refuses one, and "run" too.
 rows() {
     # What cannot be written is reported
     row wasc number_of "if c != ' ' && (c < 9 || c > 13) { break }" "if c != ' ' && (c < 9 || c > 12) { break }"
@@ -64,15 +68,103 @@ rows() {
     row wasc env_text 'lea one[k + 1], value' 'lea one[k], value'
     row wasc keep_environment 'lea argv[argc + 1], list' 'lea argv[argc + 2], list'
     row wasc start 'call keep_environment(argc, argv)' ''
-    row wasc fresh_letters 'cmp 6, k' 'cmp 5, k'
-    row wasc fresh_letters 'mov x, mixed' ''
-    row wasc own_folder 'mov TRIES, left' 'mov 1, left'
-    row wasc own_folder 'mov TRIES, left' 'mov 101, left'
-    row wasc own_folder 'mov TRIES, left' 'mov 99, left'
+    # ---- names, for step 2
+    row wasc six_of 'cmp 6, k' 'cmp 5, k'
+    row wasc six_of 'mov all[at], c' 'mov all[0], c'
+    row wasc own_folder 'cmp TRIES, k' 'cmp 1, k'
+    row wasc own_folder 'cmp TRIES, k' 'cmp 101, k'
+    row wasc own_folder 'cmp TRIES, k' 'cmp 99, k'
+    row wasc put_map 'cmp TRIES, k' 'cmp 101, k'
+    row wasc put_map 'cmp TRIES, k' 'cmp 99, k'
+    row drive start_guard 'if dir = 0 || dir[0] = 0 {' 'if dir = 0 {'
+    row drive own_folder 'mov 0, bad' 'mov 1, bad'
+    row map map_clear 'if st = 0 {' 'if st = 99 {'
+    row map clear_up 'mov removable.map, one' 'mov removable.file, one'
+    row map clear_up 'if removable.file != 0 && pg.output != 0 {' 'if removable.file != 0 && pg.output = 7 {'
+    row map map_clear 'if bad = 0 { call half_written(1) }' ''
+    row map gas_build 'call half_written(0)' ''
+    # ---- the page
+    row guard:page remove_folder 'if pg.made != 1 || n < 1 ||' 'if pg.made != 1 || n < 0 ||'
+    row guard:page remove_folder 'if pg.made != 1 || n < 1 || n > TRIES ||' 'if pg.made != 1 || n < 1 || n > 101 ||'
+    row guard:page remove_folder 'if pg.made != 1 || n < 1 ||' 'if n < 1 ||'
+    row guard:page remove_folder 'pg.keep != 0 && pg.keep != 1)' 'pg.keep = 99)'
+    row guard:page remove_folder 'if removable.keeps != 0 && pg.keep = 1 { return }' ''
+    row guard:page clear_up 'if pg.new_on != 1 || pg.new_at < 1 ||' 'if pg.new_on != 1 || pg.new_at < 0 ||'
+    row guard:page clear_up 'pg.new_at > TRIES {' 'pg.new_at > 101 {'
+    row guard:page clear_up 'if pg.new_on != 1 || pg.new_at' 'if pg.new_at'
+    row guard:page clear_up 'if pg.output != 1 {' 'if pg.output = 99 {'
+    row guard:page clear_up 'if pg.again != 1 {' 'if pg.again = 99 {'
+    row guard:taken remove_folder 'if says = OWNER_FINE {' 'if says != 99 {'
+    row guard:taken remove_folder '            mov 1, passed_over' ''
+    row guard:page owner_says 'and 0x12, mode' 'and 0x10, mode'
+    row guard:page owner_says 'and 0x12, mode' 'and 0x2, mode'
+    row guard:page owner_says 'if owner = above_owner { return }' ''
+    row guard:page remove_folder 'openat(tmp, name, FOLDER, 0)' 'openat(tmp, name, 0x90000, 0)'
+    row guard:taken empty_folder 'openat(fd0, name, FOLDER, 0)' 'openat(fd0, name, 0x90000, 0)'
+    row guard:page empty_folder 'call remove_name(fd0, name, REMOVEDIR)' ''
+    row guard:page empty_folder 'mov remove_name(fd0, name, 0), r' 'mov 0, r'
+    row guard:page remove_folder 'call remove_name(tmp, name, REMOVEDIR)' ''
+    row guard:page stop_left 'if yes = 0 { mov 0, group }' ''
+    row guard:page stop_left 'if yes != 0 { mov 0, group }' ''
+    row guard:lost guard_start 'PAGE, 3, SHARED, -1' 'PAGE, 3, 0x22, -1'
+    # ---- a refused path
+    row guard:mistaken guard_start 'if sig != 0 { call end_by(sig) }' 'if sig != 0 && (passed_over = 0 || came != 0) { call end_by(sig) }'
+    row guard:mistaken guard_start 'if sig != 0 { call end_by(sig) }' 'if sig != 0 && (passed_over = 0 || came = 0) { call end_by(sig) }'
+    row guard:mistaken guard_start 'if stat = 0 { mov 1, stat }' 'mov 1, stat'
+    row guard:mistaken guard_start 'if stat = 0 { mov 1, stat }' ''
+    row guard:mistaken guard_start '        call clear_up()' '        if came = 0 { call clear_up() }'
+    row guard:mistaken not_ours 'mov 1, passed_over' ''
+    # ---- the flags
+    row guard:taken own_folder 'mov k, pg.at' 'mov k, pg.at ~~ mov 1, pg.made'
+    row guard:taken put_map 'mov k, pg.new_at' 'mov k, pg.new_at ~~ mov 1, pg.new_on'
+    row guard:two own_folder 'call hold_stops(1)' ''
+    row guard:two put_map 'call hold_stops(1)' ''
+    row guard:two map_clear 'if bad = 0 { call half_written(1) } @@ if bad = 0 { mov ask unlink(base0), r }' ' @@ if bad = 0 { mov ask unlink(base0), r } ~~ if bad = 0 { preserve rax { call half_written(1) } }'
+    row guard:stops put_map 'mov k, pg.new_at' 'mov k, pg.new_at ~~ mov 0, pg.output'
+    row guard:refused clear_up 'if r = 0 || r = -ENOENT {' 'if r != 99 {'
+    row guard:refused clear_up 'if removable.again != 0 && pg.again != 0 {' 'if removable.again != 0 {'
+    row guard:refused clear_up 'if r = -EISDIR {' 'if r = 99 {'
+    row guard:header clear_up 'if removable.again != 0 && pg.again != 0 {' 'if removable.again != 0 && pg.again = 7 {'
+    row header keep_work 'mov 1, pg.keep' ''
+    row guard:early run_stoppable 'mov r, pg.tool' ''
+    row guard:early run_stoppable 'mov ask fork(), pid @@ mov r, pg.tool' 'mov ask fork(), pid ~~ if pid > 0 { ~~ mov page, pg ~~ mov pid, pg.tool ~~ } @@ '
+    row guard:early run_stoppable 'if r != me { ask exit_group(127) }' ''
+    row guard:early run_stoppable 'mov ask getpid(), r           # the @@ mov r, pg.tool @@ if r != me { ask exit_group(127) }' '# the @@  @@ if r != me { ask exit_group(127) } ~~ mov ask getpid(), r ~~ mov page, pg ~~ mov r, pg.tool'
+    # ---- signals
+    row guard:two wait_for_child 'mov came, sig' 'mov SIGKILL, sig'
+    row guard:closed start 'call hold_closed()' ''
+    row guard:start guard_start 'if r = 0 && act.handler != SIG_IGN {' 'if r = 0 {'
+    row guard:start guard_start 'if no_chld != 0 { call chld_handler(0) }' ''
+    row guard:start guard_start 'if no_chld != 0 { call chld_handler(SIG_IGN) }' ''
+    row guard:start run_stoppable 'call hold_stops(0)         # the signals as they were' ''
+    row guard:start guard_start 'call set_mask(SETMASK, mask)   # as at the start, but for that' ''
+    row guard:start guard_start 'and 0xFFFFFFFFFFFFAFF8, mask' ''
+    row guard:two end_by 'call set_mask(UNBLOCK, bit)' 'call set_mask(SETMASK, 0)'
+    row guard:two take_signal 'if came = 0 {' 'if came != -1 {'
+    row guard:keys guard_start 'mov CHLD_MASK, held' 'mov 0x90000, held'
+    row guard:lost guard_start 'mov state, stat' 'mov 0, stat'
+    row guard:start end_by 'call send_signal(me, 0, sig0)' ''
+    row guard:start end_by 'ask exit_group(sig0)' 'call leave(0)'
+    row guard:start guard_start 'mov ask prctl(DEATHSIG, SIGKILL, 0, 0, 0), _' ''
+    # ---- waiting
+    row guard:leaves guard_start '} else if ready = 0 && stat != 0 {' '} else {'
+    row guard:leaves stop_left 'if whole = 0 { continue }' 'if whole != 99 { continue }'
+    row guard:before stop_left 'if first.n = 0 { mov 1, whole }' 'mov 1, whole'
+    row guard:leaves stop_left 'if ended != 0 && others = 0 && taken = 0 {' 'if ended != 0 && taken = 0 {'
+    row guard:leaves stop_left 'if ended != 0 && others = 0 && taken = 0 {' 'if others = 0 && taken = 0 {'
+    row guard:leaves group_of 'if s[k] = '\'')'\'' { mov k, last }' 'if s[k] = '\'')'\'' && last = 0 { mov k, last }'
+    row guard:leaves stop_left 'if group = 0 && whole = 0 { return }' 'if whole = 0 { return }'
+    row guard:leaves stop_left 'mov ask wait4(who, 0, WNOHANG, 0), r   # one' 'mov 0, r   # one'
+    row guard:two remove_name 'call look()' ''
+    row guard:start clear_up 'call look()' ''
+    row guard:leaves stop_left 'cmp SIGKILL, sig' 'cmp SIGTERM, sig'
+    row guard:leaves stop_left 'cmp SIGKILL, sig' 'cmp 99, sig'
+    row guard:leaves stop_left 'if now >= until || (hurry != 0 && sig = SIGTERM) {' 'if now >= until {'
+    row guard:leaves guard_start 'mov ask prctl(SUBREAPER, 1, 0, 0, 0), r' 'mov 0, r'
+    row guard:alone start_guard 'if got != 0 && got[0] = '\''1'\'' && got[1] = 0 {' 'if got != 0 && got[1] = 0 {'
+    row guard:leaves stop_left 'if left = 0 && taken = 0 { break }' 'if left = 0 { break }'
     row wasc own_folder 'cmp -EEXIST, r' 'cmp -13, r'
     row wasc own_folder 'mkdir(one, 0x1C0)' 'mkdir(one, 0x1FF)'
-    row wasc put_map 'mov TRIES, left' 'mov 101, left'
-    row wasc put_map 'mov TRIES, left' 'mov 99, left'
     row wasc put_map 'cmp -EEXIST, fd' 'cmp -13, fd'
     row wasc put_map 'NEW_FILE, 0x1B6' '0x42, 0x1B6'
     row wasc users_run 'if k < 1 || k > 133 || k = 41 || k = 58 {' 'if k < 1 || k > 133 || k = 58 {'
@@ -610,21 +702,6 @@ rows() {
     # The build driver and the command line
     row drive run_stoppable 'add 128, w' ''
     row drive run_stoppable 'sar 8, w' ''
-    row drive run_stoppable 'mov pid, running' ''
-    row drive stop_tool 'call prctl(SUBREAPER, 1, 0, 0, 0)' ''
-    row drive stop_tool 'call kill(group, SIGTERM)' ''
-    row drive stop_tool 'if waited = PATIENCE { call kill(group, SIGKILL) }' ''
-    row drive stopped 'if half != 0 { mov ask unlink(half), _ }' ''
-    row drive stopped 'if work != 0 { call remove_work() }' ''
-    # This mistake spins without end, so it must end with 152: the signal it sends
-    # itself comes back to the same function.
-    row 152:drive stopped 'call signal(sig0, 0)' ''
-    row drive remove_work 'mov ask unlink(work_check), _' ''
-    row drive keep_clean 'call atexit(at_end)' ''
-    row drive keep_clean 'call catch_stops()' ''
-    row drive own_folder 'if dir[0] = 0 { lea slash_tmp, dir }' ''
-    row drive own_folder 'if r != 0 { mov 0, bad }' ''
-    row drive remove_work 'mov ask unlinkat(HERE, work, REMOVEDIR), _' ''
     row drive program_name 'if n > 4 {' 'if n >= 4 {'
     row drive program_name 'if end[0] != '\''/'\'' { call eprint("/") }' 'call eprint("/")'
     row drive is_folder 'if got = -EISDIR { mov 1, bad }' ''
@@ -777,9 +854,6 @@ rows() {
     row header header_run 'if y = 0 || (name0[0] >= '\''0'\'' && name0[0] <= '\''9'\'') {' 'if y = 0 {'
     row header header_again 'if n < 2 || n > 3 {' 'if n < 2 {'
     row header header_again 'if n = 3 { mov words[2], c }' ''
-    row header remove_again 'mov ask unlink(half_again), _' ''
-    row header remove_work 'if p != 0 { mov ask unlink(p), _ }' ''
-    row header keep_work 'mov 0, work' ''
     # What the register walk and its report give back
     row mem kept_state 'call pool_back(n)' ''
     row mem kept_state 'if dst0 != src0 { call copy_state(dst0, src0) }' ''
@@ -816,13 +890,7 @@ rows() {
     row map map_check 'if st = 0 && info.kind = KIND_FILE {' 'if st = 0 {'
     row map map_clear 'mov ask unlink(path0), r' 'mov 0, r'
     row map map_clear 'mov ask unlink(base0), r' 'mov 0, r'
-    row map map_clear 'if st = 0 { mov 1, bad }' ''
-    row map map_clear 'call half_map(path0)' ''
-    row map map_clear 'call half_written(base0)' ''
     row map put_map 'NEW_FILE, 0x1B6' 'NEW_FILE, 0x180'
-    row map remove_work 'mov ask unlink(half), _' ''
-    row map remove_work 'mov ask unlink(map), _' ''
-    row map remove_work 'if map_new != 0 { mov ask unlink(map_new), _ }' ''
     row map source_sum 'mov hash_bytes(src, src_n), sum' 'mov hash_bytes(src, 9), sum'
     # The labels, and where there are none
     row map map_block 'mov begins(s, ".cfi_"), y' 'mov 0, y'
@@ -905,6 +973,11 @@ agree() {
         pkill -KILL -f "^$PWD/$1 "
         return "$same"
     fi
+    case $2 in guard:*)
+        JP10_BUILT=1 timeout 90 sh self/jtest.sh "$1" "${2#guard:}" > "$3/guard.said" 2>&1
+        return $?
+        ;;
+    esac
     name=${2#*:}
     flag=
     case $2 in check:* | both:*) flag=--check ;; esac
@@ -929,7 +1002,7 @@ agree() {
     cmp -s "$3/c.s" "$3/j.s"
 }
 
-files="self/check.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10"
+files="self/check.j10 self/guard.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10"
 
 if [ "${1:-}" = fit ]; then
     if [ -n "${2:-}" ]; then
@@ -939,9 +1012,13 @@ if [ "${1:-}" = fit ]; then
         rows
     fi | awk -F '\t' '
         # The rows are first, from standard input.
+        FILENAME == PARTS { if (/^PARTS="/) { gsub(/^PARTS="|"$/, ""); m = split($0, w, " "); for (i = 1; i <= m; i++) part[w[i]] = 1 }; next }
         FILENAME == "-" { n++; test[n] = $1; func_of[n] = $2; old[n] = $3; new[n] = $4; next }
         /^function .* \{$/ { f = substr($0, 10, length($0) - 11); there[f]++ }
-        f != "" { for (i = 1; i <= n; i++) if (func_of[i] == f && index($0, old[i])) hits[i]++ }
+        f != "" { for (i = 1; i <= n; i++) if (func_of[i] == f) {
+            many = split(old[i], o, " @@ ")
+            for (k = 1; k <= many; k++) if (index($0, o[k])) hits[i, k]++
+        } }
         $0 == "}" { f = "" }
         END {
             for (i = 1; i <= n; i++) {
@@ -950,11 +1027,16 @@ if [ "${1:-}" = fit ]; then
                 sub(/^[a-z]*:/, "", name)
                 t = "self/asm/" name ".j10"
                 why = ""
-                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc)$/ && (getline line < t) < 0) why = "there is no test " t
+                if (func_of[i] == "send_signal") why = "no copy may have that one broken"
+                else if (test[i] ~ /^(152:)?guard:/) { if (!(name in part)) why = "self/jtest.sh has no part " name }
+                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc)$/ && (getline line < t) < 0) why = "there is no test " t
+                if (why != "") ;
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if (old[i] == new[i]) why = "it changes nothing"
-                else if (hits[i] == 0) why = "its text is not in the function"
-                else if (hits[i] > 1) why = "its text is in " hits[i] " lines"
+                else for (k = split(old[i], o, " @@ "); k >= 1; k--) {
+                    if (hits[i, k] == 0) why = "its text is not in the function"
+                    else if (hits[i, k] > 1) why = "its text is in " hits[i, k] " lines"
+                }
                 close(t)
                 if (why != "") { print test[i] ", " func_of[i] ": " old[i] ": " why; bad = 1 }
             }
@@ -962,7 +1044,7 @@ if [ "${1:-}" = fit ]; then
             if (!bad) print n
             exit bad
         }
-    ' - $files
+    ' PARTS=self/jtest.sh self/jtest.sh - $files
     exit
 fi
 
@@ -976,12 +1058,20 @@ if [ "${1:-}" = one ]; then
     cp self/*.j10 "$here/"
     src=$(grep -l "^function $func {" $files)
     F=$func O=$old N=$new awk '
-        BEGIN { f = ENVIRON["F"]; o = ENVIRON["O"]; n = ENVIRON["N"] }
+        BEGIN {
+            f = ENVIRON["F"]
+            many = split(ENVIRON["O"], o, " @@ ")
+            split(ENVIRON["N"], n, " @@ ")
+            for (i = 1; i <= many; i++) gsub(/ ~~ /, "\n", n[i])
+        }
         $0 == "function " f " {" { in_it = 1 }
-        in_it && (at = index($0, o)) { $0 = substr($0, 1, at - 1) n substr($0, at + length(o)); hits++ }
+        in_it {
+            for (i = 1; i <= many; i++)
+                if (at = index($0, o[i])) { $0 = substr($0, 1, at - 1) n[i] substr($0, at + length(o[i])); hits[i]++; break }
+        }
         $0 == "}" { in_it = 0 }
         { print }
-        END { exit hits == 1 ? 0 : 1 }
+        END { for (i = 1; i <= many; i++) if (hits[i] != 1) exit 1 }
     ' "$src" > "$here/${src#self/}" || { printf '%s\n' "BAD ROW  $test, $func: $old"; exit; }
     if ! ./jp10 build "$here/check.j10" > "$here/built" 2>&1; then
         # In one piece: other jobs write to the same file.
@@ -1039,6 +1129,7 @@ row() {
     echo "${1#152:}" >> "$top/tests"
 }
 if [ "${1:-}" = run ]; then
+    ! cut -f2 "$2" | grep -qx send_signal || { echo "no copy may have send_signal broken"; exit 2; }
     while IFS='	' read -r a b c d; do row "$a" "$b" "$c" "$d"; done < "$2"
 else
     rows

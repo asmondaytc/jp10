@@ -37,6 +37,7 @@ use hash
 use files
 use strbuf
 use strings
+use guard
 use sh
 use where
 use drive
@@ -2726,8 +2727,8 @@ functions
         uses    gas_on, word_names, word_kinds, low_now, hold_on
     check_links(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        uses    work_check
-        asks    fork, rt_sigaction, rt_sigprocmask, unlink, wait4
+        uses    work_check, page, alone, refused
+        asks    fork, rt_sigaction, rt_sigprocmask, unlink, wait4, getpid, getppid, setpgid
     no_link(rdi p: *Prog, rsi at: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     add_links(rdi b: *StrBuf, rsi lo: *Low)
@@ -3574,14 +3575,15 @@ functions
         returns never
     map_build(rdi lo: *Low, rsi prog: *Prog, rdx base: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        uses    work_o
-        asks    clock_gettime, close, getpid, openat, rename, rt_sigprocmask
+        uses    work_o, removable, page
+        asks    close, openat, rename, rt_sigprocmask
     gas_build(rdi p: *Prog, rsi base: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work_s, work_o, work_check
-        changes gasb, gas_on, hit_lib, low_now, working
+        changes gasb, gas_on, hit_lib, low_now, working, passed_over
         uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, check_code, hold_on
-        asks    clock_gettime, close, fork, getpid, mkdir, openat, poll, rename, rt_sigaction
-        asks    rt_sigprocmask, unlink, unlinkat, wait4
+        uses    removable, refused, page, alone
+        asks    close, fork, getpid, mkdir, openat, poll, rename, rt_sigaction
+        asks    rt_sigprocmask, unlink, unlinkat, wait4, getppid, setpgid, fstat, getdents64, getuid, read
     usage()
         returns never
     # What this JP10 does not do yet.
@@ -41607,6 +41609,7 @@ function gas_build {
         call lower_all(lop, p0)
         call make_work(base0)
         if p0.is_c != 0 { call check_links(lop) }
+        if refused != 0 { call check_tool("as", -1) }      # no guardian, so no tool either
         call note_line(lop, 0)
         call put_check_code(lop)
         if lo.checked != 0 {
@@ -41699,7 +41702,7 @@ function gas_build {
         }
         call map_build(lop, p0, base0)
         call half_written(0)
-        call clear_work()
+        call work_done()
         call strbuf_free(b)
     }
 }
@@ -41890,9 +41893,12 @@ function start {
           rax st : i32
           rcx k : i64
           rsi tail : **u8
+          rdi way : i64
+          rax pg : *Shared
     stack first : i64                  # jp10 run: where the program's arguments start
           line : i64
           built : i64
+          guarded : i64
           shown0 : reads *u8
 
     call hold_closed()
@@ -41919,18 +41925,25 @@ function start {
         if argc = 4 {
             mov eq(argv[2], "--again"), y
             if y != 0 {
+                call start_guard(TO_AGAIN, argv[3])
                 call header_again(argv[3], syscall_file)
+                call work_done()
                 call leave(0)
             }
         }
         if argc != 4 && argc != 5 { call usage() }
         mov 0, spell
         if argc = 5 { mov argv[4], spell }
+        preserve rax { call start_guard(TO_HEADER, 0) }
         call header_run(argv[2], argv[3], spell, syscall_file)
+        call work_done()
         call leave(0)
     }
     mov eq(cmd, "users"), y
-    if y != 0 { call users_run(argc, argv) }
+    if y != 0 {
+        call start_guard(TO_USERS, 0)
+        call users_run(argc, argv)
+    }
     mov eq(cmd, "regs"), y
     if y != 0 {
         if argc = 4 {
@@ -42062,6 +42075,21 @@ function start {
         if y = 0 { call usage() }
     } else {
         mov 0, allow_lib
+        mov eq(cmd, "run"), y
+        mov TO_BUILD, way
+        if y != 0 { mov TO_RUN, way }
+        # The guardian comes back from here when the program is to be run.
+        mov start_guard(way, base), y
+        if y != 0 {
+            mov y, guarded
+            mov first, k
+            lea argv[k], tail
+            mov argc, k
+            sub first, k
+            mov run_program(base, tail, k), st
+            if guarded = 2 { mov 1, st }       # a warning could not be written
+            call leave(st)
+        }
     }
     mov read_one(path0), prog
     call check_tree(prog)
@@ -42093,6 +42121,11 @@ function start {
     if y = 0 {
         if nnotes = 1 { call eprint("1 note\n") }
         if nnotes > 1 { call eprint(nnotes, " notes\n") }
+        call leave(0)
+    }
+    if alone = 0 {                     # the guardian runs it, when it has cleared up
+        mov page, pg
+        mov 1, pg.ready
         call leave(0)
     }
     mov first, k

@@ -56,6 +56,8 @@ one() {
     sed 's/jp10-build-[A-Za-z0-9]*/jp10-build-X/g' "$D/$n.raw" > "$D/$n.err"
     rm -f "$D/$n.made"
     if [ -n "$MADE" ] && [ -f "$MADE" ]; then cp "$MADE" "$D/$n.made"; else : > "$D/$n.made"; fi
+    # Without a guardian (JP10_NO_GUARD=1) the folder of a build that was stopped is there.
+    if [ "${JP10_NO_GUARD:-}" = 1 ] && [ "$ended" != 0 ]; then rm -rf "$TMPDIR"/jp10-*; fi
     ls -A "$TMPDIR" >> "$D/$n.out"
 }
 
@@ -317,6 +319,8 @@ same "as refuses the last line, with --check" build --check hello.j10
 # signal.  One that catches the signal it sends itself goes round for ever: 152.
 fake as "trap 'echo asked > \"$D/asked\"; exit 1' TERM" "echo > '$D/up'" 'n=0; while [ $n -lt 100 ]; do sleep 0.1; n=$((n + 1)); done'
 for t in "$C" "$J"; do
+    # (not without a guardian: then nobody asks a tool to end)
+    [ "${JP10_NO_GUARD:-}" != 1 ] || continue
     rm -f "$D/up" "$D/asked"
     (cd "$W" && bound && exec env $E "$t" build hello.j10) 2> /dev/null &
     pid=$!
@@ -453,7 +457,9 @@ cd "$OLDPWD" || exit 2
 # ---- the files beside the source, and signals
 # (it leaves one out itself, and says nothing)
 not_root "the command line: a program in the way that cannot be read" || :
-sh tests/build-files.sh "$J" "$D/bf" > "$D/bf.out" 2>&1
+# Most of these stop a build, so they are not for JP10_NO_GUARD=1.
+: > "$D/bf.out"
+[ "${JP10_NO_GUARD:-}" = 1 ] || sh tests/build-files.sh "$J" "$D/bf" > "$D/bf.out" 2>&1
 # learn is not here yet.
 yet=$(grep -c '^FAIL jp10 learn ' "$D/bf.out")
 grep '^FAIL ' "$D/bf.out" | grep -v '^FAIL jp10 learn ' > "$D/bf.bad"

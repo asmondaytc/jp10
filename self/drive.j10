@@ -2,10 +2,11 @@
 ##  drive.j10: files and tools of a build, for check.j10
 ######################################################################
 # What src/common.c and src/main.c do around as, ld and gcc: a tool runs in
-# a group of its own, and a signal that stops jp10 stops the tool too; the
-# .s and the .o are in a folder that goes on every way out; and a program
-# never takes the place of a file that jp10 did not make.
+# a group of its own; the .s and the .o are in a folder that goes on every way
+# out, which guard.j10 sees to; and a program never takes the place of a file
+# that jp10 did not make.
 library drive
+use guard
 use sh
 use heap
 use files
@@ -16,29 +17,25 @@ use scan
 use where
 use ptree
 
-const   SIGKILL     = 9
-        SIGTERM     = 15
-        SIGTTOU     = 22
+const   SIGTTOU     = 22
         SIG_IGN     = 1
-        STOP_MASK   = 20487            # bit N - 1 for each signal N in stops
-        SA_RESTORER = 0x04000000       # the way back that signal gave it, and no SA_RESTART
-        NSTOPS      = 5
-        SUBREAPER   = 36               # PR_SET_CHILD_SUBREAPER
-        WNOHANG     = 1
+        STOP_MASK   = 20487            # HUP INT QUIT PIPE TERM
         EINTR       = 4
         EEXIST      = 17
         EISDIR      = 21
         ENOENT      = 2
         HERE        = -100             # AT_FDCWD: a path starts where jp10 runs
-        REMOVEDIR   = 0x200            # AT_REMOVEDIR: unlinkat takes an empty folder
         NEW_FILE    = 0xC2             # O_RDWR, O_CREAT, O_EXCL: never one that is there
-        TRIES       = 100              # names for a new file or folder
-        NLETTERS    = 62
-        PATIENCE    = 2000             # milliseconds a tool has to end
+        OPEN_FOLDER = 0x290000         # O_PATH, O_DIRECTORY, O_CLOEXEC
+
+        public TO_BUILD = 1            # what start_guard is told
+        public TO_RUN   = 2
+        public TO_HEADER = 3
+        public TO_AGAIN = 4
+        public TO_USERS = 5
         SYMTAB      = 2                # SHT_SYMTAB
         STT_FILE    = 4
         NOTES       = 12               # lines at the top of a description file
-        NFILES      = 13               # jp10 header makes
 
 struct  Action {                       # what the kernel takes
             handler:  u64
@@ -76,32 +73,23 @@ struct  Action {                       # what the kernel takes
             size:    u64
         }
 
-data    stops   : i32[NSTOPS] = { 1, 2, 3, 13, SIGTERM }   # HUP INT QUIT PIPE TERM
-        stop_set : u64 = STOP_MASK
+data    stop_set : u64 = STOP_MASK
         environment : **u8 = 0         # NAME=VALUE each, and 0 after the last
-        mixed   : u64 = 0              # what fresh_letters made its last name from
-        running : i32 = 0              # the tool's process, or 0
-        half    : reads *u8 = 0        # what the linker is writing, or 0
-        map     : reads *u8 = 0        # the line map beside it, or 0
-        map_new : *u8 = 0              # and the name it is written under, or 0
         pool    : **u8 = 0             # the pieces of pool_take
         pool_room : i64 = 0
         pool_made : i64 = 0            # how many there are
         pool_used : i64 = 0            # how many of them are taken
-        work    : *u8 = 0              # the folder, or 0: there is none
         public work_s     : *u8 = 0
         public work_o     : *u8 = 0
         public work_check : *u8 = 0
-        header_files : reads *u8[NFILES] = {
-            "/v.txt", "/cflags.txt", "/h.c", "/h.d", "/h.err", "/tree.txt", "/aux.txt", "/aux.err",
-            "/pp.txt", "/probe", "/probe.c", "/probe.err", "/probe.out" }
 
 buffers act : Action
-        work_files : *u8[NFILES]       # what jp10 header makes there
 
 text    nothing   = ""
         slash_tmp = "/tmp"
-        letters   = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        kind_build = "build"
+        kind_header = "header"
+        kind_users = "users"
 
 functions
     # The status of a process fork made, as the kernel gives it.
@@ -125,10 +113,6 @@ functions
     public number_of(rdi s: reads *u8)
         returns rax n: i32
         changes rcx, rdx, rdi, r8, r9, r11
-    # Six letters or digits, other ones each time, written over those at p.
-    fresh_letters(rdi p: *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, mixed
-        asks    clock_gettime, getpid
     public show_path(rdi path: reads *u8)
         returns rax s: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -159,79 +143,63 @@ functions
     public run_stoppable(rdi command: reads *u8)
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        changes running, act
-        uses    stop_set
-        asks    fork, rt_sigaction, rt_sigprocmask, wait4
-    stop_tool()
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        uses    running
-        asks    poll, wait4
-    remove_work()
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        uses    half, map, map_new, work, work_s, work_o, work_check, work_files
-        asks    unlink, unlinkat
-    callback stopped(rdi sig: i32)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        uses    running, half, map, map_new, work, work_s, work_o, work_check, work_files
-        asks    getpid, poll, unlink, unlinkat, wait4
-    callback at_end()
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work
-        uses    half, map, map_new, work_s, work_o, work_check, work_files
-        asks    unlink, unlinkat
-    public clear_work()
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work
-        uses    half, map, map_new, work_s, work_o, work_check, work_files
-        asks    unlink, unlinkat
-    public catch_stops()
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, act
-        uses    stops, running, half, map, map_new, work, work_s, work_o, work_check, work_files
-        asks    getpid, poll, rt_sigaction, unlink, unlinkat, wait4
-    # A folder of its own for a command, in TMPDIR, with the signals held.
-    own_folder(rdi kind: reads *u8)
+        changes act
+        uses    stop_set, page, alone, refused
+        asks    fork, getpid, getppid, rt_sigaction, rt_sigprocmask, setpgid, wait4
+    # Before a file is read: the names of all that the command may leave, and then
+    # the guardian.  Its answer is guard_start's.
+    public start_guard(rdi what: i64, rsi given: reads *u8)
+        returns rax role: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes alone, removable, page, refused, passed_over
+        uses    environment
+        asks    clock_gettime, getpid, open, close, fork, fstat, getdents64, getppid, getuid, kill, mmap
+        asks    openat, poll, prctl, read, rt_sigaction, rt_sigprocmask, signalfd4, unlinkat, wait4
+    # A folder of its own for the command, in TMPDIR.  The page has it, so it goes on
+    # every way out.
+    own_folder()
         returns rax path: *u8
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, mixed
-        uses    stop_set, environment
-        asks    clock_gettime, getpid, mkdir, rt_sigprocmask
-    keep_clean(rdi path: *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        changes work, act
-        uses    stops, stop_set, running, half, map, map_new, work_s, work_o, work_check, work_files
-        asks    getpid, poll, rt_sigaction, rt_sigprocmask, unlink, unlinkat, wait4
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        uses    stop_set, removable, refused, page
+        asks    mkdir, rt_sigprocmask
     # The folder of jp10 users: work_s, work_o and work_check are list, err
     # and out in it.
     public users_work()
         returns rax made: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        changes work, work_s, work_o, work_check, act, mixed
-        uses    stops, stop_set, running, half, map, map_new, work_files, environment
-        asks    clock_gettime, getpid, mkdir, poll, rt_sigaction, rt_sigprocmask, unlink, unlinkat
-        asks    wait4
+        changes work_s, work_o, work_check
+        uses    stop_set, removable, refused, page
+        asks    mkdir, rt_sigprocmask
     public header_work()
         returns rax made: *u8
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work_files
-        changes work, work_check, act, mixed
-        uses    stops, stop_set, running, half, map, map_new, work_s, work_o, header_files, environment
-        asks    clock_gettime, getpid, mkdir, poll, rt_sigaction, rt_sigprocmask, unlink, unlinkat
-        asks    wait4
-    public keep_work()                 # it stays, for a person to look at
-        changes work
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes work_check
+        uses    stop_set, removable, refused, page
+        asks    mkdir, rt_sigprocmask
     public make_work(rdi base: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        changes work, work_s, work_o, work_check, act, mixed
-        uses    stops, stop_set, running, half, map, map_new, work_files, environment
-        asks    clock_gettime, getpid, mkdir, poll, rt_sigaction, rt_sigprocmask, unlink, unlinkat
-        asks    wait4
-    public half_written(rdi path: reads *u8)
-        changes half
-    # The map that goes with it: from here on, what stops the build removes both.
-    public half_map(rdi path: reads *u8)
-        changes map, map_new
+        changes work_s, work_o, work_check
+        uses    stop_set, removable, refused, page
+        asks    mkdir, rt_sigprocmask
+    public keep_work()                 # it stays, for a person to look at
+        changes rax
+        uses    page
+    # 1: the program and its map are not whole.  One flag for both, so that there is
+    # no moment with a program and no map.
+    public half_written(rdi on: i32)
+        changes rax
+        uses    page
+    # All went well.  Without a guardian this is what clears up.
+    public work_done()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, passed_over
+        uses    alone, page, removable
+        asks    close, fstat, getdents64, getuid, openat, poll, read, unlinkat
     # The map, whole, into its place.  0, or -errno.
-    public put_map(rdi p: reads *u8, rsi n: i64)
+    public put_map(rdi path: reads *u8, rsi p: reads *u8, rdx n: i64)
         returns rax status: i64
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, map_new, mixed
-        uses    map, stop_set
-        asks    clock_gettime, close, getpid, openat, rename, rt_sigprocmask
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        uses    stop_set, removable, page
+        asks    close, openat, rename, rt_sigprocmask
     made_by_jp10(rdi path: reads *u8)
         returns rax made: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -247,14 +215,14 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     public library_version(rdi pkg: reads *u8)
         returns rax now: *u8
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, running, act
-        uses    stop_set, work_check
-        asks    fork, rt_sigaction, rt_sigprocmask, unlink, wait4
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, act
+        uses    stop_set, work_check, page, alone, refused
+        asks    fork, getpid, getppid, rt_sigaction, rt_sigprocmask, setpgid, unlink, wait4
     # A warning for a description of another version than is installed.
     public check_version(rdi path: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, running, act
-        uses    stop_set, work_check
-        asks    fork, rt_sigaction, rt_sigprocmask, unlink, wait4
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, act
+        uses    stop_set, work_check, page, alone, refused
+        asks    fork, getpid, getppid, rt_sigaction, rt_sigprocmask, setpgid, unlink, wait4
     # Runs a program jp10 run built, with the arguments from args[0] on.
     public run_program(rdi built: reads *u8, rsi args: **u8, rdx n: i64)
         returns rax status: i32
@@ -401,48 +369,6 @@ function number_of {
 
 # They need not be secret: what makes the file or the folder refuses a name that is
 # there, and then asks for others.
-function fresh_letters {
-    regs  rbx into : *u8
-          r12 x    : u64
-          rax pid  : i32
-          rax y    : u64
-          rsi t    : *i64
-          rsi all  : reads *u8
-          rcx k    : i64
-          rdx at   : u64
-          rdi c    : u8
-    stack time : i64[2]
-
-    preserve rbx, r12 {
-        mov p, into
-        lea time, t
-        mov ask clock_gettime(0, t), _
-        mov ask getpid(), pid
-        mov pid as u32, y
-        shl 32, y
-        xor y, mixed                   # two that start at the same moment differ
-        mov time[0] as u64, y
-        imul 1000000000, y
-        add time[1] as u64, y
-        xor y, mixed
-        mov mixed, x
-        mov 6364136223846793005, y
-        imul y, x
-        add 1, x                       # and it goes on when the clock stands still
-        mov x, mixed
-        shr 27, x                      # the lowest bits hardly change
-        lea letters, all
-        mov 0, k
-        loop {
-            div NLETTERS, x -> x, at
-            mov all[at], c
-            mov c, into[k]
-            inc k
-            cmp 6, k
-        } jl
-    }
-}
-
 function keep_environment {
     regs  rax list : **u8
 
@@ -665,29 +591,43 @@ function run_stoppable {
           r12 pid  : i32
           rsi p    : *i32
           rsi a    : reads *Action
+          rcx pg   : *Shared
           rax r    : i32
           rax w    : i32
     stack st : i32
+          me : i32
 
+    if refused != 0 {                  # what refused the guardian refuses a tool
+        mov -1, status
+        return
+    }
     preserve rbx, r12 {
         mov command, line
         call print_end()
+        mov ask getpid(), r
+        mov r, me
         call hold_stops(1)
         mov ask fork(), pid
         if pid = 0 {
-            call setpgid(0, 0)
+            # First its group, then its number, then the look at its parent.  When that
+            # is there, the guardian reads the number after this; when it is not,
+            # nothing is run.
+            if alone = 0 {
+                mov ask setpgid(0, 0), _
+                mov ask getpid(), r           # the number of its group too
+                mov page, pg
+                mov r, pg.tool
+                mov ask getppid(), r
+                if r != me { ask exit_group(127) }
+            }
             mov SIG_IGN, act.handler   # it may write to the terminal
             mov 0, act.flags
             mov 0, act.mask
             lea act, a
             mov ask rt_sigaction(SIGTTOU, a as reads *u8, 0, 8), _
-            call hold_stops(0)
+            call hold_stops(0)         # the signals as they were
             call execl("/bin/sh", "sh", "-c", line, 0)
             ask exit_group(127)
-        }
-        if pid > 0 {
-            call setpgid(pid, pid)     # whichever of the two is first
-            mov pid, running
         }
         call hold_stops(0)
         if pid < 0 {
@@ -700,7 +640,8 @@ function run_stoppable {
             mov ask wait4(pid, p, 0, 0), r
             cmp -EINTR, r
         } je
-        mov 0, running
+        mov page, pg
+        mov 0, pg.tool
         if r < 0 {
             mov -1, status
             return
@@ -718,152 +659,125 @@ function run_stoppable {
     }
 }
 
-# The command is sh, and the tool is sh's child: when sh ends first the tool
-# becomes a child of this process, so all of the group can be waited for.
-# One that does not end in time is killed.
-function stop_tool {
-    regs  rbx group  : i32
-          r12 waited : i64
-          rax got    : i32
-
-    if running = 0 { return }
-    preserve rbx, r12 {
-        mov running, group
-        neg group
-        call prctl(SUBREAPER, 1, 0, 0, 0)
-        call kill(group, SIGTERM)
-        mov 0, waited
-        loop {
-            mov ask wait4(group, 0, WNOHANG, 0), got
-            cmp 0, got
-            jg continue                # one has ended: the next
-            cmp -EINTR, got
-            je continue
-            cmp 0, got
-            jl break
-            if waited = PATIENCE { call kill(group, SIGKILL) }
-            mov ask poll(0, 0, 5), _
-            add 5, waited
-        }
-    }
-}
-
-function remove_work {
-    regs  rbx k : i64
-          rdi p : *u8
-
-    preserve rbx {
-        # A program whose map is not there yet goes too, however the build stops.
-        # It goes first: a map alone does no harm.
-        if half != 0 && map != 0 {
-            mov ask unlink(half), _
-            mov ask unlink(map), _
-            if map_new != 0 { mov ask unlink(map_new), _ }
-        }
-        mov ask unlink(work_s), _
-        mov ask unlink(work_o), _
-        mov ask unlink(work_check), _
-        mov 0, k
-        loop {
-            cmp NFILES, k
-            jge break
-            mov work_files[k], p
-            if p != 0 { mov ask unlink(p), _ }
-            inc k
-        }
-        mov ask unlinkat(HERE, work, REMOVEDIR), _
-    }
-}
-
-function stopped {
-    regs  rbx sig0 : i32
-          rax me   : i32
-
-    preserve rbx {
-        mov sig, sig0
-        call stop_tool()               # first, or it could write there again
-        if half != 0 { mov ask unlink(half), _ }
-        if work != 0 { call remove_work() }
-        call signal(sig0, 0)
-        mov ask getpid(), me
-        call kill(me, sig0)            # held back until this returns
-    }
-}
-
-function clear_work {
-    if work = 0 { return }
-    call remove_work()
-    mov 0, work
-}
-
-function at_end {
-    call clear_work()
-}
-
-function catch_stops {
-    regs  rbx i    : i64
-          r12 sig  : i32
-          rdx old  : *Action
-          rsi new  : reads *Action
+function start_guard {
+    regs  rbx to   : i64
+          r12 dir  : *u8
+          r13 path : reads *u8
+          r14 n    : i64
+          rax got  : *u8
           rax r    : i32
+          rax num  : u64
+          rcx pid  : u64
+          rsi t    : *i64
+          rsi kind : reads *u8
+          rcx from : reads *u8
+    stack time : i64[2]
 
-    preserve rbx, r12 {
-        mov 0, i
-        loop {
-            mov stops[i], sig
-            lea act, old
-            mov ask rt_sigaction(sig, 0, old as *u8, 8), r
-            if r = 0 && act.handler != SIG_IGN {       # one ignored, as by nohup, stays so
-                call signal(sig, stopped)
-                lea act, old
-                mov ask rt_sigaction(sig, 0, old as *u8, 8), _
-                mov STOP_MASK, act.mask                # one at a time
-                mov SA_RESTORER, act.flags
-                lea act, new
-                mov ask rt_sigaction(sig, new as reads *u8, 0, 8), _
+    preserve rbx, r12-r14 {
+        mov what, to
+        mov given, path
+        mov env_text("JP10_NO_GUARD"), got
+        if got != 0 && got[0] = '1' && got[1] = 0 { mov 1, alone }
+        # From the clock and the number of the process.  It need not be secret: what is
+        # there already is never taken.
+        lea time, t
+        mov ask clock_gettime(0, t), _
+        mov time[0] as u64, num
+        imul 1000000000, num
+        add time[1] as u64, num
+        mov num, removable.start
+        mov ask getpid(), r
+        mov r as u32, pid
+        shl 32, pid
+        xor pid, removable.start
+
+        mov env_text("TMPDIR"), dir
+        if dir = 0 || dir[0] = 0 { mov joined(slash_tmp, "", "", "", ""), dir }
+        mov dir, removable.tmp
+        mov ask open(dir, OPEN_FOLDER), r
+        mov r, removable.tmp_fd
+        lea kind_build, kind
+        if to = TO_HEADER || to = TO_AGAIN {
+            lea kind_header, kind
+            mov 1, removable.keeps
+        }
+        if to = TO_USERS { lea kind_users, kind }
+        mov joined("jp10-", kind, "-XXXXXX", "", ""), got
+        mov got, removable.folder
+        if to = TO_RUN { mov 1, removable.runs }
+
+        mov -1, removable.dir_fd
+        if path != 0 {
+            mov path_dir_length(path), n
+            lea nothing, from
+            mov from, removable.dir
+            mov joined(".", "", "", "", ""), dir
+            if path[n] = '/' {         # the names come after it
+                inc n
+                mov joined(path, "", "", "", ""), dir
+                mov 0, dir[n]
+                mov dir, removable.dir
             }
-            inc i
-            cmp NSTOPS, i
-        } jl
+            mov ask open(dir, OPEN_FOLDER), r
+            mov r, removable.dir_fd
+            add n, path
+            if to = TO_AGAIN {
+                mov joined(path, ".new", "", "", ""), got
+                mov got, removable.again
+            } else {
+                mov path, removable.file
+                mov joined(path, ".jplmap", "", "", ""), got
+                mov got, removable.map
+                mov joined(path, ".jplmap.XXXXXX", "", "", ""), got
+                mov got, removable.map_new
+            }
+        }
+        mov guard_start(), role
     }
 }
 
 function own_folder {
     regs  rbx one  : *u8
           r12 dir  : reads *u8
-          r13 kind0 : reads *u8
-          r14 six  : i64               # where its letters are
-          r15 left : i64
-          rcx bad  : i64
-          rdi p    : *u8
-          rax got  : *u8
+          r13 k    : i32
+          r14 bad  : i64
+          rcx pg   : *Shared
           rax r    : i32
+          rax at   : i64
 
-    preserve rbx, r12-r15 {
-        mov kind, kind0
-        mov env_text("TMPDIR"), got
-        mov got, dir
-        if dir = 0 { lea nothing, dir }
-        if dir[0] = 0 { lea slash_tmp, dir }
-        mov joined(dir, "/jp10-", kind0, "-XXXXXX", ""), one
-        call hold_stops(1)
-        mov str_find(one, '\''), bad
-        if bad < 0 {
-            mov str_length(one), six
-            sub 6, six
-            mov TRIES, left
+    preserve rbx, r12-r14 {
+        mov removable.tmp, dir
+        mov joined(dir, "/", removable.folder, "", ""), one
+        call six_at_end(one, 1)
+        if refused != 0 {              # nothing is made: the first tool says it
+            mov one, path
+            return
+        }
+        mov 1, bad
+        mov str_find(one, '\''), at
+        if at < 0 && removable.tmp_fd >= 0 {
+            mov 1, k
             loop {
-                lea one[six], p
-                call fresh_letters(p)
-                mov ask mkdir(one, 0x1C0), r       # for its owner alone
+                # The number, the call, and then the flag: before the call that name may
+                # be someone else's.  Held back for one try at a time.
+                call six_at_end(one, k)
+                call hold_stops(1)
+                mov page, pg
+                mov k, pg.at
+                mov ask mkdir(one, 0x1C0), r           # for its owner alone
+                if r = 0 {
+                    mov page, pg
+                    mov 1, pg.made
+                    mov 0, bad
+                }
+                preserve rax { call hold_stops(0) }
                 cmp -EEXIST, r
                 jne break
-                dec left
-            } jg
-            mov -1, bad
-            if r != 0 { mov 0, bad }
+                inc k
+                cmp TRIES, k
+            } jle
         }
-        if bad >= 0 {
+        if bad != 0 {
             call eprint("jp10: error: cannot make a folder in ", dir, "\n    Check that you can write there, or set TMPDIR to another folder, without a ' in its name.\n")
             call leave(1)
         }
@@ -871,12 +785,10 @@ function own_folder {
     }
 }
 
-# From here on, what is in the folder goes on every way out.
-function keep_clean {
-    mov path, work
-    call atexit(at_end)
-    call catch_stops()
-    call hold_stops(0)
+function work_done {
+    if alone = 0 { return }
+    call clear_up()
+    if passed_over != 0 { call leave(1) }
 }
 
 function make_work {
@@ -885,93 +797,87 @@ function make_work {
 
     preserve rbx, r13 {
         mov path_base(base), name
-        mov own_folder("build"), path
+        mov own_folder(), path
         mov joined(path, "/", name, ".s", ""), work_s
         mov joined(path, "/", name, ".o", ""), work_o
         mov joined(path, "/check", "", "", ""), work_check
-        call keep_clean(path)
     }
 }
 
 function header_work {
     regs  rbx path : *u8
-          r12 k    : i64
-          rsi name : reads *u8
-          rax p    : *u8
 
-    preserve rbx, r12 {
-        mov own_folder("header"), path
-        mov 0, k
-        loop {
-            mov header_files[k], name
-            mov joined(path, name, "", "", ""), p
-            mov p, work_files[k]
-            inc k
-            cmp NFILES, k
-        } jl
+    preserve rbx {
+        mov own_folder(), path
         mov joined(path, "/version.txt", "", "", ""), work_check
-        call keep_clean(path)
         mov path, made
     }
-}
-
-function keep_work {
-    mov 0, work
 }
 
 function users_work {
     regs  rbx path : *u8
 
     preserve rbx {
-        mov own_folder("users"), path
+        mov own_folder(), path
         mov joined(path, "/list", "", "", ""), work_s
         mov joined(path, "/err", "", "", ""), work_o
         mov joined(path, "/out", "", "", ""), work_check
-        call keep_clean(path)
         mov path, made
     }
 }
 
-function half_written {
-    mov path, half
+function keep_work {
+    regs  rax pg : *Shared
+
+    mov page, pg
+    mov 1, pg.keep
 }
 
-function half_map {
-    mov path, map
-    mov 0, map_new
+function half_written {
+    regs  rax pg : *Shared
+
+    mov page, pg
+    mov on, pg.output
 }
 
 # Written beside it, so that it only has to be renamed, and under a name that is
 # no other file's.
 function put_map {
-    regs rbx st : i64
-          r12 one : *u8
-          r13 p0 : reads *u8
-          r14 n0 : i64
-          r15 fd : i32
-          rbp six : i64                # where its letters are
-          rbx left : i64
-          rdi q : *u8
-          rax r : i32
+    regs  rbx st   : i64
+          r12 one  : *u8
+          r13 p0   : reads *u8
+          r14 n0   : i64
+          r15 fd   : i32
+          rbp map  : reads *u8
+          rbx k    : i32
+          rsi num  : i32
+          rcx pg   : *Shared
+          rax r    : i32
 
     preserve rbx, rbp, r12-r15 {
+        mov path, map
         mov p, p0
         mov n, n0
         mov joined(map, ".XXXXXX", "", "", ""), one
-        mov str_length(one), six
-        sub 6, six
-        call hold_stops(1)
-        mov TRIES, left
+        mov 1, k
         loop {
-            lea one[six], q
-            call fresh_letters(q)
+            mov k, num
+            add TRIES, num             # the second hundred
+            call six_at_end(one, num)
+            call hold_stops(1)
+            mov page, pg
+            mov k, pg.new_at
             mov ask openat(HERE, one, NEW_FILE, 0x1B6), fd     # for all, less the umask
+            if fd >= 0 {
+                mov page, pg
+                mov 1, pg.new_on
+            }
+            call hold_stops(0)
             cmp -EEXIST, fd
             jne break
-            dec left
-        } jg
-        if fd >= 0 { mov one, map_new }
-        call hold_stops(0)
+            inc k
+            cmp TRIES, k
+        } jle
         mov -1, st
         if fd >= 0 {
             mov ask close(fd), _
@@ -979,6 +885,10 @@ function put_map {
             if st = 0 {
                 mov ask rename(one, map), r
                 mov r, st
+                if r = 0 {
+                    mov page, pg
+                    mov 0, pg.new_on
+                }
             }
         }
         mov st, status

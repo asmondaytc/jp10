@@ -1,0 +1,1630 @@
+#!/bin/sh
+# self/jtest.sh - the guardian: however a command ends, nothing is left, and nothing that
+# jp10 did not start is touched.  docs/papers/drop-c.md, "The JP10 side", has the tests
+# by number, and self/guard.j10 what they are for.
+#
+#   sh self/jtest.sh [TRANSLATOR [PART]]
+#
+# The parts are below, at the end; JP10_PART="K N" takes one of them, for self/test.sh, and
+# self/broken.sh names one with a TRANSLATOR to try.  Cases that mostly wait run side by
+# side.  A signal is sent when something is there to be seen, and not after a time.
+
+cd "$(dirname "$0")/.." || exit 2
+mkdir -p self/scratch
+ROOT=$PWD
+C=$PWD/jp10
+J=$PWD/${1:-self/check}
+if [ -z "${JP10_BUILT:-}" ] && [ $# = 0 ]; then
+    make -s self/where.j10 || exit 2
+    ./jp10 build self/check.j10 || exit 2
+fi
+make -s tests/tools/noreap tests/tools/stopat tests/tools/ptyrun || exit 2
+NOREAP=$PWD/tests/tools/noreap
+STOPAT=$PWD/tests/tools/stopat
+PTYRUN=$PWD/tests/tools/ptyrun
+d=$(TMPDIR="${TMPDIR:-self/scratch}" mktemp -d)
+t=$(cd "$d" && pwd)
+trap 'chmod -R u+rwx "$t"; rm -rf "$t"' EXIT
+export SHELL=/bin/sh TMPDIR="$t"
+unset JP10_NO_GUARD
+log=${JP10_GUARD_LOG:-$t/log}
+[ -e "$log" ] || : > "$log"
+fail=0
+. self/skip.sh
+calm="env --default-signal=HUP,INT,QUIT,PIPE,TERM"      # a job in the background ignores some
+
+# is WHAT WANT GOT: one line, so that cases side by side can share the log.
+is() {
+    if [ "$2" = "$3" ]; then
+        echo "ok $1" >> "$log"
+    else
+        printf 'FAIL %s: wanted [%s], got [%s]\n' "$1" "$2" "$3" | tr '\n' '~' | sed 's/~$/\n/' >> "$log"
+    fi
+}
+number() { case $1 in HUP) echo 1 ;; INT) echo 2 ;; QUIT) echo 3 ;; ILL) echo 4 ;; KILL) echo 9 ;; PIPE) echo 13 ;; TERM) echo 15 ;; esac; }
+now() { echo $(($(date +%s%N) / 1000000)); }
+
+# until_true COMMAND...: within 20 seconds, or it says so
+until_true() {
+    k=0
+    until "$@" 2> /dev/null; do
+        k=$((k + 1))
+        [ $k -lt 2000 ] || { echo "FAIL it never came: $*" >> "$log"; return 1; }
+        sleep 0.01
+    done
+}
+there() { [ -e "$1" ]; }
+gone() { [ ! -e "$1" ]; }
+runs() { case $(ps -o stat= -p "$1" 2> /dev/null) in ''|Z*) return 1 ;; esac; }
+
+# place NAME: a folder for one case, and the shell goes there.  good.j10 ends with 5 and says
+# so; bad.j10 has a mistake.
+place() {
+    p=$t/$1
+    mkdir "$p" "$p/tmp" "$p/bin"
+    cd "$p" || exit 2
+    cp "$t/src/good.j10" "$t/src/bad.j10" .
+    export TMPDIR="$p/tmp"
+    # a program and its map hold the folder they were built in, so what is compared is too
+    mkdir ref
+    cp good.j10 ref/now.j10
+    cp "$t/src/older.j10" good.j10
+    for each in old new; do
+        "$C" build good.j10 && mv good "ref/$each" && mv good.jplmap "ref/$each.jplmap"
+        cp ref/now.j10 good.j10
+    done
+    PATH=$p/bin:$REAL_PATH
+}
+REAL_PATH=$PATH
+# tool NAME LINES...: what stands in for as or ld in this place
+tool() {
+    one=$p/bin/$1
+    shift
+    { echo '#!/bin/sh'; echo "PATH=$REAL_PATH"; printf '%s\n' "$@"; } > "$one"
+    chmod +x "$one"
+}
+# numbered COMMAND...: its number is in the file pid
+numbered='echo $$ > pid; exec "$@"'
+
+# state NAME: what stands beside NAME.j10, and in TMPDIR
+state() {
+    s=none
+    if [ -e "$1" ] || [ -e "$1.jplmap" ]; then
+        s=broken
+        if cmp -s "$1" "ref/new" && cmp -s "$1.jplmap" "ref/new.jplmap"; then s=new; fi
+        if cmp -s "$1" "ref/old" && cmp -s "$1.jplmap" "ref/old.jplmap"; then s=old; fi
+    fi
+    # shellcheck disable=SC2012
+    echo "$s$(ls -d "$1".jplmap.* 2> /dev/null | tr '\n' ' ')$(ls -A tmp | tr '\n' ' ')"
+}
+
+mkdir "$t/src"
+cat > "$t/src/good.j10" << 'END'
+program good
+use print
+
+functions
+    start()
+
+code
+function start {
+    call print("it runs\n")
+    call exit(5)
+}
+END
+sed 's/it runs/an old one/; s/exit(5)/exit(6)/' "$t/src/good.j10" > "$t/src/older.j10"
+sed 's/call print/call nosuch/' "$t/src/good.j10" > "$t/src/bad.j10"
+# ---- 3. stopped anywhere ---------------------------------------------------------------
+# stops WHAT OLD COMMAND...: the child killed at each of its system calls
+stops() {
+    what=$1; old=$2
+    shift 2
+    n=0
+    while :; do
+        n=$((n + 1))
+        rm -f good good.jplmap
+        [ "$old" = 0 ] || { cp -p "ref/old" good; cp -p "ref/old.jplmap" good.jplmap; }
+        [ ! -e again ] || cp again z.j10
+        "$STOPAT" child kill $n "$J" "$@" > out 2> err
+        case $(state good) in none|new) ;; old) [ "$old" = 1 ] || is "$what, killed at call $n" "" old ;;
+            *) is "$what, killed at call $n: $(tail -n 1 err)" "nothing is left" "$(state good)" ;; esac
+        [ ! -e z.j10.new ] || is "$what, killed at call $n" "no z.j10.new" "it is there"
+        [ ! -e again ] || cmp -s again z.j10 || is "$what, killed at call $n: the file" "as it was" "not so"
+        case $(tail -n 1 err) in *"call -1 of"*) break ;; esac
+        [ $n -lt 2000 ] || break
+    done
+    is "$what, killed at each call: there are enough of them" 1 "$([ $n -gt 100 ] && [ $n -lt 2000 ] && echo 1)"
+}
+part_stops() {
+    (place s1; stops build 0 build good.j10) &
+    (place s2; stops "build over an old one" 1 build good.j10) &
+    (place s3; stops run 0 run good.j10) &
+    (place s4; stops users 0 users nosuch .) &
+    (place s5; stops "users --check" 0 users --check nosuch .) &
+    wait
+}
+part_header() {
+    (place h1; stops header 0 header ctypes ctype.h) &
+    (place h2; "$C" header ctypes ctype.h > again; cp again z.j10; stops "header --again" 0 header --again z.j10) &
+    wait
+}
+
+# ---- 4. signals --------------------------------------------------------------------------
+# hit SIGNAL TO: at 50 moments over a build, to the guardian or to its group
+hit() {
+    sig=$1; to=$2; many=0
+    for k in $(seq 1 50); do
+        rm -f good good.jplmap pid left
+        # shellcheck disable=SC2086
+        "$NOREAP" left $calm sh -c "$numbered" sh setsid "$J" build good.j10 > out 2>&1 &
+        job=$!
+        until_true [ -s pid ]
+        read -r who < pid
+        [ "$to" = one ] || who=-$who
+        sleep "0.0$(printf '%03d' $((k * 5)))"
+        env kill -"$sig" -- "$who" 2> /dev/null      # the shell's own knows no --
+        wait $job
+        s=$?
+        case "$s $(state good) $(cat left)" in
+            "0 new ") ;;
+            "$((128 + $(number "$sig"))) none "|"$((128 + $(number "$sig"))) none"|"$((128 + $(number "$sig"))) new ") many=$((many + 1)) ;;
+            *) is "$sig to $to, moment $k" "$((128 + $(number "$sig"))) and nothing left" "$s $(state good) $(cat left)" ;;
+        esac
+    done
+    is "$sig to $to at 50 moments: enough of them came in time" 1 "$([ $many -gt 9 ] && echo 1)"
+}
+part_moments() {
+    for sig in HUP INT QUIT PIPE TERM; do
+        for to in one group; do (place "m$sig$to"; hit $sig $to) & done
+    done
+    wait
+}
+
+# held WHAT INJECT SEEN SIGNAL: the return of a call of the child's is late, and the signal comes
+# meanwhile, to the guardian; SEEN is what tells that the call is done
+held() {
+    [ "$1" != "the old program" ] || { cp -p "ref/old" good; cp -p "ref/old.jplmap" good.jplmap; }
+    # shellcheck disable=SC2086
+    $calm strace -f -o trace -e "trace=${2%%:*}" -e "inject=$2" sh -c "$numbered" sh "$J" build good.j10 > out 2>&1 &
+    job=$!
+    case $1 in
+        "the folder") until_true eval 'ls tmp | grep -q .' ;;
+        "the map's file") until_true eval 'ls good.jplmap.??????' > /dev/null ;;
+        *) until_true gone good ;;
+    esac
+    if [ "$4" = KILL ]; then
+        read -r who < pid
+        kill -KILL "$(tr -d ' ' < "/proc/$who/task/$who/children")"
+    else
+        kill -"$4" "$(cat pid)"
+    fi
+    wait $job
+    is "$4 while the return of the call for $1 is late" "$((128 + $(number "$4"))) none" "$? $(state good)"
+}
+# both FIRST SECOND ROW NAME: two signals, with every removal 0.9 seconds long.  Gives the status.
+both() {
+    rm -f pid out
+    tr=$J; [ "$4" = j ] || tr=$C
+    # shellcheck disable=SC2086
+    $calm strace -f -o trace -e trace=unlink,unlinkat,rmdir -e inject=unlink,unlinkat,rmdir:delay_exit=900000 \
+        sh -c "$numbered" sh "$tr" build good.j10 > out 2>&1 &
+    job=$!
+    if [ "$3" = as ]; then
+        until_true there up
+        wait_for=0.5
+    else
+        # the new map, and then the first file of the folder gone
+        until_true there good.jplmap
+        until_true eval '[ "$(ls tmp/jp10-* | wc -l)" -lt 3 ]'
+        wait_for=1
+        [ "$3" = two ] || wait_for=0.2
+    fi
+    kill -"$1" "$(cat pid)"
+    sleep $wait_for
+    kill -"$2" "$(cat pid)" 2> /dev/null || echo "too late" >> out
+    wait $job
+    echo "$? $(state good) $(cat out)" > said
+}
+part_two() {
+    has strace "signals while a call of the guardian's or the child's is late" || return
+    for sig in HUP INT QUIT PIPE TERM; do
+        (place "e1$sig"; held "the folder" mkdir:delay_exit=400000 '' $sig) &
+        (place "e2$sig"; held "the map's file" openat:delay_exit=400000 '' $sig) &
+        (place "e3$sig"; held "the old program" unlink:delay_exit=400000 '' $sig) &
+    done
+    (
+        # INT comes after the last look, when TERM was read: it ends by TERM
+        place later
+        tool as ': > up' 'exec sleep 20'
+        # shellcheck disable=SC2086
+        $calm strace -o trace -e trace=rt_sigprocmask -e inject=rt_sigprocmask:delay_enter=700000:when=2 \
+            sh -c "$numbered" sh "$J" build good.j10 > out 2>&1 &
+        job=$!
+        until_true there up
+        kill -TERM "$(cat pid)"
+        until_true eval '[ -z "$(ls tmp)" ]'
+        sleep 0.2
+        kill -INT "$(cat pid)"
+        wait $job
+        is "TERM, and INT after the last look" "143 none" "$? $(state good)"
+    ) &
+    # never the old map alone
+    (place e3KILL; held "the old program" unlink:delay_exit=400000 '' KILL) &
+    wait
+    for pair in "INT TERM" "TERM INT" "HUP TERM" "TERM HUP"; do
+        for row in as two same; do
+            for tr in c j; do
+                # shellcheck disable=SC2086
+                (set -- $pair; place "b$1$2$row$tr"; [ $row != as ] || tool as ': > up' 'exec sleep 20'; both "$1" "$2" $row $tr) &
+            done
+        done
+    done
+    wait
+    for pair in "INT TERM" "TERM INT" "HUP TERM" "TERM HUP"; do
+        # shellcheck disable=SC2086
+        set -- $pair
+        first=$((128 + $(number "$1"))); second=$((128 + $(number "$2")))
+        low=$first; [ $low -lt $second ] || low=$second
+        for tr in c j; do
+            is "$pair, $tr: while as works, and in the first removal" "$first none " "$(cat "$t/b$1$2as$tr/said")"
+            is "$pair, $tr: in the first removal and the second" "$first new " "$(cat "$t/b$1$2two$tr/said")"
+            is "$pair, $tr: both in the first removal" "$low new " "$(cat "$t/b$1$2same$tr/said")"
+        done
+    done
+}
+
+# ---- 9. what a tool leaves ----------------------------------------------------------------
+REAL_AS=$(command -v as)
+# leaver LETTER THEN: an as that leaves something for 60 seconds, and then does THEN
+leaver() {
+    name=sleep
+    case $1 in
+        A) tool as "trap '' TERM" "echo \$\$ > '$p/left'" ": > '$p/up'" 'sleep 60' 'sleep 60' ;;
+        B) tool as 'sleep 60 &' "echo \$! > '$p/left'" "$2" ;;
+        C) tool as "setsid sh -c 'echo \$\$ > \"$p/left.new\"; mv \"$p/left.new\" \"$p/left\"; exec sleep 60' &" \
+                "while [ ! -e '$p/left' ]; do sleep 0.01; done" "$2" ;;
+        E) tool as "trap 'echo late > \$(ls -d \"$p\"/tmp/jp10-*)/late; exit 1' TERM" "echo \$\$ > '$p/left'" ": > '$p/up'" \
+                'while :; do sleep 0.05; done' ;;
+        D|F)
+            [ "$1" = D ] || name='a ) b'
+            cp "$(command -v sleep)" "$p/bin/$name"
+            tool as "sh -c 'trap \"\" TERM; echo \$\$ > \"$p/left\"; : > \"$p/up\"; exec \"$p/bin/$name\" 60' &" "exec '$p/bin/$name' 60" ;;
+    esac
+}
+# leaves LETTER ROW WHERE WANT: WHERE is alone, server, nolist or both.  WANT is the status, the
+# most it may take in ms, and whether what was left runs on.
+leaves() {
+    row=$2
+    case $row in
+        good) leaver "$1" "exec '$REAL_AS' \"\$@\"" ;;
+        fails) leaver "$1" 'exit 1' ;;
+        later) leaver "$1" "exec '$REAL_AS' \"\$@\""; tool ld ": > '$p/up'" 'exec sleep 60' ;;
+        *) leaver "$1" ;;
+    esac
+    before=:
+    case $3 in server|both) before='sleep 60 & echo $! > server' ;; esac
+    refuse=
+    case $3 in nolist|both) refuse="strace -o trace -e trace=open -e inject=open:error=ENOENT:when=$LIST+" ;; esac
+    began=$(now)
+    # shellcheck disable=SC2086
+    $calm $refuse sh -c "$before; $numbered" sh "$J" build good.j10 > out 2>&1 &
+    job=$!
+    case $row in
+        later|term|twice)
+            until_true there up
+            until_true [ -s left ]
+            began=$(now)
+            kill -TERM "$(cat pid)"
+            [ $row != twice ] || { sleep 0.3; began=$(now); kill -TERM "$(cat pid)" 2> /dev/null; } ;;
+    esac
+    wait $job
+    s=$?
+    took=$(($(now) - began))
+    read -r id < left
+    after=gone
+    if runs "$id"; then after=on; kill -KILL "$id"; fi
+    here=
+    if [ -e server ]; then
+        here=" the server gone"
+        read -r id < server
+        if runs "$id"; then here=; kill -KILL "$id"; fi
+    fi
+    # shellcheck disable=SC2086
+    set -- "$1, $row, $3" $4
+    late=
+    [ $took -le "$3" ] || late=" after $took ms"
+    [ $row = good ] && files=new || files=none
+    is "a tool: $1" "$2 $files $4" "$s $(state good) $after$here$late"
+}
+part_leaves() {
+    has strace "what a tool leaves, where the list of children cannot be read" || return
+    (
+        place list
+        strace -o trace -e trace=open "$J" build good.j10
+        k=$(grep -n '/children"' trace | cut -d: -f1 | head -n 1)
+        grep '^open(' trace | grep -n '/children"' | cut -d: -f1 | head -n 1 > "$t/which"
+        is "the list of children is read before the fork" 1 "$([ -n "$k" ] && echo 1)"
+    )
+    LIST=$(cat "$t/which")
+    for one in alone server nolist both; do
+        after=on
+        [ $one != alone ] || after=gone
+        for a in B C; do
+            (place "l$a$one.good"; leaves $a good $one "0 1000 on") &
+            (place "l$a$one.fails"; leaves $a fails $one "1 1000 $after") &
+            (place "l$a$one.later"; leaves $a later $one "143 1000 $after") &
+        done
+        for a in A D E F; do
+            (place "l$a$one.term"; leaves $a term $one "143 3000 gone") &
+        done
+        (
+            # What no signal ends, as the kernel may hold it: each kill only seems to work
+            place "lnever$one"
+            [ $one = alone ] || exit
+            leaver B 'exit 1'
+            began=$(now)
+            strace -o trace -e trace=kill -e inject=kill:retval=0 "$J" build good.j10 > out 2>&1
+            s=$?
+            took=$(($(now) - began))
+            [ $took -gt 3900 ] && [ $took -lt 8000 ] || s="$s after $took ms"
+            is "a tool: what no signal ends" "1 none" "$s $(state good)"
+            kill -KILL "$(cat left)"
+        ) &
+        (
+            # What has a child in another session, and ends 0.25 seconds after TERM.  Each close
+            # takes 0.2 seconds, so it ends after a list was read that does not have its child.
+            place "lchild$one"
+            [ $one = alone ] || exit
+            tool as "setsid sh -c 'trap \"sleep 0.25; exit\" TERM; setsid sleep 60 & echo \$! > \"$p/left\"; : > \"$p/up\"; wait' &" \
+                "while [ ! -e '$p/up' ]; do sleep 0.01; done" 'exit 1'
+            strace -o trace -e trace=close -e inject=close:delay_enter=200000 "$J" build good.j10 > out 2>&1
+            s=$?
+            after=gone
+            if runs "$(cat left)"; then after=on; kill -KILL "$(cat left)"; fi
+            is "a tool: what comes only when its parent ends" "1 none gone" "$s $(state good) $after"
+        ) &
+        for a in A D; do
+            (place "l$a$one.twice"; leaves $a twice $one "143 1000 gone") &
+        done
+    done
+    wait
+}
+
+# ---- 9. what was there before ----------------------------------------------------------------
+# before ROW: a server, one that it starts while the build works and that loses its parent, and
+# the tee of a shell
+before() {
+    case $1 in
+        mistake) file=bad.j10 want=1 ;;
+        fails) file=good.j10 want=1; tool as ': > up' "sleep 0.5" 'exit 1' ;;
+        *) file=good.j10 want=143; tool as ': > up' 'exec sleep 60' ;;
+    esac
+    [ "$1" != killed ] || want=137
+    # The one it starts later leads a group of its own, the hardest case.
+    cat > server.sh << 'END'
+trap '' TERM
+echo $$ > server
+while [ ! -e up ] && [ ! -e stop ]; do sleep 0.01; done
+(setsid sh -c 'echo $$ > later; exec sleep 60' &)
+exec sleep 60
+END
+    # shellcheck disable=SC2086
+    $calm bash -c 'sh server.sh & echo $$ > pid; exec "$@" 2> >(tee log > /dev/null; : > teed)' sh "$J" build $file &
+    job=$!
+    if [ "$1" != mistake ] && until_true [ -s later ]; then
+        case $1 in
+            term) kill -TERM "$(cat pid)" ;;
+            killed)
+                # the child is the one that is no server and no tee
+                for id in $(cat "/proc/$(cat pid)/task/$(cat pid)/children"); do
+                    [ "$(readlink "/proc/$id/exe")" != "$J" ] || kill -KILL "$id"
+                done ;;
+        esac
+    fi
+    wait $job
+    is "with a server and a tee, $1: the end" "$want none" "$? $(state good)"
+    : > stop
+    until_true [ -s later ]
+    until_true there teed
+    [ "$1" != mistake ] || is "with a server and a tee, $1: the log is whole" 1 "$(grep -c 'nosuch is not declared' log)"
+    for id in $(cat server later); do
+        if runs "$id"; then kill -KILL "$id"; else is "with a server and a tee, $1: what was there runs on" on gone; fi
+    done
+}
+part_before() {
+    for one in mistake fails killed term; do (place "b$one"; before $one) & done
+    wait
+}
+
+# ---- 25. a tool that has just started --------------------------------------------------------
+# reaper FILE COMMAND...: takes in orphans and waits for them, as a system's first process does.
+# FILE gets how it ended, and a second later the names of those that are left.
+build_reaper() {
+    cat > "$t/reaper.c" << 'END'
+#define _DEFAULT_SOURCE
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/prctl.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+int main(int argc, char **argv)
+{
+    int st, i;
+    char line[400];
+    pid_t pid, got;
+    FILE *f = fopen(argv[1], "we");
+
+    (void)argc;
+    prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0);
+    if ((pid = fork()) == 0) {
+        execvp(argv[2], argv + 2);
+        _exit(127);
+    }
+    while ((got = wait(&st)) != pid)
+        if (got < 0 && errno != EINTR)
+            return 99;
+    fprintf(f, "%s %d ", WIFSIGNALED(st) ? "signal" : "status", WIFSIGNALED(st) ? WTERMSIG(st) : WEXITSTATUS(st));
+    for (i = 0; i < 100; i++) {
+        while (waitpid(-1, &st, WNOHANG) > 0) { }
+        nanosleep(&(struct timespec){ 0, 10000000 }, NULL);
+    }
+    fclose(f);
+    snprintf(line, sizeof line, "for id in $(cat /proc/%d/task/%d/children); do cat /proc/$id/comm; done"
+             " 2> /dev/null | grep -v '^sh$' | sort | tr '\\n' ' ' >> %s", getpid(), getpid(), argv[1]);
+    return system(line) != 0;
+}
+END
+    gcc -o "$t/reaper" "$t/reaper.c" || exit 2
+}
+part_early() {
+    has strace "a tool that has just started when the child ends" || return
+    build_reaper
+    # (between getpid and the look at the parent the number is written: with a late getpid, a
+    # tool that looks first and writes then would run on)
+    for one in setpgid getpid getppid; do
+        (place "y$one"; early $one gone) &
+        (place "ys$one"; early $one stays) &
+    done
+    # The return of fork comes late in the child, and there is no list: only the
+    # tool can have said its number.  By 9 the child ends before fork gives it one.
+    if own_mounts "a tool that says its group itself, without /proc"; then
+        for sig in TERM KILL; do
+            (
+                place "yfork$sig"
+                tool as "trap '' TERM" "echo \$\$ > '$p/left'" ": > '$p/up'" 'sleep 60' 'sleep 60'
+                $calm strace -D -f -o trace -e trace=fork -e inject=fork:delay_exit=700000 \
+                    unshare --map-root-user --mount sh -c "echo \$\$ > pid; mount -t tmpfs none /proc; exec \"\$@\"" sh "$J" build good.j10 > out 2>&1 &
+                job=$!
+                until_true there up
+                read -r who < pid
+                [ $sig = TERM ] || read -r who < "/proc/$who/task/$who/children"
+                kill -$sig "$who"
+                began=$(now)
+                wait $job
+                s=$?
+                [ $(($(now) - began)) -lt 5000 ] || s="$s, too late"
+                after=gone
+                if runs "$(cat left)"; then after=on; kill -KILL "$(cat left)"; fi
+                is "the return of fork is late, there is no /proc, and $sig" "$((128 + $(number $sig))) none gone" "$s $(state good) $after"
+            ) &
+        done
+    fi
+    wait
+}
+# early CALL FOLDER: the child is killed while its tool is held up in that call.  A server is
+# there, so only the group can be found.  What a tool says goes into the folder, so a late one
+# cannot start when that is gone: with FOLDER stays, Linux refuses to remove it.
+early() {
+    tool as ": > '$p/ran'" "echo \$\$ > '$p/left'" 'exec sleep 60'
+    how=delay_enter
+    [ "$1" = setpgid ] || how=delay_exit
+    # shellcheck disable=SC2086
+    keep=
+    [ "$2" = gone ] || keep="-e inject=unlinkat:error=EACCES"
+    # shellcheck disable=SC2086
+    $calm "$t/reaper" ended strace -D -f -o trace -e "trace=$1,unlinkat" -e "inject=$1:$how=700000" $keep \
+        sh -c "sleep 6 & $numbered" sh "$J" build good.j10 > out 2>&1 &
+    job=$!
+    until_true [ -s pid ]
+    read -r who < pid
+    # the child, and then its tool
+    until_true eval 'for id in $(cat "/proc/$who/task/$who/children"); do [ "$(readlink "/proc/$id/exe")" != "$J" ] || echo "$id" > child; done; [ -s child ]'
+    read -r child < child
+    until_true eval '[ -n "$(cat "/proc/$child/task/$child/children")" ]'
+    if [ "$1" != setpgid ]; then
+        read -r one < "/proc/$child/task/$child/children"
+        until_true eval '[ "$(ps -o pgid= -p $one | tr -d " ")" = $one ]'
+        sleep 0.1
+    fi
+    kill -KILL "$child"
+    began=$(now)
+    until_true [ -s ended ]
+    [ $(($(now) - began)) -lt 5000 ] || is "the child is killed before $1 of its tool, folder $2: the time" "" "too long"
+    if [ -s left ] && runs "$(cat left)"; then is "the child is killed before $1 of its tool, folder $2" "as is gone" "it runs"; fi
+    [ "$1" = getppid ] || is "the child is killed before $1 of its tool, folder $2: as" "never ran" "$([ -e ran ] && echo ran || echo never ran)"
+    wait $job
+    [ "$2" = gone ] || { is "the folder that Linux keeps" 1 "$(ls tmp | wc -l)"; rm -r tmp/jp10-*; }
+    is "the child is killed before $1 of its tool, folder $2: after a second" "signal 9 sleep strace none" "$(cat ended)$(state good)"
+}
+
+# ---- 5. signals ignored or blocked from the start, and process 1 --------------------------------
+said_by() {     # TRANSLATOR COMMAND...: the six letters and the time do not count
+    tr=$1
+    shift
+    # One that waits for ever shows itself in no other way, and all of this takes less than a
+    # second.  So this limit decides, and is not one that says "not tested" in self/broken.sh.
+    /usr/bin/timeout 20 "$@" > said 2>&1
+    echo "$? $(sed "s/\(jp10-[a-z]*-\)[A-Za-z0-9]\{6\}/\1XXXXXX/g" said | cksum) $(head -n 2 said)"
+    case $tr in c) (cd tmp && rm -rf ./jp10-*) ;; esac
+}
+ignored() {     # SIGNAL
+    tool as ': > up' "while [ ! -e go ]; do sleep 0.01; done" "exec '$REAL_AS' \"\$@\""
+    # shellcheck disable=SC2086
+    $calm env --ignore-signal="$1" sh -c "$numbered" sh "$J" build good.j10 > out 2>&1 &
+    job=$!
+    until_true there up
+    kill -"$1" "$(cat pid)"
+    sleep 0.1
+    : > go
+    wait $job
+    is "$1 ignored from the start" "0 new" "$? $(state good)"
+}
+blocked() {     # SIGNAL
+    tool as ': > up' 'exec sleep 20'
+    for tr in "$C" "$J"; do
+        rm -f up pid
+        # shellcheck disable=SC2086
+        $calm env --block-signal="$1" sh -c "$numbered" sh "$tr" build good.j10 > out 2>&1 &
+        job=$!
+        until_true there up
+        kill -"$1" "$(cat pid)"
+        wait $job
+        is "$1 blocked from the start, ${tr##*/}" "$((128 + $(number "$1"))) none" "$? $(state good)"
+    done
+}
+no_chld() {     # NAME COMMAND...
+    shift
+    [ ! -e again ] || cp again z.j10
+    want=$(said_by c env --ignore-signal=CHLD "$C" "$@")
+    began=$(now)
+    got=$(said_by j env --ignore-signal=CHLD "$J" "$@")
+    [ $(($(now) - began)) -lt 5000 ] || got="$got, too late"
+    is "CHLD ignored: $*" "$want none" "$got $(state good)"
+}
+# The first process of a container.  No signal of its own ends it.
+first() {       # ROW
+    how=
+    case $1 in
+        works) tool as ': > up' 'exec sleep 20' ;;
+        *) how="strace -f -o trace -e trace=unlinkat -e inject=unlinkat:delay_enter=700000:when=4" ;;
+    esac
+    what=build
+    [ "$1" != run ] || what=run
+    # shellcheck disable=SC2086
+    $calm $how unshare --user --map-current-user --pid --fork --kill-child --mount-proc "$J" $what good.j10 > out 2>&1 &
+    job=$!
+    if [ "$1" = works ]; then
+        until_true there up
+    else
+        until_true there good.jplmap
+        # only the folder itself is left to be removed
+        until_true eval '[ -z "$(ls tmp/jp10-*)" ]'
+    fi
+    for id in $(pgrep -f "^$J $what good.j10"); do
+        [ "$(readlink "/proc/$id/cwd")" != "$p" ] || { kill -TERM "$id"; break; }
+    done
+    wait $job
+    s=$?
+    want="143 none"
+    [ "$1" = works ] || want="143 new"
+    is "process 1, $1: TERM" "$want " "$s $(state good) $(cat out)"
+}
+# while the program of run works: TERM to the first process, blocked from the start or not
+waiting() {     # the numbers of the program waits of this place, and of no other
+    for id in $(pgrep -x waits); do [ "$(readlink "/proc/$id/exe")" != "$p/waits" ] || echo "$id"; done
+}
+running() {     # ENV-OPTION...
+    printf 'program waits\n\nfunctions\n    start()\n\ncode\nfunction start {\n    loop { mov ask poll(0, 0, 1000), _ }\n}\n' > waits.j10
+    "$C" check waits.j10 > said 2>&1 || { is "waits.j10 is right" "" "$(cat said)"; return; }
+    for tr in "$C" "$J"; do
+        rm -f pid
+        # shellcheck disable=SC2086
+        $calm env "$@" sh -c "$numbered" sh "$tr" run waits.j10 > out 2>&1 &
+        job=$!
+        until_true eval '[ -n "$(waiting)" ]'
+        kill -TERM "$(cat pid)"
+        # one that does not end by it shows itself here, and is ended
+        until_true eval '! runs "$(cat pid)"' || for id in $(waiting); do kill -KILL "$id"; done
+        wait $job
+        is "run, and TERM while the program runs, ${tr##*/} $*" "143 " "$? $(ls tmp)"
+        for id in $(waiting); do kill -KILL "$id"; done
+    done
+}
+part_start() {
+    build_reaper
+    (
+        # Most shells let the signals through by themselves, so only a trace shows this.
+        place asitwas
+        strace -f -o trace -e trace=setpgid,rt_sigprocmask,execve "$J" build good.j10
+        who=$(grep 'setpgid(0, 0)' trace | cut -d' ' -f1 | head -n 1)
+        is "a tool gets its signals as they were" 1 "$(sed -n "/^$who *setpgid(/,/^$who *execve(/p" trace | grep "^$who " | grep -c 'SIG_UNBLOCK, \[HUP INT QUIT PIPE TERM\]')"
+    ) &
+    (
+        # It ends by the signal, and not with a number that looks the same to a shell
+        place truly
+        tool as "kill -TERM \$(cat '$p/pid')" 'exec sleep 20'
+        $calm "$t/reaper" ended sh -c "$numbered" sh "$J" build good.j10
+        is "TERM: it ends by the signal, and nothing is left" "signal 15 none" "$(cat ended)$(state good)"
+    ) &
+    (
+        # 9 to the guardian: the child goes too, and the folder stays, as with ./jp10
+        place nine
+        tool as "echo \$\$ > '$p/left'" ': > up' 'exec sleep 60'
+        sh -c "$numbered" sh "$J" build good.j10 > out 2>&1 &
+        job=$!
+        until_true there up
+        read -r who < pid
+        read -r child < "/proc/$who/task/$who/children"
+        kill -KILL "$who"
+        wait $job
+        is "9 to the guardian" "137 1" "$? $(ls tmp | wc -l)"
+        sleep 0.5
+        is "9 to the guardian: the child" gone "$(runs "$child" && echo on || echo gone)"
+        kill -KILL "$(cat left)"            # with ./jp10 it runs on too
+    ) &
+    (place run1; running --default-signal=TERM; running --block-signal=TERM) &
+    for sig in HUP INT QUIT PIPE TERM; do
+        (place "i$sig"; ignored $sig) &
+        (place "k$sig"; blocked $sig) &
+    done
+    (place c1; no_chld . build good.j10) &
+    (place c2; no_chld . build bad.j10) &
+    (place c3; no_chld . run good.j10) &
+    (place c4; no_chld . header ctypes ctype.h) &
+    (place c5; "$C" header ctypes ctype.h > again; no_chld . header --again z.j10) &
+    (place c6; no_chld . users nosuch .) &
+    wait
+    if own_numbers "the guardian as the first process of a container"; then
+        for row in works last run; do (place "p$row"; first $row) & done
+    fi
+    wait
+}
+
+# ---- 18. closed standard files -------------------------------------------------------------------
+part_closed() {
+    has strace "the file of signals and closed standard files" || return
+    for row in "0 <&-" "1 >&-" "2 2>&-" "all <&-_>&-_2>&-"; do
+        for what in "build good.j10" "run good.j10" "header ctypes ctype.h" "users nosuch ." "users --check nosuch ."; do
+            (
+                place "f${row%% *}$(echo "$what" | tr -d ' ./-')"
+                closed=$(echo "${row#* }" | tr _ ' ')
+                eval "strace -o trace -e trace=signalfd4 \"$J\" $what $closed"
+                is "closed: $row, $what: the file of signals" yes "$(sed -n 's/^signalfd4(.*) *= \([0-9]*\)$/\1/p' trace | awk '{ print ($1 > 2 ? "yes" : $1) }')"
+            ) > /dev/null 2>&1 &
+        done
+        (
+            place "g${row%% *}"
+            tool as ': > up' 'exec sleep 20'
+            closed=$(echo "${row#* }" | tr _ ' ')
+            eval "$calm sh -c '$numbered' sh \"$J\" build good.j10 $closed &"
+            job=$!
+            until_true there up
+            kill -TERM "$(cat pid)"
+            wait $job
+            is "closed: $row, and TERM" "143 none" "$? $(state good)"
+        ) &
+    done
+    wait
+}
+
+# ---- 6. a terminal ---------------------------------------------------------------------------------
+keys() {        # NAME
+    tool as ': > up' "while [ ! -e go ]; do sleep 0.01; done" "exec '$REAL_AS' \"\$@\""
+    for tr in c j; do
+        one=$J
+        [ $tr = j ] || one=$C
+        rm -f up go good good.jplmap
+        case $1 in
+            c) steps='wait 300\nsend \\x03\nexpect ready\nsend echo end=$?\\r\nexpect end=130' ;;
+            quit) steps='wait 300\nsend \\x1c\nexpect ready\nsend echo end=$?\\r\nexpect end=131' ;;
+            fg) steps='wait 300\nsend \\x1a\nexpect end=148\nsend : > go; fg; echo then=$?\\r\nexpect then=0' ;;
+            bg) steps='wait 300\nsend \\x1a\nexpect end=148\nsend : > go; bg; wait %1; echo then=$?\\r\nexpect then=0' ;;
+        esac
+        # (after Ctrl+C the shell drops the rest of its line)
+        after='; echo end=$?'
+        case $1 in c|quit) after= ;; esac
+        printf 'expect ready\nsend %s build good.j10%s\\r\n%b\nsend exit 0\\r\n' "$one" "$after" "$steps" > script
+        PS1='ready ' HISTFILE=/dev/null $calm "$PTYRUN" "said.$tr" script /bin/bash --norc --noprofile -i > "ended.$tr" 2>&1
+        echo "$? $(state good)" >> "ended.$tr"
+    done
+    is "in a terminal, $1" "$(cat ended.c)" "$(cat ended.j)"
+    want=none
+    case $1 in fg|bg) want=new ;; esac
+    is "in a terminal, $1: the end" "0 $want" "$(tail -n 1 ended.j)"
+}
+part_keys() {
+    for one in c quit fg bg; do (place "t$one"; keys $one) & done
+    wait
+}
+
+# ---- 10, 22, 23, 24. what Linux refuses, long names, and files of the user's --------------------
+# no_guard WHAT CALL WHEN COMMAND...: that call of the guardian's is refused.  Then no tool can be
+# started, and ./jp10, which cannot start one either, says the same.
+no_guard() {
+    what=$1; call=$2; when=$3
+    shift 3
+    [ ! -e again ] || cp again z.j10
+    want=$(said_by c strace -f -o /dev/null -e trace=fork,vfork,clone,clone3 -e inject=fork,vfork,clone,clone3:error=EAGAIN "$C" "$@")
+    # The shared page is another one of the mmaps in each command.
+    if [ -z "$when" ]; then
+        strace -o trace -e trace=mmap "$J" "$@" > /dev/null 2>&1
+        when=$(grep '^mmap(' trace | grep -n 'MAP_SHARED|MAP_ANONYMOUS' | cut -d: -f1)
+        rm -f good good.jplmap
+        [ ! -e again ] || cp again z.j10
+    fi
+    # (./jp10 header --again and users leave their folder then: changeover.md)
+    got=$(said_by j strace -o trace -e "trace=$call" -e "inject=$call:error=EAGAIN:when=$when" "$J" "$@")
+    is "$what is refused: $*" "$want none" "$got $(state good)"
+    is "$what is refused: $*, by the test" 1 "$(grep INJECTED trace | grep -c '^[sfp]\|MAP_SHARED|MAP_ANONYMOUS')"
+    [ ! -e z.j10.new ] || is "$what is refused: $*" "no z.j10.new" "it is there"
+}
+part_refused() {
+    has strace "what Linux refuses the guardian" || return
+    (
+        place which
+        strace -o trace -e trace=mmap "$J" build good.j10
+        is "there is one shared page" 1 "$(grep -c 'MAP_SHARED|MAP_ANONYMOUS' trace)"
+    )
+    printf 'library asks\nlink pkg-config zlib\n\nfunctions\n    public c zlibVersion() returns *u8\n' > "$t/asks.j10"
+    printf 'program uses\nuse asks\n\nfunctions\n    start()\n\ncode\nfunction start {\n    call zlibVersion()\n    call exit(0)\n}\n' > "$t/uses.j10"
+    for each in "the page:mmap:" "the file of signals:signalfd4:1" "the number 36:prctl:1" "the child:fork:1"; do
+        n=${each%%:*}; call=${each#*:}; when=${call#*:}; call=${call%:*}
+        for what in "build good.j10" "run good.j10" "build bad.j10" "build uses.j10" "header ctypes ctype.h" \
+            "header zlib zlib.h zlib" "header --again z.j10" "users nosuch ." "users --check nosuch ."; do
+            (
+                place "n$call$(echo "$what" | tr -d ' ./-')"
+                cp "$t/asks.j10" "$t/uses.j10" .
+                case $what in *again*) "$C" header ctypes ctype.h > again ;; esac
+                # shellcheck disable=SC2086
+                no_guard "$n" "$call" "$when" $what
+            ) &
+        done
+        wait
+    done
+    (
+        # The child asks to be killed with the guardian.  Refused, it works on.
+        place late
+        strace -f -o trace -e trace=prctl -e inject=prctl:error=EINVAL:when=1 "$J" build good.j10 > out 2>&1
+        "$STOPAT" child count "$J" build good.j10 2> count
+        strace -f -o trace -e trace=prctl "$J" build good.j10
+        k=$("$STOPAT" child fail 1 1 "$J" build good.j10 2>&1; echo "$?")
+        is "the child cannot ask to be killed with the guardian" "0 new" "${k##*
+} $(state good)"
+    ) &
+    (
+        place dirs
+        : > file
+        mkdir shut && cp good.j10 shut/ && chmod 555 shut
+        for one in "$p/nowhere" "$p/file" "$p/shut" ""; do
+            for what in "build good.j10" "header ctypes ctype.h" "users nosuch ."; do
+                # shellcheck disable=SC2086
+                is "TMPDIR is [${one#"$p/"}], $what" "$(TMPDIR=$one "$C" $what 2>&1; echo "$?")" "$(TMPDIR=$one "$J" $what 2>&1; echo "$?")"
+            done
+        done
+        rm -f good good.jplmap
+        if not_root "a folder nobody may write to"; then
+            is "the folder of FILE is shut" "$("$C" build shut/good.j10 2>&1; echo "$?")" "$("$J" build shut/good.j10 2>&1; echo "$?")"
+            "$C" header ctypes ctype.h > again
+            chmod 755 shut; cp again shut/z.j10; chmod 555 shut
+            is "the folder of FILE is shut, header --again" "$("$C" header --again shut/z.j10 2>&1; echo "$?")" "$("$J" header --again shut/z.j10 2>&1; echo "$?")"
+        fi
+        is "and nothing is left" "none" "$(state good)"
+        chmod 755 shut
+    ) &
+    (
+        place names
+        for n in 235 239 240 241 242 243 244 245 247 248 249 250 251 255; do
+            name=$(printf "%0$((n - 4))d" 7)
+            cp good.j10 "$name.j10"
+            want=$("$C" build "$name.j10" 2>&1; echo "$?")
+            w=$(ls "$name" "$name.jplmap" 2> /dev/null)
+            rm -f "$name" ./*.jplmap*
+            got=$("$J" build "$name.j10" 2>&1; echo "$?")
+            is "a name of $n bytes" "$want $w" "$got $(ls "$name" ./*.jplmap* 2> /dev/null | sed 's|^\./||')"
+            rm -f "$name" ./*.jplmap*
+        done
+        "$C" header ctypes ctype.h > again
+        for n in 249 250 251 252 253 255; do
+            name=$(printf "%0${n}d" 7)
+            cp again "$name"
+            want=$("$C" header --again "$name" 2>&1; echo "$?")
+            is "header --again, a name of $n bytes" "$want" "$("$J" header --again "$name" 2>&1; echo "$?")"
+            is "header --again, a name of $n bytes: the file" "" "$(ls "$name.new" 2> /dev/null; cmp again "$name" 2>&1)"
+            rm -f "$name"
+        done
+        is "long names: nothing is left" "none" "$(state good)"
+    ) &
+    (
+        place paths
+        part=$(printf '%0200d' 5)
+        deep=$p/deep
+        while [ ${#deep} -lt 3700 ]; do deep=$deep/$part; done
+        for n in 4070 4076 4077 4078 4079 4080 4085 4086 4087 4088 4089 4090 4091 4092 4095 4096 4100; do
+            # a folder whose path makes that of good.j10 so long.  Only the first 2,000 bytes of
+        # what is said: ./jp10 cuts a message at 2,047 (changeover.md, December 27, "cuts a
+        # message").  When it does not any more, all of it is to be compared.
+            rest=$((n - ${#deep} - 1 - 9))
+            dir=$deep/$(printf "%0$((rest / 2))d" 1)/$(printf "%0$((rest - rest / 2 - 1))d" 2)
+            (
+                mkdir -p "$deep" && cd "$deep" && mkdir -p "${dir#"$deep/"}" && cd "${dir#"$deep/"}" && cp "$p/good.j10" .
+                for tr in "$C" "$J"; do
+                    "$tr" build "$dir/good.j10" > said 2>&1
+                    echo "$? $(head -c 2000 said | cksum) $(ls | tr '\n' ' ')" > "$p/path.${tr##*/}"
+                    rm -f good good.jplmap*
+                    TMPDIR=$dir "$tr" build "$p/good.j10" > said 2>&1
+                    echo "$? $(sed 's/\(jp10-build-\)[A-Za-z0-9]\{6\}/\1/g' said | head -c 2000 | cksum) $(ls | tr '\n' ' ')" >> "$p/path.${tr##*/}"
+                    rm -f "$p/good" "$p/good.jplmap"
+                done
+            )
+            is "a path of $n bytes, and a TMPDIR nearly as long" "$(cat path.jp10)" "$(cat "path.${J##*/}")"
+            (cd "$deep" && rm -r "$(printf "%0$((rest / 2))d" 1)")
+        done
+        rm -r "$p/deep"
+        is "long paths: nothing is left" "none" "$(state good)"
+    ) &
+    (
+        place mine
+        # FILE.new is one of the user's own, and header --again refuses before it needs it
+        echo "mine" > good.j10.new
+        "$J" header --again good.j10 > out 2>&1
+        is "header --again refuses a file: FILE.new stays" "1 mine" "$? $(cat good.j10.new)"
+        "$C" header ctypes ctype.h > again
+        for tr in "$C" "$J"; do
+            cp again z.j10
+            mkdir z.j10.new
+            "$tr" header --again z.j10 > "said.${tr##*/}" 2>&1
+            echo "$? $(ls -d z.j10.new 2>&1)" >> "said.${tr##*/}"
+        done
+        is "an empty folder of that name" "$(cat said.jp10)" "$(cat "said.${J##*/}")"
+        cmp -s again z.j10 || is "an empty folder of that name: the file" "as it was" "not so"
+    ) &
+    (
+        # ld leaves half a program, and that cannot be removed: then its map stays too
+        place stays
+        tool ld ': > good' 'echo a map > good.jplmap' 'exit 1'
+        strace -o trace -e trace=unlinkat -e inject=unlinkat:error=EACCES:when=1 "$J" build good.j10 > out 2>&1
+        is "the program cannot be removed, so its map stays" "1 a map" "$? $(cat good.jplmap)"
+        is "the program cannot be removed: it was that call" 1 "$(grep -c '"good", 0) *= -1 EACCES.*INJECTED' trace)"
+        rm -f good good.jplmap
+        "$J" build good.j10 > out 2>&1
+        is "ld fails: both go" "1 none" "$? $(state good)"
+    ) &
+    wait
+}
+
+# ---- 12, 20, 21. a page that is wrong, links, names that are taken, other owners --------------------
+# small.j10 is the guardian's own functions, with a start value that is known:
+#   small names                 the 100 names of the folder, and the 100 of the map
+#   small page KIND FIELD=N...  clears up after that page; ends with 1 when it refused a path
+#   small garbage KIND          1,000 pages of random numbers, that of the tool too
+#   small tool N [first]        stops what is left, with that number for the tool
+#   small signal                what send_signal says to 1, 0, -1, and the smallest number there is
+#   small owner A B C MODE      what owner_says
+#   small work                  a guardian, and a child that makes the folder and the map
+small_program() {
+    mkdir "$t/small"
+    cp self/scan.j10 self/sh.j10 self/where.j10 self/ptree.j10 "$(dirname "$J")/guard.j10" "$(dirname "$J")/drive.j10" "$t/small/"
+    cat > "$t/small/small.j10" << 'END'
+program small
+use sh
+use hash
+use heap
+use files
+use strbuf
+use strings
+use print
+use scan
+use where
+use ptree
+use drive
+use guard
+
+data    seed   : u64 = 20261227
+        fields : reads *u8[9] = { "made=", "at=", "keep=", "tool=", "ready=", "output=", "new_on=", "new_at=", "again=" }
+
+buffers
+    asked  : Shared
+
+text    tmp = "tmp"
+        none = ""
+        prog = "prog"
+        prog_map = "prog.jplmap"
+        prog_new = "prog.new"
+
+functions
+    start(r14 argc: i64, r15 argv: **u8)
+    next()
+        returns rax x: u64
+        changes rcx, seed
+    # Any of all 32 bits, or, when small is 1, from -1 to 102.
+    any_number(rdi small: i64)
+        returns rax n: i32
+        changes rcx, rdx, seed, r11
+    fill(rdi kind: reads *u8)          # what that command may remove
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, removable, page, asked
+        asks    open
+
+code
+function next {
+    regs  rcx k : u64
+
+    mov seed, x
+    mov 6364136223846793005, k
+    imul k, x
+    mov 1442695040888963407, k
+    add k, x
+    mov x, seed
+    shr 24, x
+}
+
+function any_number {
+    regs  rax x : u64
+          rdx r : u64
+          rcx m : i64
+
+    mov next(), x
+    if small != 0 {
+        div 104, x -> _, r
+        mov r as i64, m
+        dec m
+        fit m, n
+        je { trap }
+        return
+    }
+    and 0xFFFFFFFF, x via rcx
+    mov x as i64, m
+    shl 32, m
+    sar 32, m
+    fit m, n
+    je { trap }
+}
+
+function fill {
+    regs  rbx what : reads *u8
+          rcx pg   : *Shared
+          rax y    : i64
+          rax fd   : i32
+          rax p    : *u8
+          rsi name : reads *u8
+
+    preserve rbx {
+        mov kind, what
+        lea asked, pg
+        mov pg, page
+        mov 7, removable.start
+        lea tmp, name
+        mov name, removable.tmp
+        mov ask open("tmp", 0x290000), fd
+        mov fd, removable.tmp_fd
+        mov ask open(".", 0x290000), fd
+        mov fd, removable.dir_fd
+        lea none, name
+        mov name, removable.dir
+        mov joined("jp10-", what, "-XXXXXX", "", ""), p
+        mov p, removable.folder
+        mov eq(what, "build"), y
+        if y != 0 {
+            lea prog, name
+            mov name, removable.file
+            lea prog_map, name
+            mov name, removable.map
+            mov joined(prog_map, ".XXXXXX", "", "", ""), p
+            mov p, removable.map_new
+        }
+        mov eq(what, "header"), y
+        if y != 0 {
+            mov 1, removable.keeps
+            lea prog_new, name
+            mov name, removable.again
+        }
+    }
+}
+
+function start {
+    regs  rbx k    : i64
+          r12 at   : *i32
+          r13 one  : *u8
+          rbp size : i64
+          rax y    : i64
+          rax n    : i32
+          rax p    : *u8
+          rdi s    : u64
+          rsi num  : i32
+          rdi mode : i64
+          rcx pg   : *Shared
+          rdx own  : u32
+          rcx bits : u32
+          rdi a    : u32
+          rsi b    : u32
+    stack left : i64
+
+    call keep_environment(argc, argv)
+    mov argv[1], one
+    mov eq(one, "names"), y
+    if y != 0 {
+        call fill("build")
+        mov 1, k
+        loop {
+            fit k, num
+            je { trap }
+            mov removable.folder, one
+            call six_at_end(one, num)
+            call print(one, "\n")
+            inc k
+            cmp TRIES, k
+        } jle
+        mov 1, k
+        loop {
+            fit k, num
+            je { trap }
+            add TRIES, num
+            mov removable.map_new, one
+            call six_at_end(one, num)
+            call print(one, "\n")
+            inc k
+            cmp TRIES, k
+        } jle
+        call leave(0)
+    }
+    mov eq(one, "page"), y
+    if y != 0 {
+        call fill(argv[2])
+        mov 3, left
+        loop {
+            cmp left, argc
+            jle break
+            mov left, k
+            mov argv[k], one
+            mov 0, k
+            loop {
+                cmp 9, k
+                jge break
+                mov begins(one, fields[k]), y
+                if y != 0 {
+                    mov str_length(fields[k]), size
+                    lea one[size], p
+                    mov number_of(p), n
+                    mov page, pg
+                    mov pg as *i32, at
+                    mov n, at[k]
+                }
+                inc k
+            }
+            inc left
+        }
+        call clear_up()
+        if passed_over != 0 { call leave(1) }
+        call leave(0)
+    }
+    mov eq(one, "garbage"), y
+    if y != 0 {
+        call fill(argv[2])
+        call children_at_start()
+        mov 1000, left
+        loop {
+            mov 0, k
+            loop {
+                mov page, pg
+                mov pg as *i32, at
+                mov left, mode
+                and 1, mode
+                mov any_number(mode), n
+                # made, keep, ready, output, new_on, again are flags
+                if k != 1 && k != 3 && k != 7 { and 1, n }
+                mov n, at[k]
+                inc k
+                cmp 9, k
+            } jl
+            call stop_left()
+            call clear_up()
+            dec left
+        } jg
+        call leave(0)
+    }
+    mov eq(one, "tool"), y
+    if y != 0 {
+        call fill("build")
+        if argc > 3 { call children_at_start() }
+        mov number_of(argv[2]), n
+        mov page, pg
+        mov n, pg.tool
+        call stop_left()
+        call leave(0)
+    }
+    mov eq(one, "signal"), y
+    if y != 0 {
+        mov send_signal(1, 0, 0), n
+        call print(n)
+        mov send_signal(0, 0, 0), n
+        call print(" ", n)
+        mov send_signal(-1, 0, 0), n
+        call print(" ", n)
+        mov send_signal(1, 1, 0), n
+        call print(" ", n)
+        mov send_signal(0, 1, 0), n
+        call print(" ", n)
+        mov send_signal(-1, 1, 0), n
+        call print(" ", n)
+        mov send_signal(-2147483648, 1, 0), n
+        call print(" ", n, "\n")
+        call leave(0)
+    }
+    mov eq(one, "owner"), y
+    if y != 0 {
+        # owner, user, the owner of the folder it is in, and the mode of that one
+        mov number_of(argv[2]), n
+        mov n as u32, a
+        preserve rdi {
+            mov number_of(argv[3]), n
+        }
+        mov n as u32, b
+        preserve rdi, rsi {
+            mov number_of(argv[4]), n
+        }
+        mov n as u32, own
+        preserve rdi, rsi, rdx {
+            mov number_of(argv[5]), n
+        }
+        mov n as u32, bits
+        mov owner_says(a, b, own, bits), y
+        call print(y, "\n")
+        call leave(0)
+    }
+    call fill("build")
+    mov guard_start(), y
+    if y != 0 { call leave(9) }
+    call make_work("prog")
+    mov put_map(prog_map, "a new map\n", 10), y
+    if y != 0 { call leave(3) }
+    call leave(0)
+}
+END
+    ./jp10 build "$t/small/small.j10" > "$t/small/said" 2>&1 || { cat "$t/small/said"; exit 2; }
+    SMALL=$t/small/small
+    "$SMALL" names > "$t/names"
+}
+# in_its_own PART WHAT: that part again, in a namespace whose first process it is.  There even
+# a signal to everyone reaches only the test.
+in_its_own() {
+    own_numbers "$2" || return
+    unshare --user --map-current-user --pid --fork --kill-child --mount-proc \
+        env JP10_BUILT=1 JP10_GUARD_LOG="$log" TMPDIR="$ROOT/self/scratch" sh self/jtest.sh "${J#"$ROOT/"}" "$1" > "$t/inner" 2>&1 \
+        || grep -q '^guardian-fail' "$t/inner" || { echo "FAIL $1 in its own namespace: $(tail -n 3 "$t/inner" | tr '\n' '~')" >> "$log"; }
+    skipped=$((skipped + $(sed -n 's/^skipped //p' "$t/inner" | grep . || echo 0)))
+}
+bug="    This is a bug in jp10.  Nothing was removed there."
+no() { printf 'jp10: error: will not remove %s: it is not what this command makes\n%s' "$1" "$bug"; }
+# wrong WHAT KIND SAID FIELD=N...: the page is refused, and what stands there is not touched
+wrong() {
+    what=$1; kind=$2; want=$3
+    shift 3
+    find . -path ./got -prune -o -print | sort > before
+    got=$("$SMALL" page "$kind" "$@" 2>&1; echo "$?")
+    find . -path ./got -prune -o -print | sort > after
+    is "$what: $kind $*" "$want
+1 " "$got $(diff before after)"
+}
+part_page() {
+    # shellcheck disable=SC2016
+    [ $$ = 1 ] || { in_its_own page "pages with wrong numbers"; return; }
+    small_program
+    x=XXXXXX
+    (
+        place w1
+        : > before; : > after
+        first=$(sed -n 1p "$t/names")
+        for n in 0 101 -1 2147483647 -2147483648; do
+            wrong "a number that is none" build "$(no "tmp/jp10-build-$x")" made=1 at=$n
+            wrong "a number that is none" build "$(no "prog.jplmap.$x")" new_on=1 new_at=$n
+        done
+        for n in 2 -1 2147483647 -2147483648; do
+            wrong "a flag that is none" build "$(no "tmp/$first")" made=$n at=1
+            wrong "a flag that is none" build "$(no "$(sed -n 101p "$t/names")")" new_on=$n new_at=1
+            wrong "a flag that is none" build "$(no prog)" output=$n
+            wrong "a flag that is none" header "$(no "prog.new")" again=$n
+            wrong "a flag that is none" header "$(no "tmp/$(echo "$first" | sed s/build/header/)")" made=1 at=1 keep=$n
+        done
+        # at the right name: a file, and links
+        echo file > "tmp/$first"
+        wrong "a file where the folder should be" build "$(no "tmp/$first")" made=1 at=1
+        rm "tmp/$first"
+        mkdir other && echo whole > other/one
+        ln -s ../other "tmp/$first"
+        wrong "a link to a folder" build "$(no "tmp/$first")" made=1 at=1
+        rm "tmp/$first"
+        ln -s ../nowhere "tmp/$first"
+        wrong "a link that leads nowhere" build "$(no "tmp/$first")" made=1 at=1
+        rm "tmp/$first"
+        # what is refused does not keep the rest
+        : > prog; : > prog.jplmap; : > "$(sed -n 107p "$t/names")"
+        is "all the rest is removed" "$(no "tmp/jp10-build-$x")
+1 other/one" "$("$SMALL" page build made=1 at=0 output=1 new_on=1 new_at=7 2>&1; echo "$? $(ls prog* 2> /dev/null; ls other/*)")"
+        # what this command never makes is not looked at
+        is "fields of other commands" "0" "$("$SMALL" page build again=2 keep=2 2>&1; echo "$?")"
+        is "fields of other commands, users" "0" "$("$SMALL" page users again=2 keep=2 output=2 new_on=2 2>&1; echo "$?")"
+        # keep is of header: its folder stays, and that is no mistake
+        kept=$(echo "$first" | sed s/build/header/)
+        mkdir "tmp/$kept"
+        is "a folder that is kept" "0 $kept" "$("$SMALL" page header made=1 at=1 keep=1 2>&1; echo "$? $(ls tmp)")"
+        is "and one that is not" "0 " "$("$SMALL" page header made=1 at=1 2>&1; echo "$? $(ls tmp)")"
+    ) &
+    (
+        # 21. What a link leads to is never touched, also in a folder in the folder
+        place w2
+        first=$(sed -n 1p "$t/names")
+        mkdir -p other/deep "tmp/$first/in/in"
+        echo whole > other/one; echo whole > other/deep/two; echo whole > three
+        for at in "tmp/$first" "tmp/$first/in" "tmp/$first/in/in"; do
+            ln -s "$p/three" "$at/a_file"; ln -s "$p/other" "$at/a_folder"; ln -s .. "$at/above"
+            ln -s nowhere "$at/none"; echo x > "$at/own"
+        done
+        is "links in the folder" "0 " "$("$SMALL" page build made=1 at=1 2>&1; echo "$? $(ls -A tmp)")"
+        is "what they lead to" "whole whole whole" "$(cat other/one other/deep/two three | tr '\n' ' ' | sed 's/ $//')"
+        # many files, more than one read of the folder gives
+        mkdir "tmp/$first" && (cd "tmp/$first" && seq -f 'a_long_name_of_a_file_%06g' 1 3000 | xargs touch)
+        is "3,000 files" "0 " "$("$SMALL" page build made=1 at=1 2>&1; echo "$? $(ls -A tmp)")"
+    ) &
+    for kind in build header users; do
+        (
+            place "w3$kind"
+            # beside the names of this command, what is not its own
+            mkdir tmp/jp10-build-another tmp/jp10-header-kept01 && : > tmp/jp10-build-another/x.s && : > tmp/jp10-header-kept01/h.c
+            : > another; : > another.jplmap
+            find another* tmp | sort > before
+            # (less than a second; a broken one waits for programs that are not its own)
+            sh -c 'sleep 30 & echo $! > in_group; setsid sleep 30 & echo $! > leads; exec "$@"' sh /usr/bin/timeout 20 "$SMALL" garbage $kind > out 2>&1
+            is "1,000 pages of garbage, $kind: the end" 0 "$?"
+            is "1,000 pages of garbage, $kind: many are refused" 1 "$([ "$(grep -c 'will not remove' out)" -gt 100 ] && echo 1)"
+            find another* tmp | sort > after
+            is "1,000 pages of garbage, $kind: what is there" "" "$(diff before after)"
+            for one in in_group leads; do
+                if runs "$(cat $one)"; then kill -KILL "$(cat $one)"; else is "1,000 pages of garbage, $kind: a program, $one" runs gone; fi
+            done
+        ) &
+    done
+    (
+        place w4
+        sleep 30 & in_group=$!
+        setsid sleep 30 & leads=$!
+        until_true eval '[ "$(ps -o pgid= -p $leads | tr -d " ")" = $leads ]'
+        mine=$(ps -o pgid= -p $$ | tr -d ' ')
+        # (first the one whose end is not that of this test)
+        for n in "$leads" 1 0 -1 -2147483648 "$mine" "$in_group"; do
+            runs $leads || break
+            timeout 20 "$SMALL" tool "$n"
+            is "the tool is $n: the end" 0 "$?"
+            timeout 20 "$SMALL" tool "$n" first
+            is "the tool is $n, with children looked at first: the end" 0 "$?"
+        done
+        # and its own children, that were there at the start
+        for one in in_group leads; do
+            sh -c 'sleep 30 & echo $! > in_group; setsid sleep 30 & echo $! > leads; sleep 0.1; exec "$1" tool "$(cat "$2")" first' sh "$SMALL" $one
+            for each in in_group leads; do
+                if runs "$(cat $each)"; then kill -KILL "$(cat $each)"; else is "the tool is $one of the start: $each" runs gone; fi
+            done
+        done
+        for one in $in_group $leads; do
+            if runs "$one"; then kill -KILL "$one"; else is "the tool is a wrong number: $one" runs gone; fi
+        done
+        is "send_signal to 1 and less" "-1 -1 -1 -1 -1 -1 -1" "$("$SMALL" signal)"
+    ) &
+    (
+        place w5
+        is "the owner: the user" 0 "$("$SMALL" owner 5 5 0 511)"
+        is "the owner of a private TMPDIR" 0 "$("$SMALL" owner 7 5 7 448)"
+        is "the owner of a TMPDIR that others may only read" 0 "$("$SMALL" owner 7 5 7 493)"
+        is "root in /tmp" 2 "$("$SMALL" owner 0 5 0 1023)"
+        is "the owner of a TMPDIR that everyone may write to" 2 "$("$SMALL" owner 7 5 7 450)"
+        is "the owner of a TMPDIR that a group may write to" 2 "$("$SMALL" owner 7 5 7 464)"
+        is "a third owner in a private one" 1 "$("$SMALL" owner 7 5 8 448)"
+        is "a third owner in a shared one" 2 "$("$SMALL" owner 7 5 8 511)"
+    ) &
+    wait
+}
+
+# owned MODE COMMAND: whole commands, with a folder that belongs to someone else than the user
+owned() {
+    chmod "$1" tmp
+    strace -o trace -e trace=getuid -e inject=getuid:retval=4242 "$J" "$2" good.j10 > out 2>&1
+    s=$?
+    if [ "$1" = 0700 ]; then
+        want="0 new"
+        [ "$2" != run ] || want="5 new"
+        is "another owner, a private TMPDIR: $2" "$want" "$s $(state good)"
+        return
+    fi
+    one=$(ls tmp)
+    is "another owner, TMPDIR $1: $2" "1 jp10: error: will not remove $p/tmp/$one: it belongs to another user, and others can write to $p/tmp
+    Set TMPDIR to a folder of yours that only you can write to.  Nothing was removed there." "$s $(cat out)"
+    is "another owner, TMPDIR $1: $2: what is in the folder" "check good.o good.s" "$(ls "tmp/$one" | tr '\n' ' ' | sed 's/ $//')"
+    rm -r "tmp/$one"
+    is "another owner, TMPDIR $1: $2: the program" new "$(state good)"
+}
+part_taken() {
+    has strace "names that are taken, and other owners" || return
+    small_program
+    for mode in 0700 0777 0770; do
+        for what in build run; do (place "o$mode$what"; owned $mode $what) & done
+    done
+    (
+        # A link is removed before anything there is opened, so only the call itself shows
+        # that no folder is opened through one.
+        place inner
+        tool as 'mkdir "$(ls -d tmp/jp10-*)/a" "$(ls -d tmp/jp10-*)/a/b"' "exec '$REAL_AS' \"\$@\""
+        strace -o trace -e trace=openat "$J" build good.j10
+        is "folders in the folder" "0 new" "$? $(state good)"
+        is "each is opened, and never through a link" "3 0" "$(grep O_DIRECTORY trace | grep -c O_NOFOLLOW) $(grep O_DIRECTORY trace | grep -vc O_NOFOLLOW)"
+    ) &
+    # A TMPDIR that is a link itself, and one below it
+    (
+        place link
+        mkdir -p real/below && ln -s real linked
+        for one in linked linked/below; do
+            TMPDIR=$p/$one "$J" build good.j10
+            is "TMPDIR is $one" "0 new " "$? $(state good) $(find real -name 'jp10-*')"
+        done
+    ) &
+    # What stands at a name is someone's.  A signal comes while the call that found that out
+    # is still on its way back, and the page has the number but no flag.
+    for one in folder map; do
+        (
+            place "x$one"
+            here=$(sed -n 1p "$t/names"); that=$(sed -n 101p "$t/names")
+            if [ $one = folder ]; then
+                mkdir "tmp/$here"; echo whole > "tmp/$here/x"; mine=tmp/$here/x; call=mkdir
+            else
+                echo whole > "$that"; mine=$that; call=openat
+            fi
+            "$SMALL" work > out 2>&1
+            is "the first name of the $one is taken" "0 whole 1" "$? $(cat "$mine") $(ls -d tmp/* prog.jplmap.* 2> /dev/null | wc -l)"
+            is "and the map is there" "a new map" "$(cat prog.jplmap)"
+            # shellcheck disable=SC2086
+            $calm strace -f -o trace -e "trace=$call" -e "inject=$call:delay_exit=700000" sh -c "$numbered" sh "$SMALL" work > out 2>&1 &
+            job=$!
+            until_true [ -s pid ]
+            sleep 0.3
+            [ $one = folder ] || until_true eval '[ "$(ls -d tmp/jp10-*)" ]'
+            [ $one = folder ] || sleep 0.2
+            kill -TERM "$(cat pid)"
+            wait $job
+            is "the first name of the $one is taken, and TERM" "143 whole 1" "$? $(cat "$mine") $(ls -d tmp/* prog.jplmap.* 2> /dev/null | wc -l)"
+        ) &
+        (
+            place "z$one"
+            if [ $one = folder ]; then
+                for name in $(head -n 100 "$t/names"); do mkdir "tmp/$name"; echo whole > "tmp/$name/x"; done
+                "$SMALL" work > out 2>&1
+                is "all the names of the folder are taken" "1 jp10: error: cannot make a folder in tmp
+    Check that you can write there, or set TMPDIR to another folder, without a ' in its name. 100" "$? $(cat out) $(cat tmp/*/x | grep -c whole)"
+            else
+                for name in $(tail -n 100 "$t/names"); do echo whole > "$name"; done
+                "$SMALL" work > out 2>&1
+                is "all the names of the map are taken" "3 100 " "$? $(cat prog.jplmap.* | grep -c whole) $(ls tmp)"
+                rm "$(tail -n 1 "$t/names")"
+                "$SMALL" work > out 2>&1
+                is "99 names of the map are taken" "0 99 a new map" "$? $(cat prog.jplmap.* | grep -c whole) $(cat prog.jplmap)"
+            fi
+        ) &
+    done
+    wait
+}
+
+# ---- 5, 17, 20. a child that has a mistake in it -----------------------------------------------------
+# A copy of the translator that writes WRONG_AT and WRONG_TOOL into the page, and after as
+# ends as WRONG_END says: 1 or 2 is a status, 3 is ud2.
+part_mistaken() {
+    # shellcheck disable=SC2016
+    [ $$ = 1 ] || { in_its_own mistaken "a child that writes wrong numbers"; return; }
+    mkdir "$t/copy"
+    cp "$(dirname "$J")"/*.j10 "$t/copy/"
+    awk '
+        /^functions$/ && !done { print; done = 1
+            print "    mistaken(rdi after: i64)\n        changes rax, rcx, rdx, rsi, rdi, r8-r11"
+            print "        uses    page"; next }
+        /^code$/ && !body { print; body = 1
+            print "function mistaken {\n    regs  rbx late : i64\n          rax v : *u8\n          rdi s : reads *u8\n          rax n : i32\n          rcx pg : *Shared\n"
+            print "    preserve rbx {\n        mov after, late\n        if late = 0 {\n            mov env_text(\"WRONG_AT\"), v"
+            print "            if v != 0 {\n                mov v, s\n                mov number_of(s), n\n                mov page, pg\n                mov n, pg.at\n            }\n            return\n        }"
+            print "        mov env_text(\"WRONG_TOOL\"), v\n        if v != 0 {\n            mov v, s\n            mov number_of(s), n\n            mov page, pg\n            mov n, pg.tool\n        }"
+            print "        mov env_text(\"WRONG_END\"), v\n        if v != 0 {\n            mov v, s\n            mov number_of(s), n\n            if n = 3 { trap }\n            call leave(n)\n        }\n    }\n}\n"; next }
+        { print }
+        /if p0.is_c != 0 \{ call check_links\(lop\) \}/ { print "        call mistaken(0)" }
+        /if got != 0 \{ call eprint\(got\) \}           # its warnings/ { print "        call mistaken(1)" }
+    ' "$(dirname "$J")/check.j10" > "$t/copy/check.j10"
+    ./jp10 build "$t/copy/check.j10" > "$t/copy/said" 2>&1 || { is "the copy builds" "" "$(head -n 3 "$t/copy/said")"; return; }
+    M=$t/copy/check
+    for n in 0 101 -7; do
+        for row in "build 0 1 new" "build 1 1 none" "build 2 2 none" "build 3 132 none" "run 0 1 new" "run 1 1 none" "run 3 132 none"; do
+            (
+                # shellcheck disable=SC2086
+                set -- $row
+                place "m$n$1$2"
+                end=
+                [ "$2" = 0 ] || end=WRONG_END=$2
+                sh -c 'ulimit -c 0; exec "$@"' sh env WRONG_AT=$n $end "$M" "$1" good.j10 > out 2>&1
+                s=$?
+                # (the shell has a word of its own for a crash)
+                is "a wrong number, $n: $1, and the child ends with $2" "$3 $(no "$p/tmp/jp10-build-XXXXXX")" "$s $(grep -v '^Illegal instruction' out)"
+                rm -r tmp/jp10-*
+                is "a wrong number, $n: $1, and the child ends with $2: the rest" "$4" "$(state good)"
+            ) &
+        done
+    done
+    wait
+    for sig in KILL HUP INT QUIT PIPE TERM; do
+        (
+            place "m$sig"
+            tool as ': > up' 'exec sleep 20'
+            # shellcheck disable=SC2086
+            $calm WRONG_AT=101 sh -c "$numbered" sh "$M" build good.j10 > out 2>&1 &
+            job=$!
+            until_true there up
+            read -r who < pid
+            [ $sig != KILL ] || read -r who < "/proc/$who/task/$who/children"
+            kill -$sig "$who"
+            wait $job
+            s=$?
+            is "a wrong number, and $sig" "$((128 + $(number $sig))) $(no "$p/tmp/jp10-build-XXXXXX")" "$s $(cat out)"
+            rm -r tmp/jp10-*
+            is "a wrong number, and $sig: the rest" none "$(state good)"
+        ) &
+    done
+    # A wrong number for the tool, on a bad end: nothing gets a signal but what is ours
+    for n in 1 0 -1 -2147483648 server group; do
+        (
+            place "q$n"
+            setsid sleep 30 & echo $! > server
+            sleep 30 & echo $! > one
+            number=$n
+            [ "$n" != server ] || number=$(cat server)
+            [ "$n" != group ] || number=$(ps -o pgid= -p "$(cat one)" | tr -d ' ')
+            WRONG_TOOL=$number WRONG_END=1 "$M" build good.j10 > out 2>&1
+            is "the child says that its tool is $n" "1 none " "$? $(state good) $(cat out)"
+            for each in server one; do
+                if runs "$(cat $each)"; then kill -KILL "$(cat $each)"; else is "the child says that its tool is $n: $each" runs gone; fi
+            done
+        ) &
+    done
+    (
+        # ILL ignored from the start: a crash by it ends the child all the same
+        place ill
+        WRONG_END=3 env --ignore-signal=ILL sh -c 'ulimit -c 0; exec "$@"' sh "$M" build good.j10 > out 2>&1
+        is "ILL ignored, and the child ends by it" "132 none" "$? $(state good)"
+    ) &
+    (
+        # Lost messages, and then the refused path: standard error is closed
+        place lost
+        WRONG_AT=101 "$M" build good.j10 2>&-
+        is "a wrong number, and standard error closed" 1 "$?"
+        rm -r tmp/jp10-* good good.jplmap
+        WRONG_END=3 sh -c 'ulimit -c 0; exec "$@"' sh "$M" build good.j10 2> /dev/full
+        is "ended by a signal, and messages to a full disk" "132 none" "$? $(state good)"
+    ) &
+    wait
+}
+
+# ---- 17. run, when a message could not be written ------------------------------------------------------
+part_lost() {
+    for tr in c j; do
+        (
+            place "r$tr"
+            one=$J
+            [ $tr = j ] || one=$C
+            # a warning, and a program that ends with 5
+            sed 's/^    call exit(5)$/    mov 1, x\n    mov 2, x\n    ask getpid()\n    call exit(5)/; s/^function start {$/function start {\n    regs  rbx x : i64\n/' good.j10 > warn.j10
+            {
+                "$one" run warn.j10 2> err; echo "as it is $? $(grep -c warning err)"
+                "$one" run warn.j10 2> /dev/full; echo "a full disk $?"
+                "$one" run warn.j10 2>&-; echo "closed $?"
+                "$one" run warn.j10 > /dev/full 2> /dev/null; echo "output to a full disk $?"
+                "$one" run warn.j10 >&- 2> /dev/null; echo "output closed $?"
+                "$one" run bad.j10 2> /dev/full; echo "a mistake, and a full disk $?"
+                sed 's/exit(5)/kill(me, 15)/; s/call kill/ask kill/; s/ask getpid()/mov ask getpid(), me/; s/rbx x : i64/rbx x : i64\n          rdi me : i32/' warn.j10 > ends.j10
+                "$one" run ends.j10 > /dev/null 2> err; echo "ended by TERM $? $(grep -c warning err)"
+                "$one" run ends.j10 > /dev/null 2> /dev/full; echo "ended by TERM, and a full disk $?"
+            } > said
+            is "run, and lost messages: nothing left, $tr" "" "$(ls tmp)"
+        ) &
+    done
+    wait
+    is "run, when a message cannot be written" "$(cat "$t/rc/said")" "$(cat "$t/rj/said")"
+    is "run, when a message cannot be written: it runs" 3 "$(grep -c 'it runs' "$t/rj/said")"
+}
+
+# ---- 13. no guardian -------------------------------------------------------------------------------------
+part_alone() {
+    # all of the driver's tests but for what stops a build
+    (
+        TMPDIR=$t JP10_NO_GUARD=1 JP10_BUILT=1 sh self/dtest.sh "${J#"$ROOT/"}" > "$t/driver" 2>&1
+        s=$?
+        is "JP10_NO_GUARD=1: self/dtest.sh" "0 1 " "$s $(awk '/^cases/ { print ($2 > 300 ? 1 : $2) }' "$t/driver") $(grep '^FAIL' "$t/driver" | head -n 3)"
+    ) &
+    for one in 0 2 '' 1; do
+        (
+            place "v${one:-e}"
+            JP10_NO_GUARD=$one strace -f -o trace -e trace=fork,mkdir,signalfd4,setpgid,prctl "$J" build good.j10
+            s=$?
+            want="0 new 1"
+            [ "$one" != 1 ] || want="0 new 0"
+            is "JP10_NO_GUARD=$one: the file of signals" "$want" "$s $(state good) $(grep -c 'signalfd4(' trace)"
+            [ "$one" != 1 ] || is "JP10_NO_GUARD=1: the same process makes the folder" "$(head -n 1 trace | cut -d' ' -f1) 0" \
+                "$(sed -n 's/^\([0-9]*\) *mkdir.*/\1/p' trace) $(grep -c 'setpgid(\|prctl(' trace)"
+        ) &
+    done
+    for row in fails killed crash; do
+        (
+            place "v$row"
+            case $row in
+                fails) tool as 'exit 1' ;;
+                *) tool as ': > up' "echo \$\$ > '$p/left'" 'exec sleep 20' ;;
+            esac
+            if [ $row = fails ]; then
+                JP10_NO_GUARD=1 "$J" build good.j10 > out 2>&1
+                is "JP10_NO_GUARD=1, as fails: the folder is there" "1 1" "$? $(ls tmp | wc -l)"
+            else
+                sig=TERM
+                [ $row = killed ] || sig=ILL
+                JP10_NO_GUARD=1 $calm sh -c "ulimit -c 0; $numbered" sh "$J" build good.j10 > out 2>&1 &
+                job=$!
+                until_true [ -s left ]
+                kill -$sig "$(cat pid)"
+                wait $job
+                is "JP10_NO_GUARD=1, $sig: the folder is there" "$((128 + $(number $sig))) 1" "$? $(ls tmp | wc -l)"
+                kill -KILL "$(cat left)"
+            fi
+        ) &
+    done
+    (
+        place vrest
+        for what in "build good.j10" "run good.j10" "build bad.j10" "users nosuch ." "header ctypes ctype.h"; do
+            rm -rf tmp/jp10-* good good.jplmap
+            # shellcheck disable=SC2086
+            want=$("$J" $what 2>&1; echo "$? $(ls)")
+            rm -rf good good.jplmap
+            # shellcheck disable=SC2086
+            is "JP10_NO_GUARD=1, $what" "$want" "$(JP10_NO_GUARD=1 "$J" $what 2>&1; echo "$? $(ls)")"
+            case $what in
+                users*|*bad*) ;;
+                *) is "JP10_NO_GUARD=1, $what: nothing is left" "" "$(ls tmp)" ;;
+            esac
+        done
+    ) &
+    wait
+}
+
+# ---- the parts ---------------------------------------------------------------------------
+PARTS="stops header moments two leaves before early start closed keys refused page taken mistaken lost alone"
+run=$PARTS
+if [ -n "${2:-}" ]; then
+    run=$2
+elif [ -n "${JP10_PART:-}" ]; then
+    k=${JP10_PART% *}
+    # shellcheck disable=SC2086
+    set -- $PARTS
+    [ $# -eq "${JP10_PART#* }" ] || { echo "FAIL there are $# parts, and self/test.sh has ${JP10_PART#* }"; exit 1; }
+    run=$(printf '%s\n' $PARTS | sed -n "$((k + 1))p")
+fi
+for one in $run; do
+    "part_$one"
+    cd "$ROOT" || exit 2
+    wait
+done
+grep '^FAIL' "$log"
+bad=$(($(grep -c '^FAIL' "$log") + fail))
+echo "guardian-cases $(wc -l < "$log")"
+echo "skipped $skipped"
+echo "guardian-fail $bad"
+[ "$bad" -eq 0 ]

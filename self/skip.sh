@@ -36,3 +36,16 @@ not_root() {    # WHAT
     skip "$1" "a user other than root"
     return 1
 }
+
+# A namespace of its own, by trying it: unshare may be there and Linux not allow it.
+own_mounts() {  # WHAT
+    unshare --map-root-user --mount true 2> /dev/null && return 0
+    skip "$1" "a mount namespace"
+    return 1
+}
+
+own_numbers() { # WHAT
+    unshare --user --map-current-user --pid --fork --kill-child --mount-proc true 2> /dev/null && return 0
+    skip "$1" "a pid namespace"
+    return 1
+}

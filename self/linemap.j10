@@ -7,6 +7,7 @@
 # leaves the table out.  It is read from the .o, and where start is from the
 # program.
 library linemap
+use guard
 use drive
 use where
 use heap
@@ -152,6 +153,7 @@ functions
     # here until half_written(0), a build that stops leaves neither.
     public map_clear(rdi base: reads *u8, rsi path: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, info
+        uses    removable, page
         asks    rt_sigprocmask, unlink
     # The top of the map, up to the files.
     public map_begin(rdi b: *StrBuf, rsi base: reads *u8, rdx check: i64, rcx junk: i64)
@@ -161,8 +163,8 @@ functions
     # The rest of it, and into its place.
     public map_write(rdi b: *StrBuf, rsi base: reads *u8, rdx object: reads *u8, rcx entry: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, entries, digits
-        uses    points, npoints, funcs, nfuncs, loops, nloops
-        asks    clock_gettime, close, getpid, openat, rename, rt_sigprocmask
+        uses    points, npoints, funcs, nfuncs, loops, nloops, removable, page
+        asks    close, openat, rename, rt_sigprocmask
 
     # Room for one more of size bytes after the first n.
     grown(rdi p: *u8, rsi n: i64, rdx room: *i64, rcx size: i64)
@@ -726,18 +728,23 @@ function map_clear {
     preserve rbx, r12, r13 {
         mov path, path0
         mov base, base0
-        call hold_stops(1)
         mov 0, bad
-        mov ask unlink(base0), r
+        if removable.dir_fd < 0 { mov 1, bad }     # it could not be removed again
+        call hold_stops(1)
+        # From here on, what stops the build removes both.
+        if bad = 0 { call half_written(1) }
+        mov 0, r
+        if bad = 0 { mov ask unlink(base0), r }
         if r != 0 && r != -ENOENT {
             # It stays, and so does its map, if there is one.
             lea info, ip
             mov file_info(path0, ip), st
-            if st = 0 { mov 1, bad }
+            if st = 0 {
+                call half_written(0)
+                mov 1, bad
+            }
         }
         if bad = 0 {
-            call half_written(base0)
-            call half_map(path0)
             mov ask unlink(path0), r
             if r != 0 && r != -ENOENT { mov 1, bad }
         }
@@ -1251,9 +1258,10 @@ function map_write {
         call buf_add(b0, "end ")
         call put_num(b0, entries)
         call buf_add(b0, "\n")
+        mov map_name(base0), s
         mov b0.p, q
         mov b0.length, size
-        mov put_map(q, size), y
+        mov put_map(s, q, size), y
         if y != 0 {
             mov map_name(base0), s
             mov show_path(s), s
