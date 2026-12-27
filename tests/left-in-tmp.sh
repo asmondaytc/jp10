@@ -83,6 +83,7 @@ whose() {           # PATH: 0, another program uses it; 1, no one; 2, this run d
 case $1 in
     list) list "${2:-/tmp}" ;;
     watch)
+        [ -n "$2" ] && [ -n "$3" ] && [ -n "$4" ] || exec sh "$0"
         OURS=$3
         F=${5:-/tmp}
         rm -f "$2.err"
@@ -102,6 +103,7 @@ case $1 in
         done
         ;;
     new)
+        [ -n "$2" ] && [ -n "$3" ] || exec sh "$0"
         [ -f "$2" ] || { echo "left-in-tmp.sh: there is no list $2"; exit 2; }
         OURS=$3
         F=${4:-/tmp}
@@ -124,6 +126,7 @@ case $1 in
         cat "$2.err" 2> /dev/null
         ;;
     names)
+        [ -n "$2" ] || exec sh "$0"
         allowed=$2
         shift 2
         # (not $D/tmp, "$D"/tmp or x/tmp: another folder's.  A comment is a line

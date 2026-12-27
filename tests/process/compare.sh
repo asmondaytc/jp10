@@ -11,6 +11,7 @@
 # and the details, or "skip WHAT" when this user or computer cannot test it.
 # A shell's job in the background ignores INT and QUIT, and so does all it
 # starts: that would hide whether run_wait puts them back.
+[ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] && [ -n "$4" ] || { echo "usage: sh tests/process/compare.sh DRIVE TELL WITHC DIR" >&2; exit 2; }
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 if [ -z "$COMPARE_AGAIN" ] && env --default-signal=INT,QUIT true 2> /dev/null; then
     COMPARE_AGAIN=1 exec env --default-signal=INT,QUIT sh "$0" "$@"
@@ -18,7 +19,7 @@ fi
 full() { case $1 in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
 SELF=$(full "$0"); DRIVE=$(full "$1"); TELL=$(full "$2"); WITHC=$(full "$3")
 BOTHWAIT=$(dirname "$TELL")/bothwait
-D=${4:?a folder}
+D=$4
 rm -rf "$D"
 mkdir -p "$D"
 cd "$D" || exit 1
@@ -75,11 +76,13 @@ ignored() {
     counted 7 plain > want
     "$DRIVE" out - "$TELL" tell > got 2> err < /dev/null
     cmp -s want got && [ "$(cat err)" = same ] || echo "run_capture: $(diff want got | head -3) $(cat err)"
-    rm -f told
-    "$DRIVE" forget - sh -c "'$TELL' tell > told.new; mv told.new told" > got 2> err < /dev/null
+    # (processdrive starts it twice and waits for neither: a file for each, and both
+    # have to end here, or the last could still write when the next signal is tried)
+    rm -f told.* new.*
+    "$DRIVE" forget - sh -c "'$TELL' tell > new.\$\$; mv new.\$\$ told.\$\$" > got 2> err < /dev/null
     n=0
-    until [ -s told ] || [ $n = 100 ]; do sleep 0.1; n=$((n + 1)); done
-    grep -qx "ignored $1" told && [ "$(cat err)" = same ] || echo "run_forget: signal $1 is not ignored, $(cat err)"
+    until [ "$(ls | grep -c '^told\.')" = 2 ] || [ $n = 100 ]; do sleep 0.1; n=$((n + 1)); done
+    [ "$(cat told.* 2> /dev/null | grep -cx "ignored $1")" = 2 ] && [ "$(cat err)" = same ] || echo "run_forget: signal $1 is not ignored, $(cat err)"
 }
 if [ -n "$COMPARE_IGNORED" ]; then ignored "$COMPARE_IGNORED"; exit; fi
 

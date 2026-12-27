@@ -180,17 +180,23 @@ static Program *load_library(const char *name, const char *from, int line, int t
         if (strcmp(loaded[i].name, name) != 0)
             continue;
         if (loaded[i].loading) {
-            char msg[2048] = "";
+            size_t room = 1;
+            char *msg;
+            int first;
 
             for (k = 0; k < nchain && strcmp(loading_chain[k], name) != 0; k++)
                 ;
-            for (; k < nchain; k++) {
-                strncat(msg, loading_chain[k], sizeof msg - strlen(msg) - 1);
-                strncat(msg, " uses ", sizeof msg - strlen(msg) - 1);
-                strncat(msg, k + 1 < nchain ? loading_chain[k + 1] : name,
-                        sizeof msg - strlen(msg) - 1);
+            first = k;
+            for (; k < nchain; k++)     /* each is named twice, " uses " and ", " */
+                room += 2 * strlen(loading_chain[k]) + 8;
+            msg = xmalloc(room);
+            msg[0] = '\0';
+            for (k = first; k < nchain; k++) {
+                strcat(msg, loading_chain[k]);
+                strcat(msg, " uses ");
+                strcat(msg, k + 1 < nchain ? loading_chain[k + 1] : name);
                 if (k + 1 < nchain)
-                    strncat(msg, ", ", sizeof msg - strlen(msg) - 1);
+                    strcat(msg, ", ");
             }
             error_at(from, line, "these libraries use each other: %s\n"
                      "A library cannot use itself, even through others.  Move what they "

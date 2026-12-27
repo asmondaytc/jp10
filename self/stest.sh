@@ -70,7 +70,7 @@ awk 'BEGIN { n = 2000; print "program ring\n\nfunctions"
 same "a circle of 2,000" "$t/ring.j10"
 grep -q 'lists of f1, f2, f3, f4 and 1996 more together' "$t/j.said" || fail "a circle of 2,000: other words"
 
-# A name is cut at 80 letters, and a call in a test on either side makes a circle.
+# A name of 90 letters is whole, and a call in a test on either side makes a circle.
 awk 'BEGIN { a = "a"; while (length(a) < 90) a = a "b"
     print "program long\n\nfunctions\n    " a "(rdi n: i64)\n        returns rax i64\n        changes rcx, rdi\n    other(rdi n: i64)\n        returns rax i64\n        changes rcx, rdi"
     print "    third(rdi n: i64)\n        returns rax i64\n        changes rcx, rdi\n    start()\n\ncode\nfunction " a " {\n    if other(2) = 1 { return 1 }\n    return 0\n}"

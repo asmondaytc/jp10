@@ -883,19 +883,17 @@ part_refused() {
         deep=$p/deep
         while [ ${#deep} -lt 3700 ]; do deep=$deep/$part; done
         for n in 4070 4076 4077 4078 4079 4080 4085 4086 4087 4088 4089 4090 4091 4092 4095 4096 4100; do
-            # a folder whose path makes that of good.j10 so long.  Only the first 2,000 bytes of
-        # what is said: ./jp10 cuts a message at 2,047 (changeover.md, December 27, "cuts a
-        # message").  When it does not any more, all of it is to be compared.
+            # a folder whose path makes that of good.j10 so long
             rest=$((n - ${#deep} - 1 - 9))
             dir=$deep/$(printf "%0$((rest / 2))d" 1)/$(printf "%0$((rest - rest / 2 - 1))d" 2)
             (
                 mkdir -p "$deep" && cd "$deep" && mkdir -p "${dir#"$deep/"}" && cd "${dir#"$deep/"}" && cp "$p/good.j10" .
                 for tr in "$C" "$J"; do
                     "$tr" build "$dir/good.j10" > said 2>&1
-                    echo "$? $(head -c 2000 said | cksum) $(ls | tr '\n' ' ')" > "$p/path.${tr##*/}"
+                    echo "$? $(cksum < said) $(ls | tr '\n' ' ')" > "$p/path.${tr##*/}"
                     rm -f good good.jplmap*
                     TMPDIR=$dir "$tr" build "$p/good.j10" > said 2>&1
-                    echo "$? $(sed 's/\(jp10-build-\)[A-Za-z0-9]\{6\}/\1/g' said | head -c 2000 | cksum) $(ls | tr '\n' ' ')" >> "$p/path.${tr##*/}"
+                    echo "$? $(sed 's/\(jp10-build-\)[A-Za-z0-9]\{6\}/\1/g' said | cksum) $(ls | tr '\n' ' ')" >> "$p/path.${tr##*/}"
                     rm -f "$p/good" "$p/good.jplmap"
                 done
             )

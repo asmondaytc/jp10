@@ -13,10 +13,11 @@
 # "file NAME" in one is from ROOT when it has a folder in it (lib/heap.j10),
 # from src/ for those in tests/mutants, and otherwise the one file of that name
 # in apps/, games/, examples/, lib/ or tests/.
+[ -n "$1" ] && [ -n "$2" ] || { echo "usage: sh tests/broken-fit.sh ROOT WORK" >&2; exit 2; }
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 export LC_ALL=C
-R=${1:?the folder of the project}
-W=${2:?a folder for the copies}
+R=$1
+W=$2
 rm -rf "$W"
 mkdir -p "$W" || exit 2
 places=

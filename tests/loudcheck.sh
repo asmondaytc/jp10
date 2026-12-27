@@ -11,6 +11,7 @@
 #
 # A line for each command, or more: what it writes to (out, or err), and the
 # command.  A command of the usage with no line here is a mistake.
+[ -n "$1" ] && [ -n "$2" ] || { echo "usage: sh tests/loudcheck.sh JP10 FOLDER" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C
 unset JP10_TEST_BUILD JP10_LEARN_DEBUG
 jp10=$1 out=$2 top=$PWD
@@ -123,6 +124,66 @@ END
 "$jp10" build number.j10 || wrong "number.j10: $?"
 (exec 3>&- 4>&- 5>&-; "$jp10" run number.j10 >&-)
 [ $? -ge 3 ] || wrong "with standard output closed, a file gets its number"
+
+# A message is written whole, however long: at its end stands what to do.  Until 2.0 it
+# was cut at 2,047 bytes.  With no indent, with a line before it, and a warning.
+name=$(awk 'BEGIN { for (i = 0; i < 6000; i++) printf "%d", i % 10 }')
+TMPDIR=/$name "$jp10" build hello.j10 2> err
+is "a message of 6,000 bytes" "1 jp10: error: cannot make a folder in /$name
+    Check that you can write there, or set TMPDIR to another folder, without a ' in its name." "$? $(cat err)"
+sed "s/lost/n$name/" lost.j10 > lostlong.j10
+"$jp10" check lostlong.j10 2> err
+is "an error in a line, of 6,000 bytes" "1 lostlong.j10:8: error: n$name is not declared
+    Check the spelling, or declare it in regs, data, buffers, stack or const." "$? $(cat err)"
+sed "s/^    f()/    n$name()/; s/call f()/call n$name()/; s/^function f /function n$name /" warn.j10 > warnlong.j10
+sed "s/^    f()/    f12()/; s/call f()/call f12()/; s/^function f /function f12 /" warn.j10 > warnshort.j10
+"$jp10" check warnshort.j10 2> want || wrong "warnshort.j10: $?"
+"$jp10" check warnlong.j10 2> err || wrong "warnlong.j10: $?"
+is "a warning of 6,000 bytes" "$(sed "s/f12/n$name/g; s/warnshort/warnlong/" want)" "$(cat err)"
+grep -q "warning: .*n$name" err || wrong "no warning of 6,000 bytes: $(cut -c1-200 err)"
+# Every library of a circle is named: 24 with names of 60 letters, 3,200 bytes.
+mkdir circle
+name=$(printf '%060d' 0 | tr 0 a) list=
+for i in $(seq 24); do
+    next=$name$((i % 24 + 1))
+    printf 'library %s\nuse %s\n\nfunctions\n    public f()\n\ncode\nfunction f { return }\n' "$name$i" "$next" > "circle/$name$i.j10"
+    list="$list${list:+, }$name$i uses $next"
+done
+printf 'program p\nuse %s\n\nfunctions\n    start()\n\ncode\nfunction start { return }\n' "${name}1" > circle/p.j10
+"$jp10" check circle/p.j10 2> err
+is "a circle of 24 libraries" "1 circle/${name}24.j10:2: error: these libraries use each other: $list
+    A library cannot use itself, even through others.  Move what they share into a library of its own that both use." "$? $(cat err)"
+
+# Names are whole in what jp10 check says, however long: of types, which here differ in
+# their last letters only, of a place and of arguments.
+name=$(printf '%0700d' 0 | tr 0 k)
+printf 'program p\n\nstruct  %sOne { a: i64 }\n        %sTwo { a: i64 }\n\nbuffers x : %sOne\n        items : i64[4]\n\nfunctions\n    f(rdi %sp: *%sTwo, rsi %sn: i64)\n    start()\n\ncode\nfunction f { return }\nfunction start {\n    regs  rdi q : *%sOne\n          rax %sk : i64\n          rcx b : i32\n\n    LINE\n    call exit(0)\n}\n' \
+    "$name" "$name" "$name" "$name" "$name" "$name" "$name" "$name" > names.j10
+says() {        # WHAT LINE MESSAGE: jp10 check of names.j10 with that line
+    sed "s/^    LINE/    $2/" names.j10 > named.j10
+    "$jp10" check named.j10 2> err
+    is "whole names: $1" "1 named.j10:20: error: $3" "$? $(cat err)"
+}
+says "types and an argument" "call f(q, 1)" "q (*${name}One) does not fit in ${name}p, argument 1 of f, which is *${name}Two
+    Use as to read it as another type of the same size."
+says "all arguments" "call f(q)" "f takes 2 arguments (${name}p and ${name}n), but 1 was given
+    Give exactly 2."
+says "a place" "mov items[${name}k], b" "items[${name}k] does not fit in b
+    items[${name}k] : i64   declared on line 7
+    $(printf "%-$((${#name} + 8))s" b) : i32   declared on line 18
+    Widen b, or use fit to check the value."
+
+# Of the lines that use a variable 20 are named, and then it says how many more.
+for uses in 20 21 80; do
+    printf 'program p\n\nfunctions\n    start()\n\ncode\nfunction start {\n    regs  rax a : i64\n          rcx b : i32\n\n' > uses.j10
+    awk -v n=$uses 'BEGIN { for (i = 1; i <= n; i++) print "    mov " i ", a"; print "    mov a, b"; print "}" }' >> uses.j10
+    case $uses in 20) last="29 and 30" ;; 21) last="29, 30 and 1 more" ;; *) last="29, 30 and 60 more" ;; esac
+    "$jp10" check uses.j10 2> err
+    is "a variable used on $uses lines" "1 uses.j10:$((uses + 11)): error: a does not fit in b
+    a : i64   declared on line 8, also used on lines $(seq -s ', ' 11 28), $last
+    b : i32   declared on line 9
+    Widen b, or use fit to check the value." "$? $(cat err)"
+done
 
 # There is room for the first part only: the rest is lost, and jp10 says so.  (Where
 # the limit is does not matter: it is below what is printed.)

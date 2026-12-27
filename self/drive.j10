@@ -1504,7 +1504,7 @@ function buf_add {
 }
 
 # A message whose parts have lines of their own: each after the first is
-# indented.  It is cut where ./jp10 cuts it.
+# indented.
 function fail_text {
     regs rbx q : *u8
           r12 i : i64
@@ -1519,8 +1519,6 @@ function fail_text {
     if st != 0 { call out_of_memory() }
     mov 0, i
     loop {
-        cmp 2047, i
-        jge break
         cmp 0, q[i]
         je break
         lea q[i], from

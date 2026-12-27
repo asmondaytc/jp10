@@ -13,6 +13,7 @@
 # Nothing runs on the screen in use, and no shell of yours: the programs are
 # sh with these lines, in a home folder made for it.  Prints "pass WHAT", or
 # "FAIL WHAT" and the details.
+[ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/jpterm/term.sh DIR KIND PART" >&2; exit 2; }
 WHO=jpterm
 T=$(cd "$(dirname "$0")" && pwd)
 . "$T/display.sh"

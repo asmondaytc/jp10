@@ -25,6 +25,7 @@
 #   report    jp10 asks on small programs
 #   project   the project written the old way, and upgraded again
 #   counts    jp10 asks against the syscalls in the .s, for the project's programs
+[ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/askcheck.sh JP10 FOLDER PART" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C
 unset JP10_TEST_BUILD
 jp10=$1 part=$3

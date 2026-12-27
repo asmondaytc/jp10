@@ -1,0 +1,11 @@
+# A long circle of libraries is cut after 2,047 bytes: the last ones are not named.
+file main.c
+old
+                    strcat(msg, ", ");
+            }
+new
+                    strcat(msg, ", ");
+            }
+            if (strlen(msg) > 2047)
+                msg[2047] = '\0';
+end

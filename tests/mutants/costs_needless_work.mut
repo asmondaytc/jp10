@@ -1,0 +1,10 @@
+# The table of names is filled anew for each search, so nothing is wrong but the work.
+file check.c
+old
+    if (n > t->count) {                 /* the list has grown (it never shrinks) */
+new
+    if (n > 0) {
+        if (t->nslots > 0)
+            memset(t->slots, 0, (size_t)t->nslots * sizeof *t->slots);
+        t->count = 0;
+end

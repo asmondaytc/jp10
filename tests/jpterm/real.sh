@@ -29,6 +29,7 @@
 # Nobody's own files are read or written: a program gets the variables below
 # and no others, reads no startup file, keeps no history, and has no network
 # where unshare may take it away.
+[ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/jpterm/real.sh DIR KIND PART" >&2; exit 2; }
 WHO=jpterm
 T=$(cd "$(dirname "$0")" && pwd)
 . "$T/display.sh"

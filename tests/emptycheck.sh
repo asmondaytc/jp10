@@ -6,6 +6,7 @@
 #
 # JP10 is the jp10 to test, with its whole path, and FOLDER a scratch folder.
 # Nothing is printed and the status is 0 when all is right; else what is wrong.
+[ -n "$1" ] && [ -n "$2" ] || { echo "usage: sh tests/emptycheck.sh JP10 FOLDER" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C
 jp10=$1 out=$2
 rm -rf "$out"

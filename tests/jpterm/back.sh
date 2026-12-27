@@ -19,6 +19,7 @@
 #   shells  the line one types on, in bash and in fish, at five widths
 #   rules   what goes to the program, what empties them, --back, memory
 # As with term.sh, nothing runs on the screen in use, and no shell of yours.
+[ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/jpterm/back.sh DIR KIND PART" >&2; exit 2; }
 WHO="jpterm's saved lines"
 T=$(cd "$(dirname "$0")" && pwd)
 . "$T/display.sh"

@@ -8,6 +8,7 @@
 # real keys from xdotool, pictures from xwd, the sound from the file of
 # SDL's disk driver; nothing on the screen in use, and not a sound.
 # Prints "pass WHAT", or "FAIL WHAT" and the details.
+[ -n "$1" ] && [ -n "$2" ] || { echo "usage: sh tests/lightwall/x11.sh DIR KIND" >&2; exit 2; }
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 ROOT=$(pwd)
 DIR=$(cd "$1" && pwd)

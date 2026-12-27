@@ -114,6 +114,8 @@ Reg reg_lookup(const char *name);
 /* read.c - step 1                                                    */
 /* ------------------------------------------------------------------ */
 
+#define DECIMAL_MOST 399        /* characters of a decimal constant, but its minus sign */
+
 /* A whole source file, kept so "jp10 asm" can show its lines. */
 typedef struct {
     const char *path;   /* the path as it was given */

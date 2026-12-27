@@ -423,6 +423,17 @@ for h in ctype.h math.h stdio.h stdlib.h string.h time.h pthread.h sys/socket.h 
     same "header: $h" header lib $h
 done
 
+# ---- a message is whole, however long: at its end stands what to do
+long=$(printf '%0200d' 0 | tr 0 h)
+path=x.h
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do path=$long/$path; done
+same "a header that is not there, with a path of 2,400 bytes" header made "$path"
+size=$(wc -c < "$D/jp10.err")
+[ "$size" -gt 2100 ] || {
+    fail=$((fail + 1))
+    echo "FAIL the message with a path of 2,400 bytes has $size"
+}
+
 # ---- a header there is nothing to take from: main's own test, which knows what is said
 said=$(sh "$ROOT/tests/emptycheck.sh" "$J" "$D/empty" 2>&1) || {
     fail=$((fail + 1))

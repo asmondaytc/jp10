@@ -7,6 +7,7 @@
 # tests/tools/utf8agree.  Works in DIR, made afresh.  Prints "pass WHAT", or
 # "FAIL WHAT" and details.  (That a save never loses the old file is held by
 # tests/files/replace.sh: doc_save is file_replace.)
+[ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/mdedit/files.sh DIR FILERUN UTF8AGREE" >&2; exit 2; }
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 DIR=$1
 FILERUN=$2

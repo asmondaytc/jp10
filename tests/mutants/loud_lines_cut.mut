@@ -1,0 +1,7 @@
+# After 20 lines that use a variable it does not say that there are more.
+file check.c
+old
+        if (n > LINES_NAMED)
+new
+        if (n < 0)
+end

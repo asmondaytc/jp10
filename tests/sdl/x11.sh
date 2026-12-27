@@ -10,6 +10,7 @@
 # SDL's disk driver writes.  Nothing runs on the screen in use or makes a
 # sound: every program here gets DISPLAY of the new display and no Wayland
 # display.  Prints "pass WHAT", or "FAIL WHAT" and the details.
+[ -n "$1" ] && [ -n "$2" ] || { echo "usage: sh tests/sdl/x11.sh DIR KIND" >&2; exit 2; }
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 ROOT=$(pwd)
 DIR=$(cd "$1" && pwd)

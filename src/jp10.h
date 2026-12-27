@@ -95,6 +95,7 @@ int is_builtin(const char *path);         /* a file that comes with JP10 */
 /* malloc, realloc and strdup that stop the program if memory runs out. */
 void *xmalloc(size_t size);
 void *xrealloc(void *old, size_t size);
+char *textf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void *grow_one(void *p, size_t count, size_t size);
 char *xstrdup(const char *s);
 char *xstrndup(const char *s, size_t n);
@@ -125,6 +126,8 @@ Reg reg_lookup(const char *name);
 /* ------------------------------------------------------------------ */
 /* read.c - step 1                                                    */
 /* ------------------------------------------------------------------ */
+
+#define DECIMAL_MOST 399        /* characters of a decimal constant, but its minus sign */
 
 /* A whole source file, kept so "jp10 asm" can show its lines. */
 typedef struct {
@@ -787,6 +790,7 @@ int name_at(NameTable *t, const void *list, size_t size, size_t at, int n,
 
 typedef struct Program {
     const Source *src;
+    TokenList toks;             /* all of its tokens: names point into them */
     char *name;                 /* from "program name" or "library name" */
     int line;
     int is_library;             /* the file starts with "library name" */

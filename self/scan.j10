@@ -25,6 +25,7 @@ const   public T_WORD    = 0
         public T_NEWLINE = 5
         public T_RAW     = 6
         public T_EOF     = 7
+        DECIMAL_MOST = 399               # characters of a decimal, but its minus sign
         C_HEXOK = 16                     # low 4 bits are the hex value
         C_START = 32                     # a letter or _
         C_DIGIT = 64
@@ -183,7 +184,7 @@ functions
     add_decimal(rdi from: i64, rsi len: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes toks, ntoks, tok_room, brace
-        uses    src, line_no
+        uses    src, line_no, path
     add_newline()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes toks, ntoks, tok_room, brace
@@ -235,7 +236,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes line_no, brace, asm_on, got, num_kind, num_value
         changes toks, ntoks, tok_room
-        uses    src, src_n, scratch, class
+        uses    src, src_n, scratch, class, path
 
     # The text of a file, as file_read_all gives it; or a copy of what is on
     # standard input, for the file stdin_path names.
@@ -649,6 +650,10 @@ function add_decimal {
     preserve r12-r14 {
         mov from, f
         mov len, n
+        if n > DECIMAL_MOST {
+            call eprint(path, ":", line_no, ": error: this decimal has ", n, " characters, and the limit is ", DECIMAL_MOST, "\n    Write it with fewer digits: 17 significant digits are enough for any f64.\n")
+            call leave(1)
+        }
         mov copy_src(f, n), tx
         call put_tok(T_DECIMAL, tx, 0, 0, 0)
         mov 0, brace

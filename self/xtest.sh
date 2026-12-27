@@ -77,6 +77,13 @@ for seed in $(seq 1 "${XTEST_SEEDS:-250}"); do
 done
 [ -n "${XTEST_SEEDS:-}" ] || [ $builds -ge 60 ] || bad "only $builds of the random programs build"
 
+# ---- A decimal of more than 399 characters, which a minus sign is not one of.  One of 399
+# is in self/asm/longdec.j10.
+for f in tests/errors/read_decimal_*.j10; do same "${f##*/}" 5 check "$f"; done
+awk 'BEGIN { while (length(z) < 397) z = z "0"
+    print "program minus\n\ndata    a : f64 = -1." z "0\n\nfunctions\n    start()\n\ncode\nfunction start { call exit(0) }" }' > "$d/minus.j10"
+same "400 characters and a minus sign" 5 check "$d/minus.j10"
+
 # ---- div and idiv with decimals
 for f in tests/errors/check_*div*.j10; do same "${f##*/}" 5 check "$f"; done
 

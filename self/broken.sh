@@ -199,6 +199,15 @@ rows() {
     row loud hold_closed 'cmp 3, fd' 'cmp 2, fd'
     row loud start 'call hold_closed()' ''
     row loud upgrade_report 'mov path0, upgraded' ''
+    # Of the lines that use a variable 20 are named, and then how many more
+    row loud describe_variable 'cmp LINES_NAMED, i' 'cmp 19, i'
+    row loud describe_variable 'cmp LINES_NAMED, i' 'cmp n, i'
+    row loud describe_variable 'if n > LINES_NAMED {' 'if n >= LINES_NAMED {'
+    row loud describe_variable 'if n > LINES_NAMED {' 'if i > n {'
+    row loud describe_variable 'sub LINES_NAMED, k' ''
+    # Every library of a circle is named, and a message is whole
+    row loud cycle_text 'mov b.p, raw' 'mov b.p, raw ~~ mov 0, raw[2047]'
+    row header fail_text 'cmp 0, q[i]' 'cmp 2047, i ~~ jge break ~~ cmp 0, q[i]'
     row loud header_again 'mov 1, output_done' ''
     row loud header_again 'if lost != 0 { call cannot_write(path0) }' ''
     # A header there is nothing to take from
@@ -536,7 +545,7 @@ rows() {
     row lists lists_unneeded 'if m0.touched[r] != 0 { return }' ''
     row lists put_lists 'if n < 2 { return }' 'if n < 3 { return }'
     row lists put_lists 'if n > 4 {' 'if n > 5 {'
-    row lists put_lists 'if y > 80 { mov 80, y }' ''
+    row lists put_lists 'call buf_add(sb0, nm)' 'mov str_length(nm), y ~~ if y > 80 { mov 80, y } ~~ mov strbuf_add_bytes(sb0, nm, y), y'
     row lists place_funcs 'mov 0, dc.member' 'mov 0, dc'
     row lists place_funcs 'if at.next = 0 { call warn_vars(prog, m) }' 'call warn_vars(prog, m)'
     row lists warn_group 'mov g.msg, hold_buf via rax' ''
@@ -611,6 +620,11 @@ rows() {
     row round decimal_bits 'if over != 0 || e2 <= least { break }' 'if over != 0 { break }'
     row round decimal_bits 'if over = 1 { dec dp }' ''
     row round decimal_bits 'mov -149, least' ''
+    row longdec decimal_bits 'mov b.p, raw' 'mov b.p, raw ~~ if b.length > 399 { mov 0, raw[399] }'
+    # and how long it may be
+    row longdec add_decimal 'if n > DECIMAL_MOST {' 'if n >= DECIMAL_MOST {'
+    row deep add_decimal 'if n > DECIMAL_MOST {' 'if n > 400 {'
+    row deep add_decimal 'if n > DECIMAL_MOST {' 'if n < 0 {'
     # --check and the test build
     row check:checks check_index 'mov is_signed(ip.ty), sig' 'mov 1, sig'
     row check:checks check_index 'mov is_signed(ip.ty), sig' 'mov 0, sig'

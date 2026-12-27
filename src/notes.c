@@ -648,7 +648,7 @@ static Words words_of(const Program *p)
 {
     static const char *const sections[] = { "use", "link", "const", "struct", "data",
                                             "buffers", "text", "functions", "code" };
-    TokenList t = read_tokens(p->src);
+    TokenList t = p->toks;      /* (reading them again takes 29 MB for a large program) */
     const char *section = "program";
     int depth = 0, i, k, start = 1;
     Words w = { NULL, 0 };

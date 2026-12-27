@@ -135,6 +135,7 @@ const   REG_NONE = -1
         MAX_ARGS = 32
         REG_N = 32
         TEST_SLOTS = 264                 # REG_N and 1, of 8 bytes
+        LINES_NAMED = 20                 # of those that use a variable; then "and 60 more"
         CHECK_N = 120                    # the words of check_code
         CARRIER = -2
         V_NUMBER = 1
@@ -6055,8 +6056,9 @@ function mark_const_files {
 # The bits of a decimal constant, rounded once to the nearest, as strtod and
 # strtof do.  Its digits are doubled or halved until the part before the point
 # is a whole number with as many bits as the type keeps, or until the smallest
-# exponent.  C reads 399 letters; halving adds one digit at the end, up to
-# about 980 times, and doubling adds about 330 in front.
+# exponent.  The reader takes 399 characters at most, and a minus sign is not one
+# of them; halving adds one digit at the end, up to about 980 times, and doubling
+# adds about 330 in front.
 function decimal_bits {
     regs rbx lo   : i64                  # the first digit in digs
           r12 hi   : i64                 # after the last
@@ -6099,7 +6101,6 @@ function decimal_bits {
         lea b, bp
         call buf_add(bp, spell0)
         mov b.p, raw
-        if b.length > 399 { mov 0, raw[399] }
         mov 400, lo
         mov lo, hi
         mov 0, dp
@@ -9712,8 +9713,8 @@ function describe_variable {
             loop {
                 cmp n, i
                 jge break
-                mov also.length, got
-                if got >= 240 { break }
+                cmp LINES_NAMED, i
+                jge break
                 if i > 0 {
                     mov n, k
                     sub 1, k
@@ -9728,6 +9729,13 @@ function describe_variable {
                 mov arr0[i], cur
                 call buf_add_i64(aop, cur)
                 inc i
+            }
+            if n > LINES_NAMED {
+                call buf_add(aop, " and ")
+                mov n, k
+                sub LINES_NAMED, k
+                call buf_add_i64(aop, k)
+                call buf_add(aop, " more")
             }
         }
         lea b, bp
@@ -22106,10 +22114,7 @@ function put_lists {
                 if i = y { call buf_add(sb0, " and ") } else { call buf_add(sb0, ", ") }
             }
             mov names[i], nm
-            mov str_length(nm), y
-            if y > 80 { mov 80, y }
-            mov strbuf_add_bytes(sb0, nm, y), y
-            if y != 0 { call stop() }
+            call buf_add(sb0, nm)
             inc i
         }
         if n > 4 {

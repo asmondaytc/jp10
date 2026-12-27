@@ -274,6 +274,10 @@ static Token read_number(const char *path, const char **pp, int line)
                          "Write a decimal as digits, a point and digits, with an exponent "
                          "if you want one: 1.5, 2.0e-9.", (int)(p - start), start);
             }
+            if (p - start > DECIMAL_MOST)
+                error_at(path, line, "this decimal has %d characters, and the limit is %d\n"
+                         "Write it with fewer digits: 17 significant digits are enough for any f64.",
+                         (int)(p - start), DECIMAL_MOST);
             t.kind = T_DECIMAL;
             t.text = xstrndup(start, (size_t)(p - start));
             *pp = p;

@@ -57,6 +57,7 @@ list)
             print line
         }' ;;
 failed|passed)
+    [ -n "$2" ] && [ -n "$3" ] || exec sh "$0"      # which says the usage
     # (a new file in its place, so that another run never reads half of one)
     { [ ! -f "$2" ] || grep -vxF -e "$3" "$2"
       [ "$1" = passed ] || echo "$3"; } | sort -nu > "$2.$$" && mv "$2.$$" "$2" ;;

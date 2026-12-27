@@ -2545,6 +2545,7 @@ Program *parse_program(const Source *src, const TokenList *toks)
 
     memset(prog, 0, sizeof *prog);
     prog->src = src;
+    prog->toks = *toks;
     p.toks = toks;
     p.pos = 0;
     p.path = toks->path;

@@ -70,6 +70,7 @@
 #  36. jp10 notes
 #  37. ask and asks, jp10 upgrade and jp10 asks
 #  38. jp10 instructions
+#  39. What jp10 build costs: its memory and its work, against tests/costs.limits
 
 # Which of them run and in which order: JP10_SECTIONS, JP10_FIRST and JP10_GO_ON,
 # below.  The run stops after the first section with a failure.
@@ -475,6 +476,7 @@ have() { command -v "$1" > /dev/null 2>&1; }
 
 # What to install, for the messages.
 NEED_GDB="gdb (Debian and Ubuntu: apt install gdb; Fedora: dnf install gdb)"
+NEED_PERF="perf, and leave to count with it (Debian: apt install linux-perf; Ubuntu: linux-tools-generic; /proc/sys/kernel/perf_event_paranoid at most 2)"
 NEED_PKG="pkg-config (Debian and Ubuntu: apt install pkg-config; Fedora: dnf install pkgconf)"
 HAVE_GDB=no
 have gdb && HAVE_GDB=yes
@@ -1467,6 +1469,11 @@ done
 if [ "$dec_fail" -eq 0 ] && [ "$programs" -gt 0 ]; then
     ok "decimals agree with C, bit for bit: $cases cases in $programs programs, in 3 builds"
 fi
+if check_long_decimals "$JP10"; then
+    ok "decimal constants of 399 characters, the most there may be, and a minus sign are rounded as gcc rounds them"
+else
+    bad "decimal constants of 399 characters, the most there may be, and a minus sign" "$why"
+fi
 
 # Calls between JP10 and C (stage 8): tests/tools/cagree writes each
 # program, its description file and its C functions, which become
@@ -2107,7 +2114,37 @@ check_guard() {   # JP10
         && guard_run 133 "$GUARD_WRITTEN" tests/heap/shared_written
 }
 
+# Constants as long as they may be, 399 characters and a minus sign: 1 and a half of
+# its last bit, and then zeros, or a 1 in the last place, which alone says to round up.
+# gcc reads the same ones.  (One longer is refused: tests/errors/read_decimal_*.)
+check_long_decimals() {     # JP10
+    e=$OUT/longdec
+    rm -rf "$e"
+    mkdir -p "$e"
+    awk -v dir="$e" 'BEGIN {
+        half["f64"] = "1.00000000000000011102230246251565404236316680908203125"
+        half["f32"] = "1.000000059604644775390625"
+        n["f64"] = "double"; n["f32"] = "float"
+        for (t in half) {
+            zeros = half[t]
+            while (length(zeros) < 398) zeros = zeros "0"
+            list = zeros "0, " zeros "1, -" zeros "0, -" zeros "1"
+            jp10 = jp10 sprintf("%s%s : %s[4] = { %s }\n", jp10 == "" ? "data    " : "        ", t "s", t, list)
+            if (t == "f32") gsub(/[01](,|$)/, "&f", list)
+            gsub(/,f/, "f,", list)
+            c = c sprintf("static const %s %ss[4] = { %s };\n", n[t], t, list)
+        }
+        print "program longdec\n\n" jp10 "\nfunctions\n    start()\n\ncode\nfunction start {\n    regs  rsi p : reads *f64\n          rsi q : reads *f32\n\n    lea f64s, p\n    mov ask write(1, p as reads *u8, 32), _\n    lea f32s, q\n    mov ask write(1, q as reads *u8, 16), _\n    ask exit_group(0)\n}" > dir "/longdec.j10"
+        print "#include <stdio.h>\n" c "int main(void) { fwrite(f64s, 1, 32, stdout); fwrite(f32s, 1, 16, stdout); return 0; }" > dir "/c.c"
+    }'
+    gcc -std=c99 -o "$e/c" "$e/c.c" 2> "$e/err" && "$e/c" > "$e/want" && [ "$(wc -c < "$e/want")" = 48 ] \
+        || { why="constants of 399 characters: no answer from gcc: $(head -1 "$e/err")"; return 1; }
+    $1 build "$e/longdec.j10" 2> "$e/err" || { why="constants of 399 characters are refused: $(cut -c1-200 "$e/err" | head -1)"; return 1; }
+    "$e/longdec" > "$e/got"
+    cmp -s "$e/got" "$e/want" || { why="constants of 399 characters are not what gcc makes of them: $(cmp "$e/got" "$e/want" 2>&1 | sed 's/.*: //')"; return 1; }
+}
 check_decimals() {   # JP10: decimals against C, and decimal printing (stage 8)
+    check_long_decimals "$1" || return 1
     i=1
     while [ -f "$OUT/dec/dec$i.j10" ]; do
         $1 build "$OUT/dec/dec$i.j10" 2> /dev/null || { why="decimal program $i does not build"; return 1; }
@@ -2600,6 +2637,14 @@ check_map() {       # JP10
     [ "$(grep -c '^pass ' "$OUT/map-files.out")" = 5 ]
 }
 
+# what jp10 build costs (section 39): not more than 5% over what ./jp10 takes here
+check_costs() {     # JP10
+    for what in memory instructions; do
+        [ $what = memory ] || sh tests/costs.sh perf || continue
+        why=$(sh tests/costs.sh $what "$1" "$OUT/costs" "$JP10_ABS" 2>&1) || return 1
+    done
+}
+
 # Each tests/mutants/NAME.mut is one deliberate mistake.  A copy of jp10
 # with that mistake must fail at least one of the checks above.
 
@@ -2607,7 +2652,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors values trap elseif calltest lists notes ask instructions loud printed again words listing runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values trap elseif calltest lists notes ask instructions loud printed again words listing runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep costs"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -2617,7 +2662,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; */printed_*) first=printed ;; */again_*) first=again ;; */words_*) first=words ;; */listing_*) first=listing ;; */newer_*) first=ask ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; */printed_*) first=printed ;; */again_*) first=again ;; */words_*) first=words ;; */listing_*) first=listing ;; */costs_*) first=costs ;; */newer_*) first=ask ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
@@ -2670,6 +2715,8 @@ run_mutant() {   # MUT ROOT
              "gcc $LEARN_GCC"
     elif [ "$short" = walk_stops_at_unreadable ] && [ $ROOT_USER = yes ]; then
         skip "broken copy: ${what#\# } (section 12)" "$NEED_USER"
+    elif [ "$short" = costs_needless_work ] && ! sh tests/costs.sh perf; then
+        skip "broken copy: ${what#\# } (section 12)" "$NEED_PERF"
     else
         bad "broken copy not caught: ${what#\# }"
     fi
@@ -2953,6 +3000,29 @@ while IFS= read -r line; do
         "FAIL "*) bad "build: ${line#FAIL }" "$(sed -n '/^FAIL /,$p' "$OUT/build-files.out" | head -20)" ;;
     esac
 done < "$OUT/build-files.out"
+
+# (nothing is started: tests/usagecheck.sh reads the scripts)
+if said=$(sh tests/usagecheck.sh . 2>&1); then
+    ok "every script of the tests that needs an argument has its usage as its first command ($said)"
+else
+    bad "every script of the tests that needs an argument has its usage as its first command" "$said"
+fi
+UC=$OUT/usage/tests
+mkdir -p "$UC"
+usage_line() { echo "[ -n \"\$$1\" ] $3|| { echo \"usage: sh tests/$2.sh DIR\" >&2; exit 2; }"; }
+usage_line 1 right > "$UC/right.sh"
+{ echo '# its usage: DIR'; echo 'OUT=$1'; usage_line 1 late; } > "$UC/late.sh"
+usage_line 2 second > "$UC/second.sh"
+usage_line 1 writes '|| : > here ' > "$UC/writes.sh"
+usage_line 1 other > "$UC/name.sh"
+said=$(sh tests/usagecheck.sh "$OUT/usage" 2>&1)
+status=$?
+said=$(echo $(echo "$said" | cut -d: -f1))
+if [ "$status $said" = "1 tests/late.sh tests/name.sh tests/second.sh tests/writes.sh" ]; then
+    ok "a script without that line is reported, and not started"
+else
+    bad "a script without that line is reported, and not started" "status $status: $said"
+fi
 
 command_error "a file that does not exist" 1 \
 "jp10: error: cannot open tests/nothing.j10
@@ -7646,6 +7716,28 @@ for each in "format:jp10 instructions has the words of src/parse.c, each line in
 done
 [ -w /dev/full ] || skip "jp10 instructions on a full disk (section 38)" "/dev/full" 0
 }       # section 38
+
+# ----------------------------------------------------------------------
+# 39. What jp10 build costs: tests/costs.sh, and more of it in section 12
+# ----------------------------------------------------------------------
+section_39() {
+
+for what in memory instructions; do
+    if [ "$JP10_GIVEN" != ./jp10 ]; then
+        skip "the $what of jp10 build, against its limit (section 39)" "./jp10 as make builds it: the limits are its own"
+    elif [ $what = instructions ] && ! sh tests/costs.sh perf; then
+        skip "the instructions of jp10 build, against their limit (section 39)" "$NEED_PERF"
+    else
+        said=$(sh tests/costs.sh $what "$JP10_ABS" "$OUT/costs" 2>&1)
+        case $? in
+            0) ok "jp10 build stays under its limit of $what ($said)" ;;
+            3) skip "the $what of jp10 build at 5% (section 39): $said" \
+                    "the gcc and C library of tests/costs.limits, or its numbers measured here: sh tests/costs.sh limits" ;;
+            *) bad "jp10 build stays under its limit of $what" "$said" ;;
+        esac
+    fi
+done
+}       # section 39
 
 # ------------------------------------------------------------------
 # The sections, one after another

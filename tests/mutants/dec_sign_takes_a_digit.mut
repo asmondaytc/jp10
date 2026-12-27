@@ -1,0 +1,7 @@
+# The minus sign of a decimal of 399 characters takes the room of its last digit.
+file check.c
+old
+    char buf[DECIMAL_MOST + 2];         /* and a minus sign */
+new
+    char buf[DECIMAL_MOST + 1];
+end

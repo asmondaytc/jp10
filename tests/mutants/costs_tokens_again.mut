@@ -1,0 +1,7 @@
+# jp10 build splits every file into tokens a second time, for the count of notes.
+file notes.c
+old
+    TokenList t = p->toks;      /* (reading them again takes 29 MB for a large program) */
+new
+    TokenList t = read_tokens(p->src);
+end

@@ -67,7 +67,7 @@ More entries go on the lines below, without repeating the section’s name.
 ## 4. Constants and strings
 
 - Numbers are decimal or hex, such as `100` and `0xFF`.
-- A decimal has a point and digits on both sides: `0.5`, `3.0`, `-2.0`, `1.5e-9`. No `.5`, `5.` or `1e5`. It is rounded once, to the type it goes into. Sums of decimals are not supported.
+- A decimal has a point and digits on both sides: `0.5`, `3.0`, `-2.0`, `1.5e-9`. No `.5`, `5.` or `1e5`, and at most 399 characters, not counting a minus sign. It is rounded once, to the type it goes into. Sums of decimals are not supported.
 - Characters are numbers: `'a'`, `'\n'`.
 - Sums use `+ - * /` and parentheses. `sizeof(Type)`, `offsetof(Struct, field)` and `NAME.len` can appear in them. They work anywhere a number goes. `offsetof` is where the field starts, in bytes; the struct must be written with its fields.
 - Blocks, parentheses, signs and the operators of a sum may be 5,000 deep in each other, counted together. More is an error. So is a constant or struct that needs one further down, which needs one further down, more than 5,000 deep with the operators between them; written each above the ones that need it, there may be as many as wanted.

@@ -13,6 +13,7 @@
 # LITE_XL names the Lite XL program (else it is looked for in PATH:
 # tests/editor/find-lite-xl.sh).
 # What cannot run here gives one line, "skip WHAT -- WHAT IT NEEDS".
+[ -n "$1" ] && [ -n "$2" ] || { echo "usage: sh tests/editor/run.sh JP10 OUT" >&2; exit 2; }
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 JP10=$1
 OUT=$2

@@ -1,0 +1,7 @@
+# A long type is cut after 119 letters, so two types can look the same.
+file check.c
+old
+        return textf("%s", t->sname);
+new
+        return textf("%.119s", t->sname);
+end

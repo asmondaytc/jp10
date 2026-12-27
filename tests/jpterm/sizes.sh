@@ -4,6 +4,7 @@
 #   sh tests/jpterm/sizes.sh JPSHOW
 #
 # Says what is wrong, or how many cases are right.
+[ -n "$1" ] || { echo "usage: sh tests/jpterm/sizes.sh JPSHOW" >&2; exit 2; }
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 T=$(dirname "$0")
 W=$(mktemp -d) || exit 1

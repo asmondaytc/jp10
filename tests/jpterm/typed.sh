@@ -8,6 +8,7 @@
 # larger, and presses Escape.  Prints what PROGRAM printed, and whether each
 # picture was right, every pixel; docs/examples/typed.out is what all of it
 # should be.  Ends with PROGRAM's status.
+[ -n "$1" ] || { echo "usage: sh tests/jpterm/typed.sh PROGRAM" >&2; exit 2; }
 WHO=typed
 T=$(cd "$(dirname "$0")" && pwd)
 program=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
