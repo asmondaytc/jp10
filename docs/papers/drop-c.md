@@ -123,7 +123,13 @@ jp10: error: will not remove PATH: it is not what this command makes
     This is a bug in jp10.  Nothing was removed there.
 ```
 
-The status is then 1, and `run` does not run the program; after a signal it still ends by that signal. A folder or a file that is gone already is no mistake, and nothing is said.
+**It is always printed, but it changes only a status of 0,** which becomes 1:
+
+- ended by a signal, the child or the guardian: still by that signal;
+- a status that is not 0 stays as it was;
+- `run` and `time` do not run the program, and end with 1.
+
+A folder or a file that is gone already is no mistake, and nothing is said.
 
 A build without a guardian uses the same function, with the same checks.
 
@@ -148,7 +154,7 @@ A Ctrl+C goes to both, as both are in the group of the terminal. The child ends 
 3. **How it ends:**
    - a signal the guardian read: by that signal;
    - the child ended by a signal: by the same one;
-   - otherwise with the child's status.
+   - otherwise with the child's status; a 0 becomes 1 when a path was refused.
 
    By a signal means: it sends it to itself, and then lets it through. It has no handler, so it ends as `./jp10` does, and a shell or `make` sees the same.
 
@@ -341,13 +347,22 @@ Two things came out of the first one that are in the text above: a signal that i
 17. **What cannot be written, under a guardian:** `self/wtest.sh`, all of it, and the table under "The end" against `./jp10`. A build with a mistake and lost messages: 1, and nothing is run. A program that is ended by a signal after messages were lost: 1.
 18. **A closed 0, 1 or 2,** each alone and all three, for `build`, `run`, `header` and `users --check`, stopped by a signal too: the file of signals never has one of those numbers, by `strace`.
 19. **Nothing is left out in silence.** What needs `strace`, a terminal or a user other than root says so through `self/skip.sh`, and the gate skips nothing on the project's own computer.
-20. **A wrong path in the page is refused.** A small program in `self/`, with the guardian's own function, fills the page as a broken child would. Each time the message, status 1, and what the path names is still there, whole:
+20. **A wrong path in the page is refused.** A small program in `self/`, with the guardian's own function, fills the page as a broken child would. Each time the message, status 1 where it would have been 0, and what the path names is still there, whole:
     - the folder: `/`, the user's own files, `..` in the path, the right name in another folder, a name without `jp10-`, with another kind, with five or seven characters, with a `/` or a `.` among them, an empty name, a file, a symbolic link to a folder, and a folder of another user (the function is given another user's number, as the test is not run as root);
     - the files: the program of another build, the source, a map with another name, `FILE.new` in a `build`.
 
-    And with a copy of `self/check` whose child writes a wrong path: `build` refuses it, and removes all the rest.
+    And with a copy of `self/check` whose child writes a wrong path: `build` refuses it, and removes all the rest. The message comes each time, and the end is:
+
+    | The child, after it wrote the wrong path | `build` ends |
+    |---|---|
+    | ends with 0 | with 1 |
+    | ends with 1; with 2 | with 1; with 2 |
+    | is ended by a signal: `ud2`, `kill -9` | by the same signal |
+    | works on, and the guardian gets HUP, INT, QUIT, PIPE or TERM | by that signal |
+
+    `run` after a refused path: 1, and the program is not run.
 21. **A symbolic link in the folder is not followed:** one to a file, one to a folder with files in it, one to the folder above, one that leads nowhere, and the same in a folder inside the folder. The links go, the folder goes, and what they lead to is there, whole. A `TMPDIR` that is a link itself works as before.
-22. **`broken.sh`:** a wrong path in the page not refused, one row for each check: the folder for temporary files, the prefix, the kind, the six characters, the owner, the program, the map, the new map and `FILE.new`; a symbolic link followed: `O_NOFOLLOW` left out for the work folder, and for a folder inside it; the program run only when the status is 0; the 1 for lost messages forgotten; `ready` set before the map is there; `hold_closed` after the file of signals; an ignored signal not left out; the page not shared; `tool` set by the parent and not by the tool; the half program removed after `ld` failed; the folder removed though `keep` is set; `made` set before `mkdir`; the status of the child lost; ended with 128 and the number and not by the signal; `prctl(36, 0)` forgotten, so that `run` waits for what the program left; PIPE still held back in the program of `run`; TSTP held back in the guardian; the program put in a group of its own; `JP10_NO_GUARD=0` taken for 1; the signals not put back for a tool.
+22. **`broken.sh`:** a wrong path in the page not refused, one row for each check: the folder for temporary files, the prefix, the kind, the six characters, the owner, the program, the map, the new map and `FILE.new`; a refused path that turns the end by a signal into 1, one row for a signal of the child and one for a signal of the guardian; one that turns a status of 2 into 1; one that leaves a 0 as it is; one that is not printed after a signal; the program run after one; a symbolic link followed: `O_NOFOLLOW` left out for the work folder, and for a folder inside it; the program run only when the status is 0; the 1 for lost messages forgotten; `ready` set before the map is there; `hold_closed` after the file of signals; an ignored signal not left out; the page not shared; `tool` set by the parent and not by the tool; the half program removed after `ld` failed; the folder removed though `keep` is set; `made` set before `mkdir`; the status of the child lost; ended with 128 and the number and not by the signal; `prctl(36, 0)` forgotten, so that `run` waits for what the program left; PIPE still held back in the program of `run`; TSTP held back in the guardian; the program put in a group of its own; `JP10_NO_GUARD=0` taken for 1; the signals not put back for a tool.
 
 ## The order of the work
 
@@ -374,4 +389,4 @@ Two things came out of the first one that are in the text above: a signal that i
 8. **`jp10 run` runs the program when it was built,** also when a warning could not be written, and then ends with 1. This is what both translators do today; the first version of this paper would have changed it.
 9. **`call exit` stays** in `self/` and in the libraries, and is not made `ask exit`.
 10. **`tests/loudcheck.sh` gets `strace -f`,** in main.
-11. **The guardian checks every path before it removes it,** against the command line and not the page, and never follows a symbolic link.
+11. **The guardian checks every path before it removes it,** against the command line and not the page, and never follows a symbolic link. A path it refuses is always printed, and changes only a status of 0, to 1.
