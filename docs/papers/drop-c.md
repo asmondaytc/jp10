@@ -234,7 +234,17 @@ The guardian clears up first and looks for a signal, steps 1 to 4 above, lets th
 
 ### Tools
 
-`run_stoppable` stays, in the child. Its own child does, in this order: `setpgid(0, 0)`, its number into `tool`, TTOU ignored, the signals as they were, `run_exec`, and `ask exit_group(127)` if that comes back. The parent sets `tool` to 0 when `wait4` has given the tool. `stop_tool`, `remove_work`, `stopped`, `at_end`, `clear_work` and `catch_stops` go, or move to the guardian.
+`run_stoppable` stays, in the child. Its own child does, in this order: `setpgid(0, 0)`, its number into `tool`, the look at its parent below, TTOU ignored, the signals as they were, `run_exec`, and `ask exit_group(127)` if that comes back. The parent sets `tool` to 0 when `wait4` has given the tool. `stop_tool`, `remove_work`, `stopped`, `at_end`, `clear_work` and `catch_stops` go, or move to the guardian.
+
+**A tool that has just started** when the child ends must not be missed, as `tool` may still be 0 when the guardian reads it. So a tool takes three steps before it runs anything, and their order counts:
+
+1. it gets a group of its own, by `setpgid`;
+2. it writes its number into `tool`;
+3. it asks for its parent, by `getppid`. If that is not the child that started it, whose number it knows from before the `fork`, it ends with `ask exit_group(127)`.
+
+Linux gives it another parent before the guardian can learn that the child has ended. So either the look finds the child still there, and then the number was in the page before the guardian read it. Or it does not, and nothing is run. No wait is needed for this, and no flag.
+
+**The guardian may read 0, and the tool write its number after that.** Then the tool ends at step 3. That may be a moment after the guardian has ended, when Linux is slow to let it take its steps, but nothing is run in that moment, and no process is left behind: the guardian waits for it, or, when that one has ended, process 1 does.
 
 ### What is not the same
 
@@ -364,6 +374,10 @@ Two things came out of the first one that are in the text above: a signal that i
 | read TERM, then INT comes, and both are let through; or TERM alone | 130; 143 |
 | the guardian as process 1 of a namespace, ended by its own signal | it goes on, so 128 and the number are needed |
 | TERM held back, and then let through: in the open; as process 1 | 143; 0, it is dropped |
+| the child killed while its tool takes the three steps, delayed before the first; after the third | it never runs; its group is found, and stopped |
+| the same without the third step | it runs on, both times |
+| the same with the second and the third changed round | it never runs; it runs on |
+| the first of these, with a guardian that ends before the tool goes on | the tool ends by itself, nothing is run, and no process is left |
 | a process that has ended, in the list of children | it is there until it is waited for |
 | a tool that ends by TERM, and one it started that ignores it, in both translators | both gone, after 2 seconds |
 
@@ -462,10 +476,12 @@ Two things came out of the first one that are in the text above: a signal that i
 23. **`FILE.new`:** one of the user's own, and `header --again` refuses `FILE`: it stays, whole. An empty folder of that name: as `./jp10`.
 24. **The program stays, and so does its map:** the guardian's own call that removes the half program is refused by `strace`, that one alone, after a failed `ld`. The map is still there.
 25. **The tool says its group itself:** the return of `fork` is delayed in the child, the list of children is refused, and TERM comes. A tool that ignores TERM is gone after 5 seconds.
+
+    **And a tool that has just started:** the child gets 9 while its tool is delayed by 0.5 seconds, before its `setpgid`, and in another run when `getppid` comes back. A server is there from the start, so only the group can be found. `as` is a script that leaves a file as the first thing it does. After the delay before `setpgid` there is no such file, though the guardian had read 0. After the other the file may be there, and `as` is gone within 5 seconds. **After both, a second after the guardian has ended, no process of the tool is left,** neither one that runs nor one that ended and was not waited for.
 26. **`broken.sh`,** at the end of step 3. Each of these has to be caught. Where a test of its own is needed to hit it, that is said:
     - **the page:** a number of 0, one of 101, and a flag of 2 not refused; the folder's owner not asked; the owner's refusal that leaves a status of 0, by the whole commands of test 20; the second owner allowed where everyone may write, allowed where a group may, and not allowed in a private folder; `O_NOFOLLOW` left out for the work folder, and for a folder inside it; `tool` not compared with the children, nor with those of the start (both in the namespace of test 20); the page not shared;
     - **a refused path:** it turns the end by a signal into 1, one row for a signal of the child and one for a signal of the guardian; it turns a status of 2 into 1; it leaves a 0 as it is; it is not printed after a signal;
-    - **the flags:** `made` set before `mkdir`, and `new_on` before `openat`: by all 100 names taken, in test 12, as the last of them is then removed; signals not held back over each: by the delayed returns of test 4; `output` set after the old program is removed: by 9 to the child in that delay, in test 4, which leaves the old map alone; `output` cleared before the rename; the map removed when the program stays: by test 24; the half program left after `ld` failed; `NAME.new` removed without its flag; the folder removed though `keep` is set; `tool` set by the parent and not by the tool: by test 25;
+    - **the flags:** `made` set before `mkdir`, and `new_on` before `openat`: by all 100 names taken, in test 12, as the last of them is then removed; signals not held back over each: by the delayed returns of test 4; `output` set after the old program is removed: by 9 to the child in that delay, in test 4, which leaves the old map alone; `output` cleared before the rename; the map removed when the program stays: by test 24; the half program left after `ld` failed; `NAME.new` removed without its flag; the folder removed though `keep` is set; `tool` set by the parent and not by the tool: by test 25; the look at the parent left out, and the number written after it and not before: by test 25 too, the second by the delay of `getppid`;
     - **signals:** the child gets 9 at once; `hold_closed` after the file of signals; an ignored signal not left out; CHLD left ignored in the guardian, and not ignored again in the child; the signals not put back for a tool; not let through after the clean-up; all five let through when one was read; one that was blocked from the start left so; the last signal taken and not the first; TSTP held back in the guardian; the status of the child lost; ended with 128 and the number and not by the signal; no end at all when the signal is ignored;
     - **waiting:** a good build waits for what a tool left; a process in its own session not stopped; the list used though there were children at the start, by the server of test 9, which is stopped then; the group given up when the tool itself has ended, and the tool waited for before its group is empty, both by the tool of test 9 that ends by TERM and leaves one that does not; one that has ended not waited for, by the time a failed build takes: within a second when nothing ignores TERM; the last look for signals left out, by process 1 in test 5; no 9 after 2 seconds; no end after 2 more; a second signal not read; `JP10_NO_GUARD=0` taken for 1.
 
@@ -498,7 +514,7 @@ Two things came out of the first one that are in the text above: a signal that i
 10. **`tests/loudcheck.sh` gets `strace -f`,** in main.
 11. **The guardian removes only what it named itself,** and never follows a symbolic link. The page has no path, only flags and numbers. What it refuses is always printed, and changes only a status of 0, to 1.
 12. **The child gets the signal that came,** and 9 only after 2 seconds.
-13. **No wait without a limit.** After a good end nothing is waited for. After a bad one every process that is left gets TERM and then 9, also one in a session of its own, but nothing that `jp10` did not start. With children at the start, only the group of the tool, as today, also when the tool itself has ended.
+13. **No wait without a limit.** After a good end nothing is waited for. After a bad one every process that is left gets TERM and then 9, also one in a session of its own, but nothing that `jp10` did not start. With children at the start, only the group of the tool, as today, also when the tool itself has ended. A tool says its group and then looks for its parent before it runs anything.
 14. **No signal to a process or a group of 1 or less,** in one function that `broken.sh` may not touch. Tests with wrong numbers run in a namespace of their own, or say that they cannot.
 15. **A signal the guardian read decides the end,** the first of them. It looks once more after the clean-up. With `ready`, a status of 1 is a good end.
 16. **CHLD ignored from the start:** as `./jp10` does.
