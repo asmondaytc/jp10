@@ -79,7 +79,7 @@ notes() {
         JP10_TEST_BUILD=${mode%%:*} on "$tr" build $flag p.j10 > "$t/out" 2> "$t/err"
         is "$1: build $mode" 0 $?
         is "$1: count $mode" "$(count "$lines")" "$(grep -E '^[0-9]+ notes?$' "$t/err")"
-        [ "$lines" = 0 ] || is "$1: count last $mode" "$(count "$lines")" "$(tail -n 1 "$t/err")"
+        [ "$lines" = 0 ] || is "$1: count last $mode" "$(count "$lines")" "$(sed '/^jp10: note: [0-9]* asm block/,$d' "$t/err" | tail -n 1)"
         is "$1: build's standard output $mode" "" "$(cat "$t/out")"
     done
 }
@@ -777,6 +777,9 @@ cd "$root" || exit 2
 for part in kinds count mistakes found; do
     is "tests/notescheck.sh $part" "0 " "$(sh tests/notescheck.sh "$tr" "$t/main" $part 2>&1; echo "$? ")"
 done
+# (the note on asm blocks: that one looks for lib/ beside the translator)
+mkdir "$t/beside" && ln -s "$root/lib" "$t/beside/lib" && ln -s "$tr" "$t/beside/jp10"
+is "tests/notescheck.sh asm" "0 " "$(sh tests/notescheck.sh "$t/beside/jp10" "$t/main" asm 2>&1; echo "$? ")"
 for seed in $(seq 1 "${NTEST_SEEDS:-40}"); do
     awk -v seed="$seed" -v dir="$t/w" -f tests/lists/random.awk
     on "$tr" notes "$t/w/p.j10" > "$t/out" 2> "$t/err"

@@ -162,7 +162,7 @@ for mode in plain check test both; do
     case $mode in check | both) flag=--check ;; esac
     case $mode in test | both) junk=1 ;; esac
     for f in forms cforms; do
-        got=$(JP10_TEST_BUILD=$junk "$tr" build $flag "$t/$f.j10" 2>&1 | grep -vE 'JP10_TEST_BUILD is set|^[0-9]+ notes?$')
+        got=$(JP10_TEST_BUILD=$junk "$tr" build $flag "$t/$f.j10" 2>&1 | sed '/^jp10: note: [0-9]* asm block/,$d' | grep -vE 'JP10_TEST_BUILD is set|^[0-9]+ notes?$')
         is "$f builds, $mode" "" "$got"
     done
     # In a function called, in a library, and none
@@ -238,7 +238,9 @@ is "ud2" "p.j10:9: error: ud2 is not part of JP10
     Use trap, which is that instruction.
 1" "$(says)"
 in_start 'asm {' ud2 '}' trap
-is "ud2 in an asm block" 0 "$(says)"
+is "ud2 in an asm block" "jp10: note: 1 asm block: p.j10:9
+    asm is deprecated and will be removed in a later release.  It is outside the compatibility promise: no upgrade or fix will come.
+0" "$(says)"
 in_start 'asm {' ud2 '}'
 is "ud2 in an asm block does not end the path" "p.j10:12: error: start can reach its closing }
     start never returns: every path must end in trap, or in a call declared returns never, such as: call exit(0)

@@ -8,6 +8,7 @@
 #
 #   kinds       every program of tests/notes, and the programs of tests/warnings
 #   count       the line after a build, in all four builds, and none elsewhere
+#   asm         the note on asm blocks, which are deprecated: its words, when, and where
 #   mistakes    a program that is wrong, and a command that is; nothing is written
 #   found       what the paper says is found in the project today; it goes when
 #               those are cleaned up
@@ -106,7 +107,7 @@ END
                 JP10_TEST_BUILD=$test "$jp10" $how "$out/c/$name.j10" > "$out/said" 2> "$out/err" \
                     || wrong "$name.j10 does not build ($how, test $test): $(head -1 "$out/err")"
                 [ ! -s "$out/said" ] || wrong "$name ($how, test $test): on standard output: $(head -1 "$out/said")"
-                got=$(grep -v 'JP10_TEST_BUILD is set' "$out/err" | tail -1)
+                got=$(grep -v 'JP10_TEST_BUILD is set' "$out/err" | sed '/^jp10: note: [0-9]* asm block/,$d' | tail -1)
                 [ "$got" = "$want" ] || wrong "$name ($how, test $test): it says \"$got\", not \"$want\""
                 [ "$(grep -c '^[0-9]* notes*$' "$out/err")" = $((lines > 0)) ] || wrong "$name ($how, test $test): more than one count"
             done
@@ -120,6 +121,106 @@ END
     [ "$("$jp10" notes "$out/c/fails.j10" | wc -l)" = 1 ] || wrong "fails.j10 has not 1 note"
     ! "$jp10" build "$out/c/fails.j10" > "$out/said" 2>&1 || wrong "fails.j10 builds"
     ! grep -q '^[0-9]* notes*$' "$out/said" || wrong "a build that fails says how many notes there are"
+    ;;
+
+asm)
+    rm -rf "$out/a"
+    mkdir -p "$out/a/own"
+    a=$out/a
+    cd "$a" || exit 2
+    second='    asm is deprecated and will be removed in a later release.  It is outside the compatibility promise: no upgrade or fix will come.'
+    block() { printf '    asm {\n        nop\n    }\n'; }
+    top() { printf '%s %s\n%s\nfunctions\n%s\n\ncode\n' "$1" "$2" "$3" "$4"; }
+    # ends WANT COMMAND...: the last lines on standard error; WANT is the first, or nothing
+    ends() {
+        want=$1
+        shift
+        "$jp10" "$@" > "$a/said" 2> "$a/err"
+        status=$?
+        [ $status = "${st:-0}" ] || wrong "$*: status $status: $(head -1 "$a/err")"
+        [ "$(grep -c 'asm block.*:[0-9]\|asm is deprecated' "$a/err")" = $((${#want} > 0 ? 2 : 0)) ] || wrong "$*: not one note, but: $(cat "$a/err")"
+        ! grep -q 'asm is deprecated' "$a/said" || [ "$1" = run ] || wrong "$*: the note is on standard output"
+        [ -z "$want" ] || [ "$(tail -2 "$a/err")" = "$want
+$second" ] || wrong "$*: it ends with \"$(tail -2 "$a/err")\", not \"$want\" and the second line"
+    }
+    # One, in every command that has it, last of all; the program's own status and output.
+    { top program one '' '    idle()
+    start()'; echo 'function idle { return }'; echo 'function start {'; block; echo '    call exit(7)'; echo '}'; } > one.j10
+    at=$(grep -n 'asm {' one.j10 | cut -d: -f1)
+    note="jp10: note: 1 asm block: one.j10:$at"
+    for how in check asm build "asm --check" "build --check"; do ends "$note" $how one.j10; done
+    [ "$(head -1 err)" = '1 note' ] || wrong "build one.j10: the count of notes is not before it"
+    st=7 ends "$note" run one.j10
+    st=7 ends "$note" run --check one.j10
+    "$jp10" asm --text one.j10 < one.j10 > said 2> err || wrong "asm --text fails"
+    [ "$(cat err)" = "$note
+$second" ] || wrong "asm --text: it says $(cat err)"
+    "$jp10" asm one.j10 > both 2>&1
+    [ "$(tail -2 both)" = "$note
+$second" ] || wrong "asm, with both outputs in one file: the note is not last"
+    sed 's/call exit(7)/call print("ran\\n")\n    call exit(7)/; s/^program one$/&\nuse print/' one.j10 > two.j10
+    "$jp10" run two.j10 > both 2>&1
+    [ "$(tail -1 both)" = ran ] && [ "$(sed -n 2p both)" = "$second" ] || wrong "run: the note is not before what the program prints"
+    for how in notes asks names public upgrade; do
+        "$jp10" $how one.j10 > both 2>&1
+        ! grep -q 'jp10: note\|deprecated' both || wrong "$how one.j10 has the note"
+    done
+    [ "$("$jp10" notes one.j10 | wc -l)" = 1 ] || wrong "jp10 notes counts the asm block"
+    # After an error, none: of check, of as, and when the listing cannot be written.
+    sed 's/call exit(7)/call nobody()/' one.j10 > bad.j10
+    sed 's/ nop$/ nonsense/' one.j10 > as.j10
+    st=1 ends '' check bad.j10
+    st=1 ends '' build bad.j10
+    st=1 ends '' build as.j10
+    if [ -w /dev/full ]; then
+        "$jp10" asm one.j10 > /dev/full 2> err
+        [ $? = 1 ] && ! grep -q 'deprecated' err || wrong "asm one.j10 > /dev/full: $(head -1 err)"
+    fi
+    # Nested, and in own libraries, called or not: the program first, then by use lines.
+    for lib in zeta alpha; do
+        { top library $lib '' "    public $lib()"; echo "function $lib {"; block; echo '}'; } > own/$lib.j10
+    done
+    { top program many 'use zeta
+use heap
+use arena
+use alpha
+' '    idle(rdi n: i64)
+    start()'
+      echo 'function idle {'; echo '    if n = 1 {'; block; echo '    } else {'; block; echo '    }'; echo '}'
+      echo 'function start {'; echo '    loop {'; block; echo '        break'; echo '    }'; echo '    call exit(0)'; echo '}'; } > own/many.j10
+    set -- $(grep -n 'asm {' own/many.j10 | cut -d: -f1)
+    l=$(grep -n 'asm {' own/zeta.j10 | cut -d: -f1)
+    note="jp10: note: 5 asm blocks: own/many.j10:$1, own/many.j10:$2, own/many.j10:$3, own/zeta.j10:$l, own/alpha.j10:$l"
+    ends "$note" check own/many.j10
+    ends "$note" build --check own/many.j10
+    ends "jp10: note: 1 asm block: own/zeta.j10:$l" check own/zeta.j10
+    # A library on its own reaches one that it does not name.
+    { top library mid 'use zeta
+' '    public mid()'; echo 'function mid { return }'; } > own/mid.j10
+    { top library outer 'use mid
+' '    public outer()'; echo 'function outer { return }'; } > own/outer.j10
+    ends "jp10: note: 1 asm block: own/zeta.j10:$l" check own/outer.j10
+    # 20 places, and then how many more
+    for n in 20 21 22; do
+        { top program long$n '' '    start()'; echo 'function start {'
+          i=0; while [ $i -lt $n ]; do block; i=$((i + 1)); done; echo '    call exit(0)'; echo '}'; } > long$n.j10
+        places=$(grep -n 'asm {' long$n.j10 | cut -d: -f1 | head -20 | sed "s/^/long$n.j10:/" | paste -sd, | sed 's/,/, /g')
+        [ $n = 20 ] || places="$places and $((n - 20)) more"
+        ends "jp10: note: $n asm blocks: $places" check long$n.j10
+    done
+    # None in a program without one, nor for JP10's own libraries, by any way to them:
+    # where this jp10 reads them, as a broken copy has its own.
+    sed '/asm {/,/}/d' one.j10 > none.j10
+    ends '' check none.j10
+    home=$("$jp10" regs own/many.j10 2> err | sed -n 's|^use\theap\t\(/.*\)/lib/heap\.j10$|\1|p')
+    [ -n "$home" ] || wrong "jp10 regs does not say where lib/heap.j10 is: $(head -1 err)"
+    cd "$home" || exit 2
+    for lib in heap heap_check arena arena_check; do
+        for file in lib/$lib.j10 ./lib/$lib.j10 "$home/lib/$lib.j10"; do ends '' check "$file"; done
+        [ "$(grep -c '^ *asm .*{' lib/$lib.j10)" -gt 0 ] || wrong "lib/$lib.j10 has no asm block: this test shows nothing"
+    done
+    cd lib || exit 2
+    ends '' check heap.j10
     ;;
 
 mistakes)

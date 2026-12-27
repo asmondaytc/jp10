@@ -5109,6 +5109,24 @@ static char *assemble(CFile *f, LineOwner **owner, int *nowner, const char *only
     return b.s;
 }
 
+/* The note on asm blocks, which comes last, is no complaint: learn writes one
+ * for the top half of a multiply. */
+static void drop_asm_note(char *said)
+{
+    char *p = said, *end;
+
+    while (p != NULL && *p != '\0') {
+        if (strncmp(p, "jp10: note: ", 12) == 0 && strtol(p + 12, &end, 10) > 0
+            && strncmp(end, " asm block", 10) == 0) {
+            *p = '\0';
+            return;
+        }
+        p = strchr(p, '\n');
+        if (p != NULL)
+            p++;
+    }
+}
+
 /* Run jp10 check on the text; the first function it complains of, or -1 */
 static int check_text(CFile *f, const char *text, LineOwner *own, int nown, char **msg)
 {
@@ -5142,6 +5160,7 @@ static int check_text(CFile *f, const char *text, LineOwner *own, int nown, char
         res[n] = '\0';
         fclose(rf);
     }
+    drop_asm_note(res);
     if (status == 0 && res[0] == '\0')
         return -1;
     /* "NAME.j10:LINE: error: ..." */

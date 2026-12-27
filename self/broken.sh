@@ -480,6 +480,18 @@ rows() {
     row notes start 'if nnotes > 1 { call eprint(nnotes, " notes\n") }' 'if nnotes > 1 { call print(nnotes, " notes\n") }'
     row notes start 'if nnotes = 1 { call eprint("1 note\n") }' 'if nnotes = 1 { call eprint("1 notes\n") }'
     row notes start 'if y = 0 { call take_notes(prog) }' ''
+    # The note on asm blocks: nested ones, own libraries, those of JP10, 20 places, no error
+    row notes asm_in_block 'lea s.other, inner' 'lea s.body, inner'
+    row notes asm_in_block 'if nasm <= PLACES_NAMED {' 'if nasm < PLACES_NAMED {'
+    row notes asm_in_file 'if y != 0 { return }' ''
+    row notes from_jp10 'if dev = stat_lib[1] { mov 1, yes }' ''
+    row notes from_jp10 'if dev = stat_lib[1] { mov 1, yes }' 'mov 1, yes'
+    row notes asm_note 'call asm_in_file(kids[i])' ''
+    row notes asm_note 'call asm_in_libs(p0, p0)' ''
+    row notes asm_in_libs 'if k = top0.n_child { call asm_in_file(one) }' 'call asm_in_file(one)'
+    row notes asm_note 'sub PLACES_NAMED, more' 'sub 21, more'
+    row notes asm_note 'if nasm = 1 { lea t_block, word }' ''
+    row notes asm_note 'mov print_failed(), y' 'mov 0, y'
     # A call in a test
     row ask at_call 'if yes = 1 { return }' ''
     row calltest add_kid 'if kidp.has_call != 0 { mov 1, cc.has_call }' ''

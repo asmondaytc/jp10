@@ -1,0 +1,8 @@
+# An asm block in an else is not seen.
+file notes.c
+old
+        asm_in_block(a, p, &s->body);
+        asm_in_block(a, p, &s->other);
+new
+        asm_in_block(a, p, &s->body);
+end

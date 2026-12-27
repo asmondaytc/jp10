@@ -17,7 +17,7 @@ Everything after `--` goes to gcc, as you would give it to build the file: `-D`,
 - It needs gcc and objdump, which JP10 already needs. It was made with gcc 16.2 and objdump 2.47.50.
 - C that does not compile shows gcc's own messages, and the status is 1.
 - When it refuses a function, it says so at the end, names them, and the status is 1. Everything it did write is still printed.
-- What it prints is a library, `library count` for `count.c`, as the C has no `start`. It passes `jp10 check` with nothing to say.
+- What it prints is a library, `library count` for `count.c`, as the C has no `start`. It passes `jp10 check` with nothing to say, but for the note on `asm` blocks where it wrote one.
 
 gcc's options are chosen so that the code is one JP10 can write without labels: `-Og -fno-jump-tables -fno-if-conversion` and their kin keep the jumps plain, `-fno-inline` keeps each function a function, and `-ffixed-r11 -ffixed-xmm15` keep gcc off JP10's scratch registers. PLAN.md, "jp10 learn", has the whole list and why.
 
@@ -98,7 +98,7 @@ Take it a part at a time.
 | `the same bits, read as C's cast to u32 reads them` | C's cast between signed and unsigned, written with `as` |
 | `only when x is 0: skip this if it is not` | What a jump at the top of a block means, where it reads backwards |
 
-Where gcc multiplies to divide by a constant, learn writes gcc's multiply in an `asm` block, says which division it stands for, and gives the JP10 you would write by hand, `div 10, n -> q`.
+Where gcc multiplies to divide by a constant, learn writes gcc's multiply in an `asm` block, says which division it stands for, and gives the JP10 you would write by hand, `div 10, n -> q`. `asm` blocks are deprecated, and a later release of JP10 removes them, so `jp10 check` ends with a note on such a library.
 
 ## 4. When it refuses
 
@@ -126,6 +126,6 @@ Calls between the functions of one file work, and a function that calls a refuse
 
 ## 5. How it is tested
 
-- Each lesson's output is fixed in `tests/learn/`, builds with nothing to say, and agrees with its C on 10,000 random inputs and the difficult ones, in the three builds.
+- Each lesson's output is fixed in `tests/learn/`, builds with nothing to say but that note, and agrees with its C on 10,000 random inputs and the difficult ones, in the three builds.
 - 500 random C functions, from a fixed seed, use what the lessons use. Each one learn writes agrees with its C; each one it does not write is refused with a reason.
 - learn runs on every file of JP10's own C source without crashing or hanging, and `jp10 check` refuses none of what it writes.

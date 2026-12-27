@@ -237,11 +237,12 @@ write() {       # NAME LINE...: a program with these lines in start
 }
 write status 'call exit(300)'
 same "run, and its status" run status.j10
-write killed 'mov ask getpid(), rax' 'call exit(1)'
-printf 'program p\n\nfunctions\n    start()\n\ncode\nfunction start {\n    asm changes rax, rcx, rdi, rsi, r11 {\n        movl $39, %%eax\n        syscall\n        movl %%eax, %%edi\n        movl $15, %%esi\n        movl $62, %%eax\n        syscall\n    }\n    call exit(0)\n}\n' > "$W/killed.j10"
+write killed 'regs  rax who : i32' '      rdi one : i32' '' 'mov ask getpid(), who' 'mov who, one' 'mov ask kill(one, 15), _' 'call exit(0)'
 same "run, and a signal ends it" run killed.j10
-sed 's/\$39,/$110,/; s/\$15,/$9,/' "$W/killed.j10" > "$W/shell.j10"
+sed 's/getpid/getppid/; s/, 15)/, 9)/' "$W/killed.j10" > "$W/shell.j10"
 same "run, and a signal ends its shell" run shell.j10
+# (one with an asm block, for the tests that say so)
+printf 'program p\n\nfunctions\n    start()\n\ncode\nfunction start {\n    asm changes rax, rcx, rdi, rsi, r11 {\n        movl $39, %%eax\n        syscall\n        movl %%eax, %%edi\n        movl $15, %%esi\n        movl $62, %%eax\n        syscall\n    }\n    call exit(0)\n}\n' > "$W/block.j10"
 write crash 'asm changes rax {' 'ud2' '}' 'call exit(0)'
 same "run, and it crashes" run crash.j10
 write traps 'ask getpid()' trap
@@ -292,16 +293,16 @@ for line in 1 2 3 4 7 12 13 14 15 16 17 18 30 31 32 33 999 0; do
     # An as that finds a fault in one line of the .s
     fake as "for f; do case \$f in *.s) echo \"\$f:$line: Error: made up\" >&2 ;; esac; done; exit 1"
     same "as refuses line $line" build cat.j10
-    same "as refuses line $line, with an asm block" build killed.j10
+    same "as refuses line $line, with an asm block" build block.j10
     same "as refuses line $line, with --check" build --check hello.j10
 done
 for lines in '5 16 14' '14 16' '3 999 5' '999 7 0 14' '1 2'; do
     fake as "for f; do case \$f in *.s) for k in $lines; do echo \"\$f:\$k: Error: made up \$k\"; done >&2 ;; esac; done; exit 1"
-    same "as refuses lines $lines" build killed.j10
+    same "as refuses lines $lines" build block.j10
 done
 fake as 'echo "as: no such luck" >&2; echo more >&2; exit 1'
 same "as says something else" build hello.j10
-same "as says something else, with an asm block" build --check killed.j10
+same "as says something else, with an asm block" build --check block.j10
 fake as 'exit 1'
 same "as says nothing" build hello.j10
 fake as 'for n in 1 2 3 4 5 6 7 8 9; do printf "%0200d" $n >&2; done; exit 1'
@@ -339,7 +340,7 @@ for t in "$C" "$J"; do
 done
 fake ld 'exit 1'
 same "ld fails" build hello.j10
-same "ld fails, with an asm block" build killed.j10
+same "ld fails, with an asm block" build block.j10
 fake ld 'exit 127'
 same "no ld" build hello.j10
 fake gcc 'exit 127'

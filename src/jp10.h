@@ -95,6 +95,7 @@ const char *own_folder(const char *command);
 void keep_own_folder(void);
 void set_builtin_dir(const char *dir);   /* main.c: where the libraries are */
 int is_builtin(const char *path);         /* a file that comes with JP10 */
+int from_jp10(const char *path);          /* the same, by any way to its folder */
 
 /* malloc, realloc and strdup that stop the program if memory runs out. */
 void *xmalloc(size_t size);
@@ -934,6 +935,10 @@ const char *opposite_jump(const char *j, int line);     /* lower.c */
 /* Write to out what the program has and does not need, or only count it
  * when out is NULL; after check_program.  Returns how many there are. */
 int notes_report(const Program *prog, FILE *out);
+
+/* One note on standard error, the last thing jp10 says: how many asm blocks
+ * the program and its own libraries have, and where.  None for none. */
+void asm_note(const Program *prog);
 
 /* uses entry i of f is one the warning about uses names (check.c). */
 int uses_unneeded(const FuncDef *f, int i);

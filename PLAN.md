@@ -34,7 +34,7 @@ Every feature has to pass that rule. JP10 has one published scratch register, `r
 - Lite XL and the debugger work with it
 - It covers plain terminal, SDL (graphics, input and sound) and GTK programs. ncurses is not supported: `term` does what full-screen programs need
 - Calling C is there to reach what already exists. A library that programs use often is written in JP10 in time, and when a JP10 library replaces a C one, the C one becomes its test
-- **The promise** (Ted, Dec 25, 2026, for 2.0): code that is written keeps building and behaves the same with every later version. A change that affects existing code is in the release notes; `jp10 upgrade` finds every place it touches, fixes the mechanical ones, and points to the line where judgement is needed. Such changes come only for a new reserved word, a bug in the translator that let wrong code through, or security (chapter 11). `jp10 --version` says which version it is
+- **The promise** (Ted, Dec 25, 2026, for 2.0): code that is written keeps building and behaves the same with every later version. A change that affects existing code is in the release notes; `jp10 upgrade` finds every place it touches, fixes the mechanical ones, and points to the line where judgement is needed. Such changes come only for a new reserved word, a bug in the translator that let wrong code through, or security (chapter 11). `asm` blocks are the one exception: deprecated from 2.0 on, and neither they nor their removal are covered (Ted, Dec 27, 2026). `jp10 --version` says which version it is
 - Something belongs in the core language only if a library could not do it. A feature goes in when a real program needed it, not before
 
 **How it reads**
@@ -648,7 +648,7 @@ asm reads rdi returns rax changes rcx {
 }
 ```
 
-**`asm` blocks** list what they touch, in this order, each part optional: `reads` registers, `returns` one register, `uses` variables, `changes` registers and variables, and `asks` system calls (2.0). Then `{`, the raw GAS lines, and `}` alone on its line.
+**`asm` blocks** (deprecated in 2.0, and outside the promise: chapter 11) list what they touch, in this order, each part optional: `reads` registers, `returns` one register, `uses` variables, `changes` registers and variables, and `asks` system calls (2.0). Then `{`, the raw GAS lines, and `}` alone on its line.
 
 - The registers in `reads` must hold a value.
 - After the block, the name `regs` gives the `returns` register holds a value. If that register has no name, or two, it is an error.
@@ -1521,6 +1521,8 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 - *A bug in the translator that let wrong code through,* as `idiv 5, n -> cells[2 + 1], cells[3]`, whose two answers went to one place.
 - *Security.*
 
+**`asm` blocks are the one exception** (Ted, Dec 27, 2026). They are deprecated from 2.0 on, and a later release removes them. The promise covers neither the blocks nor their removal: `jp10 upgrade` does not change them, and there will be no fix for them. Three things stand before the removal: 6 blocks in `lib/` need a pointer's address as a number, 5 need `int3`, and `jp10 learn` needs a form for a one-operand `mul` or `imul`, the top half of a 128-bit multiply.
+
 *Before 2.0 it was "nothing already written may break".* The 1.x promise held for all of 1.x, apart from new system call names that clashed with a program's own functions (listed in this chapter from the start); `ask` ends that for good. 2.0 makes one planned change: system calls are written with `ask`, because JP10 now shows what a program asks of the kernel. `call exit` stays, as the program's exit. `jp10 upgrade` makes the change.
 
 **Notes for version 1.1 (released Dec 21, 2026, tagged `v1.1`; `jp10 --version` prints `JP10 1.1`).** It is 1.1, not 1.0.2, because it adds to the language: `rol` and `ror`, `offsetof`, `reads` pointers in more places and `*reads *u8`, besides the fixes.
@@ -1830,6 +1832,7 @@ Rename the program's one; the message names it. Only a function clashes with a s
 
 *Every program 1.4 built that it refuses, so far:* one that makes a system call with `call`, `mov`, `return` or in a test, without `ask` (`jp10 upgrade` changes it, the libraries first; `call exit` stays); one that has `trap` or `ud2` as a name, and one whose `div` or `idiv` puts both answers in one place, written in two ways. None in the project did. Rename the second; give the third two places.
 
+- **Deprecated: `asm` blocks.** They still work in 2.0, and a later release removes them. They are outside the compatibility promise: there is no upgrade path and no fix. `check`, `build`, `run` and `asm` end with one note that says how many a program has and where. JP10's own `lib/` still has 11, in `heap`, `heap_check`, `arena` and `arena_check`. They wait for two language forms, a pointer's address as a number and `int3`, and are not in the note. `jp10 learn` still writes one for a one-operand `mul` or `imul`.
 - New: starting values for structs in `data`, and a text for a `reads *u8` there (chapter 3).
 - New: `trap` (chapter 4). The messages about a path that reaches a closing `}` and about a line that can never run name it too.
 - Fixed: in a function that calls itself, jp10 warned that a register is never changed, and to take it off `changes`, when only the arguments of that call were loaded into it. Off the list, the program was refused (chapter 5).

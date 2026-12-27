@@ -402,14 +402,15 @@ function outer { return private_one() }
 END
 all_regs="        changes rcx, rdx, rsi, rdi, r8-r11"
 # lists ASKS BODY WANT: what the checker says about f, but for registers, with that
-# list, or with none.  The other warnings about system calls have tests of their own.
+# list, or with none.  The other warnings about system calls have tests of their own, and
+# so has the note on asm blocks (tests/notescheck.sh).
 lists() {
     contract=$all_regs
     [ -z "$1" ] || contract="$all_regs
         asks    $1"
     C=$contract B=$2 awk '$0 == "CONTRACT" { print ENVIRON["C"]; next } $0 == "BODY" { print ENVIRON["B"]; next } { print }' top > p.j10
     "$jp10" check p.j10 > out 2> err
-    is "asks $1: $2" "$3" "$(awk '/is in the changes of|nothing checks the result/ { getline; next } { print }' err | sed 's/^p\.j10:[0-9]*:/p.j10:/')"
+    is "asks $1: $2" "$3" "$(awk '/is in the changes of|nothing checks the result|^jp10: note: [0-9]* asm block/ { getline; next } { print }' err | sed 's/^p\.j10:[0-9]*:/p.j10:/')"
 }
 first="p.j10: error: f asks for close, which is not in its asks"
 through="p.j10: error: f calls g, which asks for close, but close is not in the asks of f"

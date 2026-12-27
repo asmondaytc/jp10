@@ -59,20 +59,12 @@ function pass_on {
 
 function start {
     regs  rbx small : i32
-          rdi bits  : u64
-          rax ones  : u64
 
     fit big, small
     je { call exit(1) }          # it fit: skip
     fit big, small
     je { trap }                 # it always fits: big is a digit
 
-    mov 255, bits
-    asm reads rdi returns rax changes rcx {
-        popcntq %rdi, %rax
-    }
-    cmp 8, ones
-    je { call exit(2) }          # eight bits: skip the error
     if days_in(4) = 30 && big > days_in(2) {
         call f()
     }

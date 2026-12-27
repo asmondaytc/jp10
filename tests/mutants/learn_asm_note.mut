@@ -1,0 +1,6 @@
+# jp10 learn takes the note on asm blocks for a complaint about what it wrote.
+file learn.c
+old
+    drop_asm_note(res);
+new
+end
