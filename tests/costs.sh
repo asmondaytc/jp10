@@ -85,6 +85,7 @@ count() {
 case $1 in
 perf) can_count ;;
 memory|instructions)
+    [ -n "$2" ] && [ -n "$3" ] || die "usage: sh tests/costs.sh $1 JP10 FOLDER [OTHER]"
     prepare "$2" "$3"
     now=$(count $1 "$2") || { echo "$now"; exit 2; }
     if [ -n "$4" ]; then

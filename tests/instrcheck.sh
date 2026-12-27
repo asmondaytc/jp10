@@ -13,6 +13,7 @@
 #             small program for each instruction, type and jump
 #   jumps     what it says of each jump, against a program that takes them
 #   words     which words may be a name, against what jp10 check says
+[ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/instrcheck.sh JP10 FOLDER PART [JOBS]" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C
 unset JP10_TEST_BUILD
 jp10=$1 out=$2 part=$3 jobs=${4:-2}

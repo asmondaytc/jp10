@@ -10,6 +10,7 @@
 # program here gets DISPLAY of the new display, no Wayland display, no
 # session bus, and a home folder of its own, so no settings are read or
 # changed.  Prints "pass WHAT", or "FAIL WHAT" and the details.
+[ -n "$1" ] && [ -n "$2" ] || { echo "usage: sh tests/gtk/x11.sh DIR KIND" >&2; exit 2; }
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 DIR=$(cd "$1" && pwd)
 KIND=$2

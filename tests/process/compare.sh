@@ -11,6 +11,7 @@
 # and the details, or "skip WHAT" when this user or computer cannot test it.
 # A shell's job in the background ignores INT and QUIT, and so does all it
 # starts: that would hide whether run_wait puts them back.
+[ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] && [ -n "$4" ] || { echo "usage: sh tests/process/compare.sh DRIVE TELL WITHC DIR" >&2; exit 2; }
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 if [ -z "$COMPARE_AGAIN" ] && env --default-signal=INT,QUIT true 2> /dev/null; then
     COMPARE_AGAIN=1 exec env --default-signal=INT,QUIT sh "$0" "$@"
@@ -18,7 +19,7 @@ fi
 full() { case $1 in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
 SELF=$(full "$0"); DRIVE=$(full "$1"); TELL=$(full "$2"); WITHC=$(full "$3")
 BOTHWAIT=$(dirname "$TELL")/bothwait
-D=${4:?a folder}
+D=$4
 rm -rf "$D"
 mkdir -p "$D"
 cd "$D" || exit 1

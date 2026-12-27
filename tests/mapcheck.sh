@@ -20,6 +20,7 @@
 # Without a FILE it takes those named below.  Prints "pass WHAT", or "FAIL
 # WHAT" and the details, for each program; the status is 1 if one failed.  One
 # that uses SDL or GTK is "skip WHAT -- NEEDS" where that is not installed.
+[ -n "$1" ] && [ -n "$2" ] || { echo "usage: sh tests/mapcheck.sh TRANSLATOR DIR [FILE.j10 ...]" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C    # a test never runs the shell of whoever started it
 case $1 in /*) JP10=$1 ;; *) JP10=$PWD/$1 ;; esac
 D=$2

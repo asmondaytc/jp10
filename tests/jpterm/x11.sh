@@ -13,6 +13,7 @@
 # Each starts an Xvfb on a display no one else uses, with a home folder of
 # its own; nothing runs on the screen in use.  Prints "pass WHAT", or
 # "FAIL WHAT" and the details.
+[ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/jpterm/x11.sh DIR KIND PART" >&2; exit 2; }
 WHO=xwin
 T=$(cd "$(dirname "$0")" && pwd)
 . "$T/display.sh"

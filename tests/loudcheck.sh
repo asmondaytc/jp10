@@ -11,6 +11,7 @@
 #
 # A line for each command, or more: what it writes to (out, or err), and the
 # command.  A command of the usage with no line here is a mistake.
+[ -n "$1" ] && [ -n "$2" ] || { echo "usage: sh tests/loudcheck.sh JP10 FOLDER" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C
 unset JP10_TEST_BUILD JP10_LEARN_DEBUG
 jp10=$1 out=$2 top=$PWD
@@ -123,6 +124,23 @@ END
 "$jp10" build number.j10 || wrong "number.j10: $?"
 (exec 3>&- 4>&- 5>&-; "$jp10" run number.j10 >&-)
 [ $? -ge 3 ] || wrong "with standard output closed, a file gets its number"
+
+# A message is written whole, however long: at its end stands what to do.  Until 2.0 it
+# was cut at 2,047 bytes.  With no indent, with a line before it, and a warning.
+name=$(awk 'BEGIN { for (i = 0; i < 6000; i++) printf "%d", i % 10 }')
+TMPDIR=/$name "$jp10" build hello.j10 2> err
+is "a message of 6,000 bytes" "1 jp10: error: cannot make a folder in /$name
+    Check that you can write there, or set TMPDIR to another folder, without a ' in its name." "$? $(cat err)"
+sed "s/lost/n$name/" lost.j10 > lostlong.j10
+"$jp10" check lostlong.j10 2> err
+is "an error in a line, of 6,000 bytes" "1 lostlong.j10:8: error: n$name is not declared
+    Check the spelling, or declare it in regs, data, buffers, stack or const." "$? $(cat err)"
+sed "s/^    f()/    n$name()/; s/call f()/call n$name()/; s/^function f /function n$name /" warn.j10 > warnlong.j10
+sed "s/^    f()/    f12()/; s/call f()/call f12()/; s/^function f /function f12 /" warn.j10 > warnshort.j10
+"$jp10" check warnshort.j10 2> want || wrong "warnshort.j10: $?"
+"$jp10" check warnlong.j10 2> err || wrong "warnlong.j10: $?"
+is "a warning of 6,000 bytes" "$(sed "s/f12/n$name/g; s/warnshort/warnlong/" want)" "$(cat err)"
+grep -q "warning: .*n$name" err || wrong "no warning of 6,000 bytes: $(cut -c1-200 err)"
 
 # There is room for the first part only: the rest is lost, and jp10 says so.  (Where
 # the limit is does not matter: it is below what is printed.)

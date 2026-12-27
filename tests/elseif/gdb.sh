@@ -2,6 +2,7 @@
 # gdb.sh SOURCE PROGRAM MOST: what gdb shows of the function f of SOURCE, built as
 # PROGRAM, with 0 to MOST words after its name: the lines "next" goes through, up to
 # the } of f, and where breakpoints on all of its else ifs, by hand or not, stop.
+[ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/elseif/gdb.sh SOURCE PROGRAM MOST" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C
 at=$(sed -n '/^ *} else.*if /=' "$1")
 words=

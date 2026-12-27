@@ -2966,6 +2966,29 @@ while IFS= read -r line; do
     esac
 done < "$OUT/build-files.out"
 
+# (nothing is started: tests/usagecheck.sh reads the scripts)
+if said=$(sh tests/usagecheck.sh . 2>&1); then
+    ok "every script of the tests that needs an argument has its usage as its first command ($said)"
+else
+    bad "every script of the tests that needs an argument has its usage as its first command" "$said"
+fi
+UC=$OUT/usage/tests
+mkdir -p "$UC"
+usage_line() { echo "[ -n \"\$$1\" ] $3|| { echo \"usage: sh tests/$2.sh DIR\" >&2; exit 2; }"; }
+usage_line 1 right > "$UC/right.sh"
+{ echo '# its usage: DIR'; echo 'OUT=$1'; usage_line 1 late; } > "$UC/late.sh"
+usage_line 2 second > "$UC/second.sh"
+usage_line 1 writes '|| : > here ' > "$UC/writes.sh"
+usage_line 1 other > "$UC/name.sh"
+said=$(sh tests/usagecheck.sh "$OUT/usage" 2>&1)
+status=$?
+said=$(echo $(echo "$said" | cut -d: -f1))
+if [ "$status $said" = "1 tests/late.sh tests/name.sh tests/second.sh tests/writes.sh" ]; then
+    ok "a script without that line is reported, and not started"
+else
+    bad "a script without that line is reported, and not started" "status $status: $said"
+fi
+
 command_error "a file that does not exist" 1 \
 "jp10: error: cannot open tests/nothing.j10
     Check the file name and that you can read it." \

@@ -10,6 +10,7 @@
 # it; there must be no line map (NAME.jplmap) then, and no program without
 # one; and its own temporary folder must be gone, as must that of jp10 learn,
 # header and users when a signal stops them.  Prints "pass WHAT", or "FAIL WHAT" and the details.
+[ -n "$1" ] && [ -n "$2" ] || { echo "usage: sh tests/build-files.sh JP10 DIR" >&2; exit 2; }
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 case $1 in /*) JP10=$1 ;; *) JP10=$PWD/$1 ;; esac
 NOREAP=$(cd "$(dirname "$0")/tools" && pwd)/noreap

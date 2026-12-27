@@ -14,6 +14,7 @@
 #   rules   what jpterm gives to others, also to those that end or are wrong
 #   big     1 MB from and to each of them
 # As with term.sh, nothing runs on the screen in use, and no shell of yours.
+[ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/jpterm/clip.sh DIR KIND PART" >&2; exit 2; }
 WHO="jpterm's clipboard"
 T=$(cd "$(dirname "$0")" && pwd)
 . "$T/display.sh"

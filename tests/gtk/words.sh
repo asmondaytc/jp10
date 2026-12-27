@@ -9,6 +9,7 @@
 # what PROGRAM printed, GTK's complaints among it, and ends with its status.
 # Before that, PROGRAM without a display.  docs/examples/words.out is what
 # all of it should be.
+[ -n "$1" ] || { echo "usage: sh tests/gtk/words.sh PROGRAM" >&2; exit 2; }
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 program=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 W="$program.x11"

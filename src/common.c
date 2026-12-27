@@ -67,15 +67,35 @@ void watch_output(void)
 /*
  * Make the text of a message from fmt.  The first line follows "error: ",
  * and every later line (what to do next) is indented by four spaces.
+ * It is as long as it has to be: what to write instead stands at its end.
  */
-static void make_message(char *out, size_t size, const char *fmt, va_list ap)
+static char *make_message(const char *fmt, va_list ap)
 {
-    char text[2048];
+    static char no_memory[2048];        /* then the start of it, and no indent */
+    va_list again;
+    char *text, *out;
     const char *p;
-    size_t n = 0;
+    size_t n = 0, lines = 0;
+    int length;
 
-    vsnprintf(text, sizeof text, fmt, ap);
-    for (p = text; *p != '\0' && n + 6 < size; p++) {
+    va_copy(again, ap);
+    length = vsnprintf(no_memory, sizeof no_memory - 1, fmt, again);
+    va_end(again);
+    text = length < 0 ? NULL : malloc((size_t)length + 1);
+    if (text != NULL) {
+        vsnprintf(text, (size_t)length + 1, fmt, ap);
+        for (p = text; *p != '\0'; p++)
+            lines += *p == '\n';
+    }
+    out = text == NULL ? NULL : malloc((size_t)length + 4 * lines + 2);
+    if (out == NULL) {
+        free(text);
+        n = strlen(no_memory);
+        if (n == 0 || no_memory[n - 1] != '\n')
+            strcpy(no_memory + n, "\n");
+        return no_memory;
+    }
+    for (p = text; *p != '\0'; p++) {
         out[n++] = *p;
         if (*p == '\n' && p[1] != '\0') {
             memcpy(out + n, "    ", 4);
@@ -85,14 +105,13 @@ static void make_message(char *out, size_t size, const char *fmt, va_list ap)
     if (p == text || p[-1] != '\n')
         out[n++] = '\n';
     out[n] = '\0';
+    free(text);
+    return out;                 /* (never given back: few, and jp10 ends soon) */
 }
 
 static void print_message(const char *fmt, va_list ap)
 {
-    char text[4096];
-
-    make_message(text, sizeof text, fmt, ap);
-    fputs(text, stderr);
+    fputs(make_message(fmt, ap), stderr);
 }
 
 void error_at(const char *file, int line, const char *fmt, ...)
@@ -127,27 +146,25 @@ void quiet_warnings(void)
 
 void warning_at(const char *file, int line, const char *fmt, ...)
 {
-    char head[1024], text[4096];
+    char *text, *all;
+    size_t old, size;
     va_list ap;
 
     if (no_warnings)
         return;
 
-    snprintf(head, sizeof head, "%s:%d: warning: ", file, line);
     va_start(ap, fmt);
-    make_message(text, sizeof text, fmt, ap);
+    text = make_message(fmt, ap);
     va_end(ap);
     if (held_warnings != NULL) {
-        size_t old = *held_warnings != NULL ? strlen(*held_warnings) : 0;
-
-        *held_warnings = xrealloc(*held_warnings, old + strlen(head) + strlen(text) + 1);
-        (*held_warnings)[old] = '\0';
-        strcat(*held_warnings, head);
-        strcat(*held_warnings, text);
+        old = *held_warnings != NULL ? strlen(*held_warnings) : 0;
+        size = strlen(file) + strlen(text) + 40;
+        all = xrealloc(*held_warnings, old + size);
+        snprintf(all + old, size, "%s:%d: warning: %s", file, line, text);
+        *held_warnings = all;
         return;
     }
-    fputs(head, stderr);
-    fputs(text, stderr);
+    fprintf(stderr, "%s:%d: warning: %s", file, line, text);
 }
 
 void error_plain(const char *fmt, ...)

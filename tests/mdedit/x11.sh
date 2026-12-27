@@ -10,6 +10,7 @@
 # and in the preview with what mdlook says of the same text.  Nothing runs
 # on the screen in use, as in tests/gtk/x11.sh.  Prints "pass WHAT", or
 # "FAIL WHAT" and the details.
+[ -n "$1" ] && [ -n "$2" ] || { echo "usage: sh tests/mdedit/x11.sh DIR KIND" >&2; exit 2; }
 . "$(dirname "$0")/window.sh"
 
 # ---- a file, typing, and every button ----

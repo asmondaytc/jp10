@@ -11,6 +11,7 @@
 # Then the editor is closed, and the file opened afresh has to look the same:
 # that finds a style that was left behind.  costs: the processor's time while
 # someone types in a long file, and the memory after one file and after 20.
+[ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/mdedit/actions.sh DIR KIND lists SEED COUNT ACTIONS, or: DIR KIND costs" >&2; exit 2; }
 WORK=$3
 . "$(dirname "$0")/window.sh"
 TOOLS=$(cd "$HERE/../tools" && pwd)

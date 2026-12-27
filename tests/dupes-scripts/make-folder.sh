@@ -17,6 +17,7 @@
 # so that many share a size, and some copies among them.
 #
 # Only sh, awk, mkdir, ln, chmod and mkfifo.  DIR must not exist yet.
+[ -n "$1" ] && [ -n "$2" ] || { echo "usage: sh tests/dupes-scripts/make-folder.sh DIR difficult|random [SEED]" >&2; exit 2; }
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 DIR=$1
 KIND=$2

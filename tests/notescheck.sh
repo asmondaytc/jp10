@@ -12,6 +12,7 @@
 #   found       what the paper says is found in the project today; it goes when
 #               those are cleaned up
 #   safe        what is listed is taken out of every program, and it still builds
+[ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/notescheck.sh JP10 FOLDER PART [JOBS]" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C
 unset JP10_TEST_BUILD
 jp10=$1 out=$2 part=$3 jobs=${4:-2}

@@ -1,0 +1,9 @@
+# A message is cut after 2,047 bytes, and what to do is lost.
+file common.c
+old
+    length = vsnprintf(no_memory, sizeof no_memory - 1, fmt, again);
+new
+    length = vsnprintf(no_memory, sizeof no_memory - 1, fmt, again);
+    if (length > 2047)
+        length = 2047;
+end
