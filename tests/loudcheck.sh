@@ -198,6 +198,25 @@ cp made.j10 before.j10
 "$jp10" header --again made.j10 > /dev/full 2> err
 is "header --again, which prints nothing" "0 " "$? $(cat err)"
 cmp -s made.j10 before.j10 || wrong "header --again changed the file"
+# A made.j10.new that is there and cannot be written is the user's, and stays: a
+# read-only file (not for root, who may write it), and a folder.
+for kind in file folder; do
+    if [ $kind = file ]; then
+        echo mine > made.j10.new
+        chmod 444 made.j10.new
+        [ ! -w made.j10.new ] || { rm -f made.j10.new; continue; }
+    else
+        mkdir made.j10.new
+    fi
+    before=$(ls -ld made.j10.new)
+    "$jp10" header --again made.j10 > said 2>&1
+    is "header --again beside a $kind made.j10.new it cannot write" "1 jp10: error: cannot write made.j10.new
+    Check that you can write to that folder." "$? $(cat said)"
+    [ "$(ls -ld made.j10.new 2> /dev/null)" = "$before" ] || wrong "header --again took away the user's made.j10.new, a $kind"
+    [ $kind = folder ] || [ "$(cat made.j10.new)" = mine ] || wrong "header --again wrote in the user's made.j10.new"
+    cmp -s made.j10 before.j10 || wrong "header --again changed the file, though it could not write the new one"
+    rm -rf made.j10.new
+done
 # Only the first write fails, and there is room again for the rest: a part in the
 # middle is lost, and that is a failure too.
 if command -v strace > /dev/null 2>&1; then

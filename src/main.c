@@ -1113,7 +1113,7 @@ int main(int argc, char **argv)
          * installed, from its "# Made by:" line */
         if (argc == 4 && strcmp(argv[2], "--again") == 0) {
             char *words[4], *tmp;
-            int nwords = made_by(argv[3], words);
+            int nwords = made_by(argv[3], words), opened;
 
             if (nwords < 2)
                 error_plain("%s was not written by jp10 header\nIt has no \"# Made by: jp10 "
@@ -1121,10 +1121,16 @@ int main(int argc, char **argv)
                             argv[3]);
             tmp = join(argv[3], "", ".new");
             catch_stops(NULL);
-            half_written(tmp);
-            half_again = tmp;
             atexit(remove_half_again);
-            if (freopen(tmp, "w", stdout) == NULL)
+            /* What is there and cannot be written is not ours to remove. */
+            hold_stop_signals(1);
+            opened = freopen(tmp, "w", stdout) != NULL;
+            if (opened) {
+                half_written(tmp);
+                half_again = tmp;
+            }
+            hold_stop_signals(0);
+            if (!opened)
                 error_plain("cannot write %s\nCheck that you can write to that folder.", tmp);
             jp10_header(words[0], words[1], nwords == 3 ? words[2] : NULL, decl_path);
             output_done();

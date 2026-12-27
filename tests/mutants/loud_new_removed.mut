@@ -1,0 +1,9 @@
+# jp10 header --again takes away a FILE.new of the user's that it could not write.
+file main.c
+old
+            if (opened) {
+                half_written(tmp);
+new
+            {
+                half_written(tmp);
+end
