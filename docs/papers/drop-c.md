@@ -69,12 +69,12 @@ In `start`, when the command is known and before a file is read. `hold_closed` c
 
 **In the child:** `prctl(1, 9)`, so that it is killed when the guardian is. Then `getppid`: if that is not the guardian any more, it ends. Then the signals as they were at the start. From here on it is the translator of today. When Linux refuses the `prctl`, the child works on: it is only for a guardian that is killed with 9.
 
-**When `mmap`, `signalfd4`, `prctl(36, 1)` or `fork` is refused,** the work goes on without a guardian, up to the place where the folder would be made. There it stops with the message of the first tool that could not be started, as in `./jp10`, which cannot `fork` either. So a program with a mistake in it still shows its mistake. Tried with both translators of today, with every new process refused; each ends with 1:
+**When `mmap`, `signalfd4`, `prctl(36, 1)` or `fork` is refused,** the work goes on without a guardian, and no folder is made. It stops at the first tool, with the message that this one could not be started, as in `./jp10`, which cannot `fork` either. So a program with a mistake in it still shows its mistake. Tried with both translators of today, with every new process refused; each ends with 1:
 
 | Command | What it says |
 |---|---|
 | `build`, `run`, `time` | `as was stopped before it was done (signal 0)` |
-| the same, for a program whose library asks `pkg-config` | `pkg-config is not installed, and this line needs it to find the C library ...`, on that line, and long before the folder |
+| the same, for a program whose library asks `pkg-config` | `pkg-config is not installed, and this line needs it to find the C library ...`, on that line |
 | `header`, `header --again` | `gcc did not run` |
 | the same with a `PKG`, or a line `# Made by:` that has one | `pkg-config is not installed`, and `jp10 header asks it where` its headers are |
 | `users`, `users --check` | `jp10 users could not run find` |
@@ -190,7 +190,7 @@ A Ctrl+C goes to both, as both are in the group of the terminal. The child ends 
 2. **What still runs.**
    - **After a good end nothing is waited for.** A process that outlived its tool runs on, as today: such a build takes 13 ms, and not until that process ends.
    - **After a bad end every process that is left is stopped.** The group in `tool` gets TERM, and so does each process whose parent is now the guardian, also one in a session of its own. Linux lists them in `/proc/self/task/N/children`. After 2 seconds they get 9, the whole group too, also when the tool itself has long ended: one that it started may ignore TERM. After 2 more the guardian goes on without them.
-   - **It looks every 5 ms,** and reads the list again each time: when one ends, its children come to the guardian. **One that has ended stays in the list until it is waited for.** So each in the list gets `wait4` with its own number and `WNOHANG`, but for the tool itself. The group is empty when no other in the list has it, by its group in `/proc/NUMBER/stat`, the third field after the last `)` in the line. Not the fifth by spaces: the second is the program's name in brackets, which may have spaces and brackets of its own. A process of the group whose parent still runs is below one that is in the list, so it need not be there itself. Then the tool is waited for, as the last one.
+   - **It looks every 5 ms,** and reads the list again each time: when one ends, its children come to the guardian. **One that has ended stays in the list until it is waited for.** So each in the list gets `wait4` with its own number and `WNOHANG`, but for the tool itself. The group is empty when no other in the list has it, by its group in `/proc/NUMBER/stat`, the third field after the last `)` in the line. Not the fifth by spaces: the second is the program's name in brackets, which may have spaces and brackets of its own. A process of the group whose parent still runs is below one that is in the list, so it need not be there itself. Then the tool is waited for, as the last one: only when it had ended before the list was read, and nothing else was waited for in that look. What a tool started comes to the guardian when the tool ends, so a list read just before that does not have it.
    - **A second signal** cuts the first 2 seconds short: 9 at once. It changes nothing else.
    - **When there were children at the start,** only the group in `tool` is stopped, as today, with TERM, and 9 after 2 seconds. Of the list, only the tool and what has its group are looked at and waited for, by their numbers. One of those at the start may start another later, and if that one loses its parent it comes to the guardian too. Nothing tells it from one that a tool left. Tried: a server that was there first, and a process of it, 0.2 seconds later.
    - **Without that list,** when there is no `/proc` or Linux was built without it, only the group in `tool` is stopped too, whether there were children at the start or not. `wait4` of the tool's own number says whether it is a child of the guardian, and takes it when it has ended. Then the group gets a signal only right after `wait4` for the group has said that a child of the guardian is still in it: as long as that is so, the number is nobody else's. Those at the start are not known here.
@@ -507,7 +507,7 @@ Two things came out of the first one that are in the text above: a signal that i
 
     `run` after a refused path: 1, and the program is not run.
 21. **A symbolic link in the folder is not followed:** one to a file, one to a folder with files in it, one to the folder above, one that leads nowhere, and the same in a folder inside the folder. The links go, the folder goes, and what they lead to is there, whole. A `TMPDIR` that is a link itself works as before.
-22. **Long names:** a path of `FILE` of 4,070 to 4,100 bytes, a name in it of 235 to 255, and a `TMPDIR` as long, so that `.new`, `.jplmap` or the six go over what Linux takes: message and status of `./jp10`, and nothing left.
+22. **Long names:** a path of `FILE` of 4,070 to 4,100 bytes, a name in it of 235 to 255, and a `TMPDIR` as long, so that `.new`, `.jplmap` or the six go over what Linux takes: message and status of `./jp10`, and nothing left. `./jp10` cuts a message at 2,047 bytes today, and `self/check` does not, so for now the test compares the first 2,000. When `./jp10` writes the whole message, it compares all of it: `changeover.md`, December 27, "cuts a message".
 23. **`FILE.new`:** one of the user's own, and `header --again` refuses `FILE`: it stays, whole. An empty folder of that name: as `./jp10`.
 24. **The program stays, and so does its map:** the guardian's own call that removes the half program is refused by `strace`, that one alone, after a failed `ld`. The map is still there.
 25. **The tool says its group itself:** the return of `fork` is delayed in the child, the list of children is refused, and TERM comes. A tool that ignores TERM, and would run for 60 seconds, is gone when the guardian has ended, within 5.
@@ -539,7 +539,7 @@ Two things came out of the first one that are in the text above: a signal that i
 
 1. **A guardian,** and no handler. `JP10_NO_GUARD=1` leaves it out, for debugging.
 2. **Only for commands that make something:** `build`, `run`, `time`, `header`, `users`, with `--check` and without.
-3. **When Linux refuses the process for the guardian,** the work goes on, and stops before the folder is made with the message of its first tool.
+3. **When Linux refuses the process for the guardian,** the work goes on, makes no folder, and stops with the message of its first tool.
 4. **`error_text` gets all of C's words,** in `lib/files`.
 5. **The place in the build order:** after the merge into `selfhost`, before the instruction table. Said again on December 26.
 6. **The folder of `lib/` is put into the `.s` by a script.**
