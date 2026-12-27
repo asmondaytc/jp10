@@ -141,6 +141,18 @@ sed "s/^    f()/    f12()/; s/call f()/call f12()/; s/^function f /function f12 
 "$jp10" check warnlong.j10 2> err || wrong "warnlong.j10: $?"
 is "a warning of 6,000 bytes" "$(sed "s/f12/n$name/g; s/warnshort/warnlong/" want)" "$(cat err)"
 grep -q "warning: .*n$name" err || wrong "no warning of 6,000 bytes: $(cut -c1-200 err)"
+# Every library of a circle is named: 24 with names of 60 letters, 3,200 bytes.
+mkdir circle
+name=$(printf '%060d' 0 | tr 0 a) list=
+for i in $(seq 24); do
+    next=$name$((i % 24 + 1))
+    printf 'library %s\nuse %s\n\nfunctions\n    public f()\n\ncode\nfunction f { return }\n' "$name$i" "$next" > "circle/$name$i.j10"
+    list="$list${list:+, }$name$i uses $next"
+done
+printf 'program p\nuse %s\n\nfunctions\n    start()\n\ncode\nfunction start { return }\n' "${name}1" > circle/p.j10
+"$jp10" check circle/p.j10 2> err
+is "a circle of 24 libraries" "1 circle/${name}24.j10:2: error: these libraries use each other: $list
+    A library cannot use itself, even through others.  Move what they share into a library of its own that both use." "$? $(cat err)"
 
 # There is room for the first part only: the rest is lost, and jp10 says so.  (Where
 # the limit is does not matter: it is below what is printed.)
