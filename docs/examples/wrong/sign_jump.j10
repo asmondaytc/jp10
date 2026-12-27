@@ -1,0 +1,16 @@
+# refused: jns is not part of JP10
+program sign_jump
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbp n : i64
+
+    mov -5, n
+    test n, n
+    jns { call print("below 0\n") }
+    call exit(0)
+}

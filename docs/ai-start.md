@@ -2,7 +2,7 @@
 
 JP10 looks like C and is assembly: every register is named, and nothing is hidden. Below is what goes wrong when it is written from habit. `make test` builds every example: a right one runs, and a wrong one fails as it says here.
 
-**Work like this.** Run `jp10 check FILE.j10` after each function, not at the end. It stops at the first mistake, says what to write instead, and is nearly always right. The [cheat sheet](cheatsheet.md) has the whole language on one page, and the [reference](reference.md) every rule.
+**Work like this.** Run `jp10 check FILE.j10` after each function, not at the end. It stops at the first mistake, says what to write instead, and is nearly always right. The [cheat sheet](cheatsheet.md) has the whole language on one page, and the [reference](reference.md) every rule. Before a program of more than a page, read the [lessons](ai-lessons.md) of longer sessions.
 
 To read the assembly, use `jp10 asm FILE.j10`.
 

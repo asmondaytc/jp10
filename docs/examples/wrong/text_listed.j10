@@ -1,0 +1,21 @@
+# refused: hello is a text string, so it cannot be in uses
+program text_listed
+use print
+
+text    hello = "hello\n"
+
+functions
+    greet()
+        uses    hello
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    start()
+
+code
+function greet {
+    call print(hello)
+}
+
+function start {
+    call greet()
+    call exit(0)
+}

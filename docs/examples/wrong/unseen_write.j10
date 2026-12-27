@@ -1,0 +1,36 @@
+# prints: 5
+program unseen_write
+use print
+
+data    total : i64 = 0
+        where : *i64 = 0
+
+functions
+    keep(rdi p: *i64)
+        changes where
+    bump()
+        uses    where
+        changes rcx                 # and total, which no list says
+    start()
+
+code
+function keep {
+    mov p, where
+}
+
+function bump {
+    regs  rcx p : *i64
+
+    mov where, p
+    add 5, p[0]
+}
+
+function start {
+    regs  rdi p : *i64
+
+    lea total, p
+    call keep(p)
+    call bump()
+    call print(total, "\n")
+    call exit(0)
+}

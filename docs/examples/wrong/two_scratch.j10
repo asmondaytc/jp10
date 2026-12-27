@@ -1,0 +1,18 @@
+# refused: this test needs two scratch registers, and if has no via
+program two_scratch
+use print
+
+data    grid : i64[3] = { 1, 5, 3 }
+        best : i64[3] = { 1, 9, 9 }
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 k : i32
+
+    mov 1, k
+    if grid[k] < best[k] { call print("less\n") }
+    call exit(0)
+}

@@ -1,0 +1,16 @@
+# warns: name starts at byte 4 of Shape, which is not a multiple of its alignment, 8
+program narrow_first
+use print
+
+struct  Shape { sides: i32, name: reads *u8, area: i64, color: u32 }
+buffers shape : Shape
+
+functions
+    start()
+
+code
+function start {
+    mov 4, shape.sides
+    call print(shape.sides, "\n")
+    call exit(0)
+}

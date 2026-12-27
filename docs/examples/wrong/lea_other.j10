@@ -1,0 +1,16 @@
+# refused: this address is *Page, which does not fit in bytes (*u8)
+program lea_other
+
+struct  Page { rows: i64, top: i64 }
+buffers page : Page
+
+functions
+    start()
+
+code
+function start {
+    regs  rdi bytes : *u8
+
+    lea page, bytes
+    call exit(0)
+}

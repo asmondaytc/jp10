@@ -1,0 +1,16 @@
+# refused: bt is not a statement JP10 knows
+program bit_test
+
+functions
+    start()
+
+code
+function start {
+    regs  rbp bits : u64
+          r12 j    : i64
+
+    mov 40, bits
+    mov 3, j
+    bt j, bits
+    call exit(0)
+}

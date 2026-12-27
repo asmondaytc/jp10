@@ -1,0 +1,26 @@
+# warns: rdx is in the changes of triple, but triple never changes it
+program draft_lists
+use print
+
+functions
+    triple(rdi n: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    start()
+
+code
+function triple {
+    regs  rcx x : i64
+
+    mov n, x
+    imul 3, x
+    return x
+}
+
+function start {
+    regs  rax x : i64
+
+    mov triple(4), x
+    call print(x, "\n")
+    call exit(0)
+}
