@@ -1,0 +1,10 @@
+# bit_flip flips the bit above the one it was given.
+file lib/bitops.j10
+old
+    shl bit, y
+    xor x, y
+new
+    shl bit, y
+    shl 1, y
+    xor x, y
+end

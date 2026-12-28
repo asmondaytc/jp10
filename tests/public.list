@@ -12,6 +12,13 @@ lib/arena_check.j10	function arena_reset(rdi: *Arena) changes rax, rcx, rdx, rsi
 lib/arena_check.j10	function arena_free(rdi: *Arena) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/arena_check.j10	function arena_mapped(rdi: reads *Arena) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/arena_check.j10	note 2026-12-20 arena_init
+lib/bitops.j10	function count_bits(rdi: u64) returns rax: i64 changes rcx, rdi
+lib/bitops.j10	function leading_zeros(rdi: u64) returns rax: i64 changes rcx, rdi
+lib/bitops.j10	function trailing_zeros(rdi: u64) returns rax: i64 changes rcx, rdi
+lib/bitops.j10	function bit_test(rdi: u64, rcx: i64) returns rax: i64
+lib/bitops.j10	function bit_set(rdi: u64, rcx: i64) returns rax: u64
+lib/bitops.j10	function bit_clear(rdi: u64, rcx: i64) returns rax: u64
+lib/bitops.j10	function bit_flip(rdi: u64, rcx: i64) returns rax: u64
 lib/cmath.j10	c sqrt(f64) returns f64
 lib/cmath.j10	c cbrt(f64) returns f64
 lib/cmath.j10	c pow(f64, f64) returns f64

@@ -1,7 +1,7 @@
 # The message for a library that does not exist leaves out one that is in lib/.
 file main.c
 old
-                                         "strbuf", "hash", "process", "wide", "cstd",
+                                         "strbuf", "hash", "process", "wide", "bitops", "cstd",
 new
-                                         "strbuf", "hash", "process", "cstd",
+                                         "strbuf", "hash", "process", "wide", "cstd",
 end
