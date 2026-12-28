@@ -106,9 +106,10 @@ Time in Linux is not in it: /proc/sys/kernel/perf_event_paranoid is 2, and has t
 This computer lets no program count cycles, so a clock is used: the line after a system call gets some of its time.
 Only N samples: too few to say much.  Give the program more work.
 N samples were lost: this computer was too busy to take them all.
+Samples may be lost at the end: this computer was too busy, and this Linux does not say how many.
 ```
 
-"Too few" is below 1,000. With one it is `1 sample`, here and in the first line, and `1 sample was lost: ...`.
+"Too few" is below 1,000. With one it is `1 sample`, here and in the first line, and `1 sample was lost: ...`. The last line is only for a Linux before 6.0; "The samples" says why.
 
 **3. The files,** the largest share first. In each the functions, the largest first. In each function its loops and lines, in the order of the source.
 
@@ -205,6 +206,7 @@ The `perf_event_attr` that goes to `perf_event_open`, 96 bytes, and every field 
 | `sample_type` | 0x1003 | the address, the thread, and registers of the program |
 | the flags | 0x805101 | off at first (0x1), on at `execve` (0x1000), wake at so many bytes (0x4000), and say which files of code are mapped (0x100, 0x800000) |
 | `wakeup_watermark` | 262144 | half the memory |
+| `read_format` | 0x10 | the counter says how many were lost, from Linux 6.0 on |
 | `sample_regs_user` | 0x104 | `rcx` and the address in the program |
 
 `perf_event_open` is the one system call that is missing. In `lib/syscalls.j10`:
@@ -225,6 +227,7 @@ The call: `pid` is the child, `cpu` -1, `group` -1, `flags` 8 (closed at `execve
 |---|---|
 | -13 or -1 | again without Linux's own time (flag 0x20); if that is refused too, the message below |
 | -2, -95 or -19 | the processor's counter is not there, as in many virtual machines: again with `type` 1 and `sample_period` 250000, a clock of 0.25 ms. Then as above |
+| -22 | again without `read_format`, which a Linux before 6.0 does not know; if that is refused too, the message |
 | any other | the message |
 
 **The clock is second best.** In a program's own code it gives the same shares as the cycles: 27.6% and 27.3% for `slow`. But it cannot interrupt the way out of Linux. So in the program that reads bytes, 47% went to the line after the `read`.
@@ -239,9 +242,11 @@ The call: `pid` is the child, `cpu` -1, `group` -1, `flags` 8 (closed at `execve
 | Record | Used for |
 |---|---|
 | 9, a sample | its address, or in Linux that of the program |
-| 2, lost | the count in it goes to "samples were lost" |
+| 2, lost | the count in it goes to "samples were lost", when the counter itself cannot say |
 | 10, mapped | from, length and name: what is outside the map |
 | others | passed over, by their size |
+
+**What is lost at the end:** Linux writes how many it lost with the next record it has room for. When the program ends while the memory is full, no record comes, and the report first said nothing at all. So `jp10 time` reads the counter once, after the program's end, and it gives the number of all that were lost (`PERF_FORMAT_LOST`). A Linux before 6.0 cannot do that. There the last look at the memory decides: when so much was unread that a record may have had no room, less than 4,608 bytes, and nothing came after it, the report says that samples may be lost.
 
 **A sample in Linux** has the program's registers. The address is that of the instruction Linux goes back to. After a `syscall` that is the next one, which may be on the next line. The processor puts the same address in `rcx` at a `syscall`, and nowhere else. So when `rcx` and the address are equal, one byte before it is in the `syscall`, and that is what counts. In any other case, such as a page of memory, the address is right as it is. **Some samples in Linux have no registers of the program:** at its start and end, and in some instants of any system call, all through the run. In a program that only reads bytes they were 2 to 3% of all. Linux does not say for which line they are, and nothing is guessed: they count as `Linux, for no known line`, a line among "the rest". So do those before the program's file is mapped, whose registers are still those of `jp10`.
 
@@ -395,13 +400,14 @@ Nothing in `src/` changes. The declaration goes into `lib/syscalls.j10` in main.
 6. **Ctrl+C** in a terminal of the tests: the program ends, and the report comes.
 7. **`--check` and the test build:** the line that says so. The counts for a line are of all its ranges.
 8. **What is refused:** `perf_event_open`, `mmap`, `fork`, `pipe2` and `execve` fail one at a time, made to by the tests' `stopat`. The message, the status, and no child left. The answers -13, -2 and -22 lead where the table says. The map of another program, half a map, and a map of version 2. When `execve` fails, nothing is written twice. `fork` is refused twice over: the guardian's, which stops at the first tool as `drop-c.md` says, and that of `jp10 time`.
-9. **By hand, with Ted,** as it needs `sudo`: `perf_event_paranoid` at 2, 3 and 4.
+9. **`perf_event_paranoid`** at 2, 3 and 4: in the gate a file of the test stands in its place, in a namespace of its own, and `perf_event_open` is refused by `strace`. A real change of the setting needs `sudo`, so that is one short check by hand, with Ted, before the push.
 10. **The acceptance example,** on the checkout of `eccec42`, as "The first target" says. It takes ten seconds, a quiet computer and a worktree, so it is not in the gate.
 11. **The one difference:** the usage text and the message about `--check`, as said above. A second line more, another word, or the line missing, and the gate fails: tried with a copy of each. No count of notes after `time`.
 12. **Its own cost:** `self/check` on `jpterm`, with and without, best of five: at most 5% more processor time. On `mdedit` none lost.
 13. **Under the guardian,** what `drop-c.md` left for `time`: stopped at every call and by each of the five signals during the build, as `run` in `self/jtest.sh`, and nothing is left and nothing is run; `ready` as 2 and -1; a refused path; a warning that could not be written, and then the program runs, the report comes and the status is 1. A program that leaves a process running for 60 seconds: the report and the end come within a second of the program's own end, and that process runs on, until the test ends it. The same without a guardian.
 14. **What cannot be written:** the report on a full disk, with room for a part, and with standard error closed: status 1, also for a program that ends with 5, and the program's own output is whole.
-15. **`broken.sh`:** one byte before the address left out; Linux's samples counted twice; `data_tail` not written; a record over the end read past it; the end of a range taken as in it; a loop's count not given to the one around it; the limit of 1% for lines; the lost not counted; the parent ended by Ctrl+C; the program run though a signal was read; `prctl(36, 0)` forgotten, so that `jp10 time` waits for what the program left; the 1 for what could not be written forgotten; the signals not put back for the program; the pipe's other end left open, so that the child waits for ever.
+15. **What is lost:** `jp10 time` is stopped by a signal while a program fills the memory, once until it is full and once until the program has ended. Both times the report says so, the second time with all of them, and as not known for a Linux that refuses `read_format`.
+16. **`broken.sh`:** one byte before the address left out; Linux's samples counted twice; `data_tail` not written; a record over the end read past it; the end of a range taken as in it; a loop's count not given to the one around it; the limit of 1% for lines; the lost not counted; the parent ended by Ctrl+C; the program run though a signal was read; `prctl(36, 0)` forgotten, so that `jp10 time` waits for what the program left; the 1 for what could not be written forgotten; the signals not put back for the program; the pipe's other end left open, so that the child waits for ever.
 
 Where Linux does not allow samples, points 4, 6, 10 and 12 are skipped, and the gate says so. A skip is not a pass.
 
@@ -411,9 +417,9 @@ Where Linux does not allow samples, points 4, 6, 10 and 12 are skipped, and the 
 2. This paper.
 3. The declaration, in main, by jpterm. Done.
 4. `samples.j10` with point 1. Done.
-5. The reading of the map with point 3, in `readmap.j10`. Done, but for the build ID.
+5. The reading of the map with point 3, in `readmap.j10`. Done.
 6. The report with point 2, in `report.j10`. Done.
-7. The command under the guardian, with the rest, and with the build ID of the map compared with that of the program. It waits until the instruction table is in `self/`, as both change `check.j10`. The steps before it are files of their own, and go on beside the table.
+7. The command under the guardian, with the rest, in `time.j10`, and with the build ID of the map compared with that of the program. Done, but for the check by hand of point 9.
 8. The acceptance example.
 
 Then the cure, which is step 2 of `audit.md`.
