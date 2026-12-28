@@ -2737,7 +2737,7 @@ functions
         changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, low_now, hold_on
     check_links(rdi lo: *Low)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    work_check, page, alone, refused, at_start
         asks    fork, rt_sigaction, rt_sigprocmask, unlink, wait4, getpid, getppid, setpgid, execve
     no_link(rdi p: *Prog, rsi at: i64)
@@ -3585,12 +3585,12 @@ functions
     as_refused(rdi lo: *Low, rsi said: *u8)
         returns never
     map_build(rdi lo: *Low, rsi prog: *Prog, rdx base: *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    work_o, removable, page
         asks    close, openat, rename, rt_sigprocmask
     gas_build(rdi p: *Prog, rsi base: *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work_s, work_o, work_check
-        changes gasb, gas_on, hit_lib, low_now, working, passed_over
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, work_s, work_o, work_check, gasb, gas_on, hit_lib, low_now
+        changes working, passed_over
         uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, check_code, hold_on
         uses    removable, refused, page, alone, at_start
         asks    close, fork, getpid, mkdir, openat, poll, rename, rt_sigaction

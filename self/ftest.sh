@@ -74,7 +74,7 @@ else
 fi
 
 # One function sends signals, and nothing else does: it refuses 1 and less.
-if grep -nE '\bt?kill\(|\btgkill\(' self/*.j10 | grep -v '^self/sh.j10:.*c kill\|^self/[a-z]*.j10:[0-9]*: *#' > "$work/said"; [ "$(grep -c . "$work/said")" != 1 ] || ! grep -q '^self/guard.j10:.*mov ask kill(who, s), r$' "$work/said"; then
+if grep -nE '\bt?kill\(|\btgkill\(' self/*.j10 | grep -v '^self/[a-z]*.j10:[0-9]*: *#' > "$work/said"; [ "$(grep -c . "$work/said")" != 1 ] || ! grep -q '^self/guard.j10:.*mov ask kill(who, s), r$' "$work/said"; then
     echo "FAIL a signal is sent by something other than send_signal of self/guard.j10:"
     cat "$work/said"
     fail=1

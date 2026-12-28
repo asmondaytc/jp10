@@ -1025,10 +1025,9 @@ part_refused() {
 #   small work                  a guardian, and a child that makes the folder and the map
 small_program() {
     mkdir "$t/small"
-    cp self/scan.j10 self/sh.j10 self/where.j10 self/ptree.j10 "$(dirname "$J")/guard.j10" "$(dirname "$J")/drive.j10" "$t/small/"
+    cp self/scan.j10 self/where.j10 self/ptree.j10 "$(dirname "$J")/guard.j10" "$(dirname "$J")/drive.j10" "$t/small/"
     cat > "$t/small/small.j10" << 'END'
 program small
-use sh
 use hash
 use heap
 use files

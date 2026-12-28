@@ -231,16 +231,13 @@ functions
     add_pair(rdi keys: *List, rsi values: *List, rdx key: reads *u8, rcx value: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     anew()
-        changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
-        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     say(rdi s: reads *u8)
         changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     say_n(rdi n: i64)
-        changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
-        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     say_before(rdi n: i64)
-        changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
-        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     say_tmp(rdi name: reads *u8)
         changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
         uses    folder
@@ -249,8 +246,7 @@ functions
     run()
         returns rax st: i64
         uses    one, page, alone, refused, at_start
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8
-        changes xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
         asks    fork, rt_sigaction, rt_sigprocmask, wait4, getpid, getppid, setpgid, execve
     read_text(rdi path: reads *u8)
         returns rax bytes: *u8
@@ -280,16 +276,14 @@ functions
         uses    place, own_dirs, system_dirs
         changes asked_path, own_files, asked_yes, rcx, rdx, rsi, rdi, r8, r9
     find_system_dirs()
-        changes one, system_dirs, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4
+        changes one, system_dirs, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
         uses    folder, page, alone, refused, at_start
-        changes xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
         asks    fork, rt_sigaction, rt_sigprocmask, wait4, getpid, getppid, setpgid, execve
     end_line(rdi s: *u8)
         returns rax next: *u8
     find_own_bits()
         uses    system_dirs, place, cflags, folder, page, alone, refused, at_start
-        changes one, own_files, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5
-        changes xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes one, own_files, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
         asks    fork, rt_sigaction, rt_sigprocmask, wait4, getpid, getppid, setpgid, execve
     kept_name(rdi name: reads *u8)
         returns rax yes: i64
@@ -300,20 +294,17 @@ functions
     run_probes(rdi head: reads *u8)
         returns rax out: *u8
         uses    lines, folder, cflags, given, page, alone, refused, at_start
-        changes one, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
-        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes one, rcx, rdx, rsi, rdi, r8, r9, r10, r11
         asks    fork, rt_sigaction, rt_sigprocmask, wait4, getpid, getppid, setpgid, execve
     start_probe(rdi more: reads *u8)
-        changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
+        changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
         uses    given
-        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
     add_line()
         changes lines, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
         uses    one
     ask_probes()
-        changes lines, one, cur, num_ok, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3
+        changes lines, one, cur, num_ok, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
         uses    probes, probe_names, folder, cflags, given, page, alone, refused, at_start
-        changes xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
         asks    fork, rt_sigaction, rt_sigprocmask, wait4, getpid, getppid, setpgid, execve
     own_struct(rdi name: reads *u8)
         returns rax yes: i64
@@ -326,21 +317,17 @@ functions
         changes stars_seen, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     type_text(rdi stars: i64, rsi name: reads *u8, rdx reading: i64)
         returns rax ours: *u8
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8
-        changes xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
     struct_type(rdi stars: i64, rsi name: reads *u8, rdx reading: i64)
         returns rax ours: *u8
         uses    place, own_dirs, system_dirs
-        changes decl_name, decl_file, asked_path, own_files, asked_yes, structs_named, rcx, rdx, rsi, rdi
-        changes r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11
-        changes xmm12, xmm13, xmm14, xmm15
+        changes decl_name, decl_file, asked_path, own_files, asked_yes, structs_named, rcx, rdx, rsi, rdi, r8
+        changes r9, r10, r11
     jp_type(rdi c: reads *u8, rsi ask: i64)
         returns rax ours: reads *u8
         changes why, stars_seen, ptr_name, ptr_text, alias_tag, alias_name, decl_name, decl_file, asked_path
         uses    qualifiers, place, own_dirs, system_dirs, number_types
-        changes own_files, asked_yes, structs_named, probe_names, probes, rcx, rdx, rsi, rdi, r8, r9, r10
-        changes r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13
-        changes xmm14, xmm15
+        changes own_files, asked_yes, structs_named, probe_names, probes, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     split_commas(rdi s: *u8, rsi parts: **u8, rdx most: i64)
         returns rax n: i64
         changes rcx, rdx, rdi
@@ -351,8 +338,7 @@ functions
         returns rax yes: i64
         changes func_names, rcx, rdx, rsi, rdi, r8, r9
     read_aux_line(rdi s: *u8)
-        changes inline_functions, func_names, hfuncs, rax, rcx, rsi, rdi, r11, rdx, r8, r9, r10, xmm0, xmm1
-        changes xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15, asked_path
+        changes inline_functions, func_names, hfuncs, rax, rcx, rsi, rdi, r11, rdx, r8, r9, r10, asked_path
         uses    place, own_dirs, system_dirs
         changes own_files, asked_yes, files_named
     belongs_copy(rdi path: *u8)
@@ -371,8 +357,7 @@ functions
         changes rcx, r8
     whole_number(rdi s: reads *u8)
         returns rax out: *u8
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8
-        changes xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
     hex_digit(rdi c: u8)
         returns rax d: i64
         changes rdi
@@ -391,13 +376,11 @@ functions
     read_preprocessed(rdi text0: *u8)
         changes pool, pp_file, hwords, word_files, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, asked_path, own_files
         uses    place, own_dirs, system_dirs
-        changes asked_yes, const_names, hconsts, macro_functions, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6
-        changes xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes asked_yes, const_names, hconsts, macro_functions
     read_directive(rdi line: *u8, rsi size: i64)
         changes pp_file, asked_path, own_files, asked_yes, const_names, hconsts, macro_functions, rax, rcx
         uses    place, own_dirs, system_dirs
-        changes rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9
-        changes xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes rdx, rsi, rdi, r8, r9, r10, r11
     tok(rdi i: i64, rsi more: i64)
         returns rax s: *u8
         uses    hwords
@@ -425,8 +408,7 @@ functions
     tok_text(rdi a: i64, rsi b: i64)
         returns rax s: *u8
         uses    hwords
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8
-        changes xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
     close_of(rdi open: i64)
         returns rax close: i64
         uses    hwords
@@ -438,8 +420,7 @@ functions
     find_typedefs()
         uses    hwords, word_files
         changes decl_name, decl_file, alias_tag, alias_name, ptr_name, ptr_text, rax, rcx, rdx, rsi, rdi, r8
-        changes r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12
-        changes xmm13, xmm14, xmm15
+        changes r9, r10, r11
     new_struct(rdi name: reads *u8, rsi ctype: reads *u8)
         returns rax s: *HStruct
         changes struct_names, hstructs, rdi, rcx, rdx, rsi, r8, r9, r10, r11
@@ -457,18 +438,15 @@ functions
     find_structs()
         uses    hwords, word_files, place, own_dirs, system_dirs
         changes asked_path, own_files, asked_yes, alias_tag, alias_name, unions, union_ctype, struct_names
-        changes hstructs, enum_names, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4
-        changes xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes hstructs, enum_names, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     new_field(rdi s: *HStruct, rsi name: *u8, rdx decl: *u8)
         returns rax f: *HField
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
     read_members(rdi s: *HStruct)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
-        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     probe_structs()
-        changes lines, one, cur, num_ok, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3
+        changes lines, one, cur, num_ok, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
         uses    hstructs, folder, cflags, given, page, alone, refused, at_start
-        changes xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
         asks    fork, rt_sigaction, rt_sigprocmask, wait4, getpid, getppid, setpgid, execve
     add_const(rdi name: reads *u8, rsi value: *u8)
         changes const_names, hconsts, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
@@ -480,14 +458,12 @@ functions
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
     ask_macros(rdi kind: i64)
         returns rax answers: i64
-        changes lines, one, cur, num_ok, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4
+        changes lines, one, cur, num_ok, rcx, rdx, rsi, rdi, r8, r9, r10, r11
         uses    hconsts, const_names, asked, folder, cflags, given, page, alone, refused, at_start
-        changes xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
         asks    fork, rt_sigaction, rt_sigprocmask, wait4, getpid, getppid, setpgid, execve
     ask_about(rdi kind: i64)
         uses    hconsts, const_names, folder, cflags, given, page, alone, refused, at_start
-        changes asked, lines, one, cur, num_ok, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2
-        changes xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes asked, lines, one, cur, num_ok, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
         asks    fork, rt_sigaction, rt_sigprocmask, wait4, getpid, getppid, setpgid, execve
     list_macro(rdi name: reads *u8, rsi c: *HConst)
         uses    macro_why
@@ -497,13 +473,11 @@ functions
     note3(rdi a: reads *u8, rsi b: reads *u8, rdx c: reads *u8, rcx d: reads *u8)
         changes left, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     say_value(rdi what: reads *u8, rsi name: reads *u8, rdx i: i64)
-        changes one, lines, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5
-        changes xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes one, lines, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     probe_values()
-        changes lines, one, cur, num_ok, const_names, hconsts, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0
+        changes lines, one, cur, num_ok, const_names, hconsts, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
         uses    enum_names, unions, union_ctype, hstructs, folder, cflags, given, page, alone, refused
         uses    at_start
-        changes xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
         asks    fork, rt_sigaction, rt_sigprocmask, wait4, getpid, getppid, setpgid, execve
     bad_name(rdi name: reads *u8)
         returns rax w: reads *u8
@@ -520,14 +494,13 @@ functions
         uses    hstructs, qualifiers, place, own_dirs, system_dirs, number_types
         changes why, stars_seen, ptr_name, ptr_text, alias_tag, alias_name, decl_name, decl_file, asked_path
         changes own_files, asked_yes, structs_named, probe_names, probes, struct_names, rax, rcx, rdx, rsi
-        changes rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11
-        changes xmm12, xmm13, xmm14, xmm15
+        changes rdi, r8, r9, r10, r11
     put_made3(rdi a: reads *u8, rsi b: reads *u8, rdx c: reads *u8)
         changes made, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     put_made(rdi s: reads *u8)
         changes made, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     put_made_n(rdi n: i64)
-        changes made, rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes made, rax, rcx, rdx, rsi, rdi, r8-r11
     nothing_made()
         returns never
     write_consts()
@@ -542,13 +515,12 @@ functions
         changes made, left, names_used, why, stars_seen, ptr_name, ptr_text, alias_tag, alias_name, decl_name, decl_file
         uses    number_types
         changes asked_path, own_files, asked_yes, structs_named, probe_names, probes, rax, rcx, rdx, rsi, rdi
-        changes r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11
-        changes xmm12, xmm13, xmm14, xmm15
+        changes r8, r9, r10, r11
     field_type(rdi t: reads *u8)
         returns rax its: reads *u8
         changes rcx, rdx, rsi, rdi, r11
     write_pad(rdi k: i64, rsi n: i64)
-        changes xmm0-xmm15, made, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes made, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     write_opaque(rdi s: *HStruct)
         changes made, left, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     write_texts()
@@ -556,65 +528,56 @@ functions
         changes made, func_names, struct_names, left, names_used, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     write_funcs()
         uses    hfuncs, word_names, nsys, sys, nconsts, consts, qualifiers, place, own_dirs, system_dirs, number_types
-        changes made, kept_by_c, why, stars_seen, ptr_name, ptr_text, alias_tag, alias_name, decl_name, decl_file
-        changes asked_path, own_files, asked_yes, structs_named, probe_names, probes, names_used, left, params_named
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
-        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15, one
+        changes made, kept_by_c, why, stars_seen, ptr_name, ptr_text, alias_tag, alias_name, decl_name
+        changes decl_file, asked_path, own_files, asked_yes, structs_named, probe_names, probes, names_used
+        changes left, params_named, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, one
     param_name(rdi name: *u8, rsi k: i64)
         returns rax its: reads *u8
         uses    word_names
-        changes params_named, one, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5
-        changes xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes params_named, one, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     write_left()
         uses    inline_functions, macro_functions
-        changes made, kept_by_c, left, one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4
-        changes xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes made, kept_by_c, left, one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     check_names(rdi name: *u8, rsi header: *u8, rdx pkg: *u8)
         changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     package(rdi pkg: *u8)
-        changes one, cflags, rest, own_dirs, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3
+        changes one, cflags, rest, own_dirs, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
         uses    folder, page, alone, refused, at_start
-        changes xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
         asks    fork, rt_sigaction, rt_sigprocmask, wait4, getpid, getppid, setpgid, execve
     next_word(rdi between: reads *u8)
         returns rax word: *u8
         changes rest, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     find_header()
-        changes one, rest, place, own_dirs, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3
+        changes one, rest, place, own_dirs, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
         uses    given, folder, cflags, page, alone, refused, at_start
-        changes xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
         asks    fork, rt_sigaction, rt_sigprocmask, wait4, getpid, getppid, setpgid, execve
     find_functions()
         changes one, inline_functions, func_names, hfuncs, asked_path, own_files, asked_yes, files_named, rax
         uses    cflags, folder, given, place, own_dirs, system_dirs, page, alone, refused, at_start
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8
-        changes xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
         asks    fork, rt_sigaction, rt_sigprocmask, wait4, getpid, getppid, setpgid, execve
     preprocess()
         changes one, pool, pp_file, hwords, word_files, asked_path, own_files, asked_yes, const_names, hconsts
         uses    cflags, folder, given, place, own_dirs, system_dirs, page, alone, refused, at_start
-        changes macro_functions, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5
-        changes xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes macro_functions, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
         asks    fork, rt_sigaction, rt_sigprocmask, wait4, getpid, getppid, setpgid, execve
     ask_types(rdi pass: i64)
         uses    hfuncs, qualifiers, place, own_dirs, system_dirs, number_types, hstructs
         changes why, stars_seen, ptr_name, ptr_text, alias_tag, alias_name, decl_name, decl_file, asked_path
-        changes own_files, asked_yes, structs_named, probe_names, probes, rax, rcx, rdx, rsi, rdi, r8, r9
-        changes r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12
-        changes xmm13, xmm14, xmm15
+        changes own_files, asked_yes, structs_named, probe_names, probes, rax, rcx, rdx, rsi, rdi, r8, r9, r10
+        changes r11
     public header_run(rdi name: *u8, rsi header: *u8, rdx pkg: *u8, rcx calls: *u8)
         changes made, given, file, one, is_library, prog_name, prog_line, functions_line, code_line, uses_c, uses_names
         uses    word_names, stdin_path, word_kinds, type_words, qualifiers, number_types, macro_why
         uses    removable, refused, page, alone, at_start
         changes use_lines, nuses, link_names, link_lines, nlinks, consts, nconsts, structs, nstructs, datas
-        changes ndatas, bufs, nbufs, texts, ntexts, decls, ndecls, sys, nsys, funcs, nfuncs, toks, ntoks, work_check
-        changes folder, cflags, left, rest, own_dirs, system_dirs, place, own_files, inline_functions, func_names
-        changes hfuncs, asked_path, asked_yes, files_named, last_path, last_text, pool, pp_file, hwords, word_files
-        changes const_names, hconsts, macro_functions, decl_name, decl_file, alias_tag, alias_name, ptr_name
-        changes ptr_text, unions, union_ctype, struct_names, hstructs, enum_names, why, stars_seen, structs_named
-        changes probe_names, probes, lines, cur, num_ok, asked, kept_by_c, names_used, params_named, rax, rcx
-        changes rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9
-        changes xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes ndatas, bufs, nbufs, texts, ntexts, decls, ndecls, sys, nsys, funcs, nfuncs, toks, ntoks
+        changes work_check, folder, cflags, left, rest, own_dirs, system_dirs, place, own_files
+        changes inline_functions, func_names, hfuncs, asked_path, asked_yes, files_named, last_path, last_text
+        changes pool, pp_file, hwords, word_files, const_names, hconsts, macro_functions, decl_name, decl_file
+        changes alias_tag, alias_name, ptr_name, ptr_text, unions, union_ctype, struct_names, hstructs
+        changes enum_names, why, stars_seen, structs_named, probe_names, probes, lines, cur, num_ok, asked
+        changes kept_by_c, names_used, params_named, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
         asks    fork, getpid, mkdir, rt_sigaction, rt_sigprocmask, unlink
         asks    wait4, getppid, setpgid, execve
     public header_again(rdi path: *u8, rsi calls: *u8)
@@ -623,13 +586,12 @@ functions
         uses    macro_why, refused, removable, page, alone, at_start
         changes uses_c, uses_names, use_lines, nuses, link_names, link_lines, nlinks, consts, nconsts, structs
         changes nstructs, datas, ndatas, bufs, nbufs, texts, ntexts, decls, ndecls, sys, nsys, funcs, nfuncs
-        changes toks, ntoks, work_check, folder, cflags, left, own_dirs, system_dirs, place, own_files, inline_functions
-        changes func_names, hfuncs, asked_path, asked_yes, files_named, last_path, last_text, pool, pp_file
-        changes hwords, word_files, const_names, hconsts, macro_functions, decl_name, decl_file, alias_tag
-        changes alias_name, ptr_name, ptr_text, unions, union_ctype, struct_names, hstructs, enum_names, why
-        changes stars_seen, structs_named, probe_names, probes, lines, cur, num_ok, asked, kept_by_c, names_used
-        changes params_named, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5
-        changes xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+        changes toks, ntoks, work_check, folder, cflags, left, own_dirs, system_dirs, place, own_files
+        changes inline_functions, func_names, hfuncs, asked_path, asked_yes, files_named, last_path, last_text
+        changes pool, pp_file, hwords, word_files, const_names, hconsts, macro_functions, decl_name, decl_file
+        changes alias_tag, alias_name, ptr_name, ptr_text, unions, union_ctype, struct_names, hstructs
+        changes enum_names, why, stars_seen, structs_named, probe_names, probes, lines, cur, num_ok, asked
+        changes kept_by_c, names_used, params_named, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
         asks    close, dup2, fork, getpid, mkdir, openat, rename, rt_sigaction
         asks    rt_sigprocmask, unlink, wait4, getppid, setpgid, execve
     cannot_write(rdi path: reads *u8)

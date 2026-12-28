@@ -8,6 +8,9 @@
 # maps and what they say, the count of its notes, too.  self/atest.sh compares what the first two builds write; only here does
 # a copy that self/check built do any work.  All in a folder of its own, as other
 # parts read self/check.  TRANSLATOR is one to try in place of the first program.
+#
+# And no C: the program needs no library and leaves no name open, none of its files
+# declares a function of C, and jp10 asks has nothing it cannot see.
 
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
@@ -39,6 +42,21 @@ for n in 2 3; do
         fail=$((fail + 1))
     done
 done
+# none NAME TEXT: there is nothing to say
+none() {
+    [ -n "$2" ] || return 0
+    printf 'FAIL no C in self/check: %s\n%s\n' "$1" "$2"
+    fail=$((fail + 1))
+}
+none "readelf shows a library" "$(readelf -dW "$d/1" 2>&1 | grep -v '^$' | grep -vx 'There is no dynamic section in this file\.')"
+none "readelf shows a program that starts it" "$(readelf -lW "$d/1" 2>&1 | grep -w INTERP)"
+none "nm shows an open name" "$(nm -u "$d/1" 2>&1)"
+sed -n 's/^file [0-9]* [0-9]* [0-9a-f]* //p' "$d/1.map" > "$d/files"
+[ "$(wc -l < "$d/files")" -ge 15 ] || none "the map names its files" "$(cat "$d/files") "
+none "a file declares a function of C" "$(cd "$d" && while read -r f; do grep -HnE '^ *(public )?c [A-Za-z_0-9]+\(' "$f"; done < files)"
+"$d/1" asks "$d/check.j10" > "$d/asks" 2>&1
+[ $? = 0 ] && grep -q '^write 1: ' "$d/asks" || none "jp10 asks" "$(tail -n 5 "$d/asks") "
+none "jp10 asks cannot see all" "$(grep 'not seen' "$d/asks")"
 echo "self-builds 3"
 echo "self-fail $fail"
 [ $fail = 0 ]

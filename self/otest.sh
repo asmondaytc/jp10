@@ -38,7 +38,6 @@ cat > "$t/p/small.j10" << 'END'
 # small numbers < FILE        number_of each text, each with its zero byte
 # small env NAME ...          what env_text gives for each
 program small
-use sh
 use heap
 use hash
 use files

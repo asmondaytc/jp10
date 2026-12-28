@@ -140,7 +140,7 @@ functions
     # The program's name: the source path without its .j10.
     public program_name(rdi path: reads *u8)
         returns rax name: *u8
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes rcx, rdx, rsi, rdi, r8-r11
         asks    close, open, read
     public hold_stops(rdi on: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -160,16 +160,14 @@ functions
         asks    rt_sigaction, rt_sigprocmask, getpid, fork, setpgid, getppid, execve, wait4
     public run_stoppable(rdi command: reads *u8)
         returns rax status: i64
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        changes act
+        changes rcx, rdx, rsi, rdi, r8-r11, act
         uses    stop_set, page, alone, refused, keys, at_start, environment
         asks    fork, getpid, getppid, rt_sigaction, rt_sigprocmask, setpgid, wait4, execve
     # Before a file is read: the names of all that the command may leave, and then
     # the guardian.  Its answer is guard_start's.
     public start_guard(rdi what: i64, rsi given: reads *u8)
         returns rax role: i64
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        changes alone, removable, page, refused, passed_over, at_start
+        changes rcx, rdx, rsi, rdi, r8-r11, alone, removable, page, refused, passed_over, at_start
         uses    environment
         asks    clock_gettime, getpid, open, close, fork, fstat, getdents64, getppid, getuid, kill, mmap
         asks    openat, poll, prctl, read, rt_sigaction, rt_sigprocmask, signalfd4, unlinkat, wait4
@@ -177,26 +175,23 @@ functions
     # every way out.
     own_folder()
         returns rax path: *u8
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes rcx, rdx, rsi, rdi, r8-r11
         uses    stop_set, removable, refused, page
         asks    mkdir, rt_sigprocmask
     # The folder of jp10 users: work_s, work_o and work_check are list, err
     # and out in it.
     public users_work()
         returns rax made: *u8
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        changes work_s, work_o, work_check
+        changes rcx, rdx, rsi, rdi, r8-r11, work_s, work_o, work_check
         uses    stop_set, removable, refused, page
         asks    mkdir, rt_sigprocmask
     public header_work()
         returns rax made: *u8
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        changes work_check
+        changes rcx, rdx, rsi, rdi, r8-r11, work_check
         uses    stop_set, removable, refused, page
         asks    mkdir, rt_sigprocmask
     public make_work(rdi base: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        changes work_s, work_o, work_check
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, work_s, work_o, work_check
         uses    stop_set, removable, refused, page
         asks    mkdir, rt_sigprocmask
     public keep_work()                 # it stays, for a person to look at
@@ -215,7 +210,7 @@ functions
     # The map, whole, into its place.  0, or -errno.
     public put_map(rdi path: reads *u8, rsi p: reads *u8, rdx n: i64)
         returns rax status: i64
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes rcx, rdx, rsi, rdi, r8-r11
         uses    stop_set, removable, page
         asks    close, openat, rename, rt_sigprocmask
     made_by_jp10(rdi path: reads *u8)
@@ -223,32 +218,32 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     # The program may go to base: nothing is there, or a program jp10 made.
     public check_output(rdi base: reads *u8, rsi base_shown: reads *u8, rdx shown: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
         asks    access, close, open, read
     public check_tool(rdi tool: reads *u8, rsi status: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
     # What follows KEY on one of the first lines of a file, or 0.
     public note_at(rdi path: reads *u8, rsi key: reads *u8, rdx line: *i64)
         returns rax rest: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
     public library_version(rdi pkg: reads *u8)
         returns rax now: *u8
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, act
+        changes rcx, rdx, rsi, rdi, r8-r11, act
         uses    stop_set, work_check, page, alone, refused, keys, at_start, environment
         asks    fork, getpid, getppid, rt_sigaction, rt_sigprocmask, setpgid, unlink, wait4, execve
     # A warning for a description of another version than is installed.
     public check_version(rdi path: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, act
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, act
         uses    stop_set, work_check, page, alone, refused, keys, at_start, environment
         asks    fork, getpid, getppid, rt_sigaction, rt_sigprocmask, setpgid, unlink, wait4, execve
     # Runs a program jp10 run built, with the arguments from args[0] on.
     public run_program(rdi built: reads *u8, rsi args: **u8, rdx n: i64)
         returns rax status: i32
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, act, keys
+        changes rcx, rdx, rsi, rdi, r8-r11, act, keys
         uses    stop_set, alone, page, at_start, environment
         asks    rt_sigaction, rt_sigprocmask, getpid, fork, setpgid, getppid, execve, wait4
     public must(rdi status: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
 
     public eq(rdi a: reads *u8, rsi b: reads *u8)
         returns rax yes: i64

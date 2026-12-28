@@ -147,22 +147,22 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     # The map may go to path: nothing is there, or a map.
     public map_check(rdi path: reads *u8, rsi beside: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, info, word
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, info, word
         asks    close, open
     # The old program and its map go together, before the linker starts.  From
     # here until half_written(0), a build that stops leaves neither.
     public map_clear(rdi base: reads *u8, rsi path: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, info
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, info
         uses    removable, page
         asks    rt_sigprocmask, unlink
     # The top of the map, up to the files.
     public map_begin(rdi b: *StrBuf, rsi base: reads *u8, rdx check: i64, rcx junk: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, entries, digits
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, entries, digits
     public map_file(rdi b: *StrBuf, rsi n: i64, rdx size: i64, rcx sum: u64, r8 path: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, entries, digits
     # The rest of it, and into its place.
     public map_write(rdi b: *StrBuf, rsi base: reads *u8, rdx object: reads *u8, rcx entry: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, entries, digits
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, entries, digits
         uses    points, npoints, funcs, nfuncs, loops, nloops, removable, page
         asks    close, openat, rename, rt_sigprocmask
 
@@ -184,7 +184,7 @@ functions
     # A whole file as and ld wrote, or the build fails.
     take(rdi path: reads *u8)
         returns rax whole: *u8
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes rcx, rdx, rsi, rdi, r8-r11
     is_whole(rdi text0: *u8, rsi size: u64)
         returns rax yes: i64
         changes rcx, rdx, r8, r9
