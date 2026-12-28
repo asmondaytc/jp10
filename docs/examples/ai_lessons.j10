@@ -1,6 +1,7 @@
 # The right examples of docs/ai-lessons.md, in a program that runs.
 program ai_lessons
 use print
+use bitops
 
 struct  Shape { name: reads *u8, area: i64, sides: i32, color: u32 }
         Key   { sym: u32, mods: u32, does: i64 }
@@ -126,7 +127,6 @@ function start {
           r14 key   : *Key
           r15 c     : u8
           rbp bits  : u64
-          rdx copy  : u64
           rbp n     : i64
 
     mov sum(4), x
@@ -169,10 +169,7 @@ function start {
 
     mov 40, bits
     mov 3, j
-    mov bits, copy              # shr changes what it shifts
-    shr j, copy
-    test 1, copy
-    jz { call print("bit ", j, " is on\n") }
+    if bit_test(bits, j) = 1 { call print("bit ", j, " is on\n") }
 
     mov 1, k
     mov grid[k], x
