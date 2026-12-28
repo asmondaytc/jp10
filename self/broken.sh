@@ -9,7 +9,8 @@
 # and compares it with ./jp10 on the test named: the listing, and the .s of a
 # program.  The two have to differ.  The copy as it is has to agree on every
 # test first, or a difference would say nothing.  A copy that does not build was
-# not tested: that is a failure, and never counts as caught.  Nor was one that a
+# not tested: that is a failure, and never counts as caught.  The same goes for a file that
+# check.j10 does not use, and for a program that a test makes of the copy's files.  Nor was one that a
 # time limit stopped, here or in the test: that may say only that the computer was busy.
 # It is not part of
 # self/test.sh: run it after changing a function named here, or its test.
@@ -1261,8 +1262,10 @@ assembly() {
 agree() {
     STOPPED=$PWD/$3/stopped
     SPENT=$PWD/$3/spent
-    export STOPPED SPENT
-    rm -f "$STOPPED" "$SPENT"
+    # (and in UNBUILT what they made of the files of the translator, and does not build)
+    UNBUILT=$PWD/$3/unbuilt
+    export STOPPED SPENT UNBUILT
+    rm -f "$STOPPED" "$SPENT" "$UNBUILT"
     if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ] || [ "$2" = loud ] || [ "$2" = wasc ] || [ "$2" = grid ] || [ "$2" = samples ] || [ "$2" = readmap ] || [ "$2" = report ] || [ "$2" = time ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
@@ -1330,7 +1333,8 @@ agree() {
     cmp -s "$3/c.s" "$3/j.s"
 }
 
-files="self/check.j10 self/guard.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/samples.j10 self/readmap.j10 self/report.j10 self/time.j10 self/first.sh"
+# (self/ftest.sh gives a file that is not in the translator)
+files="${BROKEN_FILES:-self/check.j10 self/guard.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/samples.j10 self/readmap.j10 self/report.j10 self/time.j10 self/first.sh}"
 
 if [ "${1:-}" = fit ]; then
     if [ -n "${2:-}" ]; then
@@ -1409,10 +1413,19 @@ if [ "${1:-}" = one ]; then
         # In one piece: other jobs write to the same file.
         printf '%s\n' "NOT TESTED  $test, $func: $old: the copy does not build
 $(sed 's/^/    /' "$here/built" | head -n 4)"
+    elif [ "$test" = first ] && ! sh -n "$here/first.sh" 2> "$here/built"; then
+        printf '%s\n' "NOT TESTED  $test, $func: $old: the copy is no shell script
+$(sed 's/^/    /' "$here/built" | head -n 4)"
+    elif [ "$test" != first ] && ! grep -q "^file [0-9]* [0-9]* [0-9a-f]* ${src#self/}\$" "$here/check.jplmap"; then
+        # What is not in the program was not built, so nobody knows whether it can be.
+        printf '%s\n' "NOT TESTED  $test, $func: $old: check.j10 does not use $src"
     else
         agree "$tr" "$test" "$here"
         same=$?
-        if [ -s "$here/stopped" ]; then
+        if [ -s "$here/unbuilt" ]; then
+            printf '%s\n' "NOT TESTED  $test, $func: $old: a program of its test does not build
+$(sed 's/^/    /' "$here/unbuilt" | head -n 5)"
+        elif [ -s "$here/stopped" ]; then
             printf '%s\n' "NOT TESTED  $test, $func: $old: a time limit stopped it
 $(sed 's/^/    timeout /' "$here/stopped" | head -n 4)"
         elif [ -n "$ends" ] && [ ! -s "$here/spent" ]; then

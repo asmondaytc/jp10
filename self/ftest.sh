@@ -8,7 +8,8 @@
 # not fit and one that does, and a run of five rows: a copy that does not build is
 # not tested, and not caught, and so is one that a time limit stops, or the limit on
 # its processor time when its row does not say 152; and a row that says 152 is missed
-# when its copy ends in another way.  Last,
+# when its copy ends in another way.  Then three more that are not built, though check.j10
+# is.  Last,
 # the number of jobs of self/jobs.sh.
 
 cd "$(dirname "$0")/.." || exit 2
@@ -62,6 +63,24 @@ got="$? $(grep -c '^caught   data, put_item' "$work/said") $(grep -c '^NOT TESTE
 if [ "$got" != "1 1 1 1 1 1 broken 5 caught 1 not tested 3 " ]; then
     echo "FAIL what broken.sh says of a copy that does not build, or that a limit stops: $got"
     cat "$work/said"
+    fail=1
+fi
+
+# Nothing is caught that was not built: not a script that is none, not a program that a test
+# makes of the copy's files (here a space keeps the test's own line out of it), and not a
+# file that check.j10 does not use.
+{
+    line first write_s 'cp "$d/check.s" self/check.s' 'if cp "$d/check.s" self/check.s'
+    line guard:mistaken start 'mov 1, pg.ready' 'mov 1, pg.ready '
+} > "$work/none"
+sh self/broken.sh run "$work/none" > "$work/said" 2>&1
+got="$? $(grep -c '^NOT TESTED  first, write_s: .*: the copy is no shell script$' "$work/said") $(grep -c '^NOT TESTED  guard:mistaken, start: .*: a program of its test does not build$' "$work/said") $(tail -n 3 "$work/said" | tr '\n' ' ')"
+line drive say 'inc bad' 'no such thing' > "$work/other"
+BROKEN_FILES=self/itable.j10 sh self/broken.sh run "$work/other" > "$work/said2" 2>&1
+got="$got $? $(grep -c '^NOT TESTED  drive, say: inc bad: check.j10 does not use self/itable.j10$' "$work/said2")"
+if [ "$got" != "1 1 1 broken 2 caught 0 not tested 2  1 1" ]; then
+    echo "FAIL broken.sh counts what was not built: $got"
+    cat "$work/said" "$work/said2"
     fail=1
 fi
 

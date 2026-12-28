@@ -1308,7 +1308,7 @@ function start {
     call leave(0)
 }
 END
-    ./jp10 build "$t/small/small.j10" > "$t/small/said" 2>&1 || { cat "$t/small/said"; exit 2; }
+    ./jp10 build "$t/small/small.j10" > "$t/small/said" 2>&1 || { unbuilt small.j10 "$t/small/said"; exit 2; }
     SMALL=$t/small/small
     "$SMALL" names > "$t/small/names"
 }
@@ -1583,7 +1583,12 @@ part_mistaken() {
         /if p0.is_c != 0 \{ call check_links\(lop\) \}/ { print "        call mistaken(0)" }
         /if got != 0 \{ call eprint\(got\) \}           # its warnings/ { print "        call mistaken(1)" }
     ' "$(dirname "$J")/check.j10" > "$t/copy/check.j10"
-    ./jp10 build "$t/copy/check.j10" > "$t/copy/said" 2>&1 || { is "the copy builds" "" "$(head -n 3 "$t/copy/said")"; return; }
+    # (three lines are looked for by their text: one that is not there is no copy to test)
+    [ "$(grep -c '^        call mistaken([012])$' "$t/copy/check.j10")" = 3 ] || echo "the three calls are not in it" > "$t/copy/said"
+    if [ -s "$t/copy/said" ] || ! ./jp10 build "$t/copy/check.j10" > "$t/copy/said" 2>&1; then
+        unbuilt "the copy with a mistake in it" "$t/copy/said" >> "$log"
+        return
+    fi
     M=$t/copy/check
     for n in 2 -1; do
         (

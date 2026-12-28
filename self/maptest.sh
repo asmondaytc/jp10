@@ -23,6 +23,7 @@ t=$(mktemp -d "$TMPDIR/map.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
 export TMPDIR="$t"
 fail=0
+. self/skip.sh
 n=0
 is() {      # WHAT WANT GOT
     n=$((n + 1))
@@ -593,9 +594,10 @@ function start {
     call exit(0)
 }
 END
-./jp10 build --check "$t/maps.j10" > "$t/built" 2>&1 && mv "$t/maps" "$t/checked"
-./jp10 build "$t/maps.j10" > "$t/built" 2>&1
-is "the program of this test builds without a warning" "" "$(grep -v ' notes\{0,1\}$' "$t/built")"
+./jp10 build --check "$t/maps.j10" > "$t/built" 2>&1 && mv "$t/maps" "$t/checked" || { unbuilt maps.j10 "$t/built"; exit 1; }
+./jp10 build "$t/maps.j10" > "$t/built" 2>&1 || { unbuilt maps.j10 "$t/built"; exit 1; }
+# (a warning says nothing of what a broken copy does)
+[ $# -ne 0 ] || is "the program of this test builds without a warning" "" "$(grep -v ' notes\{0,1\}$' "$t/built")"
 
 # ---- a map by hand ----
 # Loops in loops, one that begins where the one around it does, two that end together, and
@@ -740,7 +742,7 @@ cp "$t/maps.j10" "$t/real.j10"
 sed -i 's/^program maps/program real/' "$t/real.j10"
 for how in "" --check; do
     for tests in 0 1; do
-        JP10_TEST_BUILD=$tests ./jp10 build $how "$t/real.j10" > "$t/built" 2>&1 || cat "$t/built"
+        JP10_TEST_BUILD=$tests ./jp10 build $how "$t/real.j10" > "$t/built" 2>&1 || { unbuilt real.j10 "$t/built"; exit 1; }
         known "$t/real.jplmap" "a map with '$how' and test $tests"
         sed -n 3p "$t/real.jplmap" >> "$t/kinds"
     done
@@ -748,5 +750,5 @@ done
 is "all four kinds were there" "build plain,build test,build check,build check test," "$(tr '\n' ',' < "$t/kinds")"
 
 echo "maps $n"
-echo "skipped 0"
+echo "skipped $skipped"
 [ "$fail" -eq 0 ]

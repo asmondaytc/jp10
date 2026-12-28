@@ -22,6 +22,7 @@ t=$(mktemp -d "$TMPDIR/rep.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
 export TMPDIR="$t"
 fail=0
+. self/skip.sh
 n=0
 is() {      # WHAT WANT GOT
     n=$((n + 1))
@@ -188,9 +189,10 @@ function start {
     call exit(0)
 }
 END
-./jp10 build --check "$t/rep.j10" > "$t/built" 2>&1 && mv "$t/rep" "$t/checked"
-./jp10 build "$t/rep.j10" > "$t/built" 2>&1
-is "the program of this test builds without a word" "" "$(cat "$t/built")"
+./jp10 build --check "$t/rep.j10" > "$t/built" 2>&1 && mv "$t/rep" "$t/checked" || { unbuilt rep.j10 "$t/built"; exit 1; }
+./jp10 build "$t/rep.j10" > "$t/built" 2>&1 || { unbuilt rep.j10 "$t/built"; exit 1; }
+# (a warning says nothing of what a broken copy does)
+[ $# -ne 0 ] || is "the program of this test builds without a word" "" "$(cat "$t/built")"
 
 # ---- counts by hand ----
 # main.j10 has 27 lines, the last one empty and without an end of its own; side.j10 lies
@@ -592,5 +594,5 @@ is "in the map, a sample and the report" 3 "$(sort -u "$t/where" | grep -c .)"
 is "calls for memory refused ($refused): 30 or more" yes "$([ $refused -ge 30 ] && echo yes)"
 
 echo "reports $n"
-echo "skipped 0"
+echo "skipped $skipped"
 [ "$fail" -eq 0 ]

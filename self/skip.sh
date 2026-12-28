@@ -31,6 +31,15 @@ has() {     # TOOL WHAT
     return 1
 }
 
+# A program that a test makes of the translator's own files does not build.  Under
+# self/broken.sh that says nothing of the test: UNBUILT is a file, and the row is then not
+# tested, and never caught.
+unbuilt() {     # WHAT SAID
+    echo "FAIL $1 does not build"
+    head -n 4 "$2"
+    [ -z "${UNBUILT:-}" ] || { echo "$1"; head -n 4 "$2"; } >> "$UNBUILT"
+}
+
 not_root() {    # WHAT
     [ "$(id -u)" = 0 ] || return 0
     skip "$1" "a user other than root"

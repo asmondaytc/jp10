@@ -183,7 +183,7 @@ int main(int argc, char **argv)
 }
 END
 gcc -O1 -o "$t/ref" "$t/ref.c" || exit 2
-./jp10 build "$t/p/small.j10" > "$t/said" 2>&1 || { cat "$t/said"; exit 2; }
+./jp10 build "$t/p/small.j10" > "$t/said" 2>&1 || { unbuilt small.j10 "$t/said"; exit 2; }
 
 "$t/ref" texts > "$t/texts"
 "$t/ref" numbers < "$t/texts" > "$t/want"

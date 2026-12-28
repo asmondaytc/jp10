@@ -471,9 +471,10 @@ hand() {    # CASE WANT
     # With the heap in guard mode, which stops at the first byte past a piece.
     is "records by hand, --check: $1" "0 $2" "$("$t/checked" "$1" > "$t/said" 2>&1; echo "$? $(cat "$t/said")")"
 }
-./jp10 build --check "$t/ring.j10" > "$t/built" 2>&1 && mv "$t/ring" "$t/checked"
-./jp10 build "$t/ring.j10" > "$t/built" 2>&1
-is "the program of this test builds without a warning" "" "$(grep -v ' notes\{0,1\}$' "$t/built")"
+./jp10 build --check "$t/ring.j10" > "$t/built" 2>&1 && mv "$t/ring" "$t/checked" || { unbuilt ring.j10 "$t/built"; exit 1; }
+./jp10 build "$t/ring.j10" > "$t/built" 2>&1 || { unbuilt ring.j10 "$t/built"; exit 1; }
+# (a warning says nothing of what a broken copy does)
+[ $# -ne 0 ] || is "the program of this test builds without a warning" "" "$(grep -v ' notes\{0,1\}$' "$t/built")"
 hand kinds "lost 0 maps 0 read all
 at 401000 linux 0 tail 0
 no place, linux 1
