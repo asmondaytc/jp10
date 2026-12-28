@@ -42,14 +42,43 @@ export TMPDIR=self/scratch
 # both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive
 # is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, trap self/ttest.sh, elseif
 # self/etest.sh, calltest self/qtest.sh, notes self/ntest.sh, ask self/ktest.sh, upgrade
-# self/gtest.sh, deep self/xtest.sh, lists self/stest.sh, loud self/wtest.sh, and
-# wasc self/otest.sh.  guard:PART is that part of self/jtest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
-# self/scan.j10, self/users.j10, self/guard.j10 or
+# self/gtest.sh, deep self/xtest.sh, lists self/stest.sh, loud self/wtest.sh,
+# wasc self/otest.sh, and samples self/ztest.sh.  guard:PART is that part of self/jtest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
+# self/scan.j10, self/users.j10, self/guard.j10, self/samples.j10 or
 # self/header.j10.
 #
 # No row may name send_signal: a copy in which that function is broken could send a signal
 # to every process there is.  fit refuses one, and "run" too.
 rows() {
+    # The samples of jp10 time
+    row samples next_sample "if w = regs_ip { dec regs_ip }" ""
+    row samples next_sample "if w = 0 || s.n_maps = 0 {" "if w = 0 {"
+    row samples next_sample "if w = 0 || s.n_maps = 0 {" "if s.n_maps = 0 {"
+    row samples next_sample "mov head, page[TAIL]" ""
+    row samples next_sample "mov 1, s.in_linux" ""
+    row samples next_sample "mov 0, s.in_linux" ""
+    row samples next_sample "and MODE, top" ""
+    row samples next_sample "add w, s.lost" "mov w, s.lost"
+    row samples next_sample "add w, s.lost" "inc s.lost"
+    row samples next_sample "if size < 8 { trap }" "if size < 9 { trap }"
+    row samples next_sample "if size < 8 { trap }" ""
+    row samples word "and RING - 1, place" ""
+    row samples word "add after, place" ""
+    row samples keep_mapped "add one.from, w" ""
+    row samples keep_mapped "add 16, s.room" ""
+    row samples keep_mapped "add 16, s.room" "add 17, s.room"
+    row samples keep_mapped "inc s.n_maps" ""
+    row samples file_at "if at >= one.from && at < one.to { return }" "if at > one.from && at < one.to { return }"
+    row samples file_at "if at >= one.from && at < one.to { return }" "if at >= one.from && at <= one.to { return }"
+    row samples open_samples "if r = -EACCES || r = -EPERM {" "if r = -EACCES {"
+    row samples open_samples "or NO_KERNEL, counter.bits" ""
+    row samples open_samples "} else if r = -ENOENT || r = -EOPNOTSUPP || r = -ENODEV {" "} else if r = -ENOENT || r = -EOPNOTSUPP {"
+    row samples open_samples "mov 1, counter.kind" ""
+    row samples open_samples "mov 250000, counter.period" ""
+    row samples open_samples "mov r, s.fd" ""
+    row samples map_samples "if r < 0 && r > -4096 { return }" ""
+    row samples close_samples "mov ask munmap(page, ALL_OF_IT), _" ""
+    row samples close_samples "mov ask close(fd), _" ""
     # What cannot be written is reported
     row wasc number_of "if c != ' ' && (c < 9 || c > 13) { break }" "if c != ' ' && (c < 9 || c > 12) { break }"
     row wasc number_of "if c != ' ' && (c < 9 || c > 13) { break }" "if c != ' ' && (c < 8 || c > 13) { break }"
@@ -1019,7 +1048,7 @@ agree() {
     SPENT=$PWD/$3/spent
     export STOPPED SPENT
     rm -f "$STOPPED" "$SPENT"
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ] || [ "$2" = loud ] || [ "$2" = wasc ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ] || [ "$2" = loud ] || [ "$2" = wasc ] || [ "$2" = samples ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
@@ -1036,6 +1065,7 @@ agree() {
         [ "$2" != lists ] || t=self/stest.sh
         [ "$2" != loud ] || t=self/wtest.sh
         [ "$2" != wasc ] || t=self/otest.sh
+        [ "$2" != samples ] || t=self/ztest.sh
         # Only self/ttest.sh and self/gtest.sh read JP10_PART here.
         DTEST_FIRST=1 JP10_PART="0 24" timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
@@ -1079,7 +1109,7 @@ agree() {
     cmp -s "$3/c.s" "$3/j.s"
 }
 
-files="self/check.j10 self/guard.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/first.sh"
+files="self/check.j10 self/guard.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/samples.j10 self/first.sh"
 
 if [ "${1:-}" = fit ]; then
     if [ -n "${2:-}" ]; then
@@ -1107,7 +1137,7 @@ if [ "${1:-}" = fit ]; then
                 why = ""
                 if (func_of[i] == "send_signal") why = "no copy may have that one broken"
                 else if (test[i] ~ /^(152:)?guard:/) { if (!(name in part)) why = "self/jtest.sh has no part " name }
-                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|first)$/ && (getline line < t) < 0) why = "there is no test " t
+                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|first|samples)$/ && (getline line < t) < 0) why = "there is no test " t
                 if (why != "") ;
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if ((name == "first") != (func_of[i] in in_sh)) why = "the test first is for self/first.sh, and no other is"

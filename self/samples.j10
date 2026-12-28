@@ -1,0 +1,343 @@
+######################################################################
+##  samples.j10: samples of where a program is, from Linux
+######################################################################
+# docs/papers/profiler.md.  Linux writes a record for each sample into memory that
+# it shares with jp10, a ring: open_samples asks for it, and next_sample reads
+# one record after the other.  What an address means is for who calls.  A test
+# fills the ring by hand: self/ztest.sh.
+library samples
+use heap
+
+const   RING       = 524288            # bytes of records, 128 pages
+        ALL_OF_IT  = 528384            # and the page before them
+        HALF       = 262144
+        FIRST      = 512               # u64s into the memory: where the records begin
+        HEAD       = 128               # and in the page before: how far Linux has written
+        TAIL       = 129               # and how far jp10 has read
+        IS_LOST    = 2                 # PERF_RECORD_LOST
+        IS_SAMPLE  = 9                 # PERF_RECORD_SAMPLE
+        IS_MAPPED  = 10                # PERF_RECORD_MMAP2
+        MODE       = 7                 # in the header: whose code it was
+        IN_PROGRAM = 2
+        MAP_NAME   = 72                # where the name is in a mapped record
+        NO_KERNEL  = 0x20              # exclude_kernel
+        CLOEXEC    = 8                 # PERF_FLAG_FD_CLOEXEC
+        EPERM      = 1
+        ENOENT     = 2
+        EACCES     = 13
+        ENODEV     = 19
+        EOPNOTSUPP = 95
+
+        # What next_sample found
+        public NO_MORE   = 0           # all is read, for now
+        public AT_CODE   = 1           # a sample: at and in_linux say where
+        public NO_PLACE  = 2           # one of Linux, which does not say for which line
+        public NO_MEMORY = -1
+
+struct  Attr {                         # perf_event_attr, 96 bytes
+            kind:   u32
+            size:   u32
+            config: u64
+            period: u64
+            sample: u64
+            format: u64
+            bits:   u64
+            wake:   u32
+            point:  u32
+            more1:  u64
+            more2:  u64
+            branch: u64
+            wanted: u64                # registers of the program
+            deep:   u32
+            clock:  i32
+        }
+        public Mapped {                # a file of code in the program's memory
+            from: u64
+            to:   u64
+            name: *u8
+        }
+        public Samples {
+            page:     *u64             # the shared memory
+            tail:     u64              # how far it is read
+            at:       u64              # the address of the sample
+            lost:     u64              # how many Linux could not write
+            maps:     *Mapped
+            n_maps:   i64
+            room:     i64
+            in_linux: i64              # 1: the sample is of Linux, for the line at
+            clock:    i64              # 1: a clock, as there are no cycles
+            hidden:   i64              # 1: Linux's own time is not in it
+            fd:       i32
+            _pad:     u32
+        }
+
+data    counter : Attr = { size = sizeof(Attr), period = 1000000, sample = 0x1003, bits = 0x805101, wake = HALF, wanted = 0x104 }
+
+functions
+    # Counts for the process pid from its execve on.  0, or -errno.
+    public open_samples(rbx s: *Samples, rsi pid: i32)
+        returns rax r: i32
+        changes rcx, rdx, rsi, rdi, r8-r11, counter
+        asks    perf_event_open
+    # The memory for the records.  0, or -errno.
+    public map_samples(rbx s: *Samples)
+        returns rax r: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        asks    mmap
+    # Reads up to the next sample.  What was lost and mapped is noted on the way.
+    public next_sample(rbx s: *Samples)
+        returns rax what: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # The file an address is in, or 0: the one that came last.
+    public file_at(rbx s: reads *Samples, rsi at: u64)
+        returns rax one: *Mapped
+        changes rcx
+    public close_samples(rbx s: *Samples)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        asks    close, munmap
+    # 8 bytes of a record: how many after its place.  A place only grows, and over the
+    # end of the ring it goes on at its start.
+    word(rbx s: reads *Samples, rsi place: u64, rcx after: u64)
+        returns rax w: u64
+        changes rsi
+    keep_mapped(rbx s: *Samples, rsi place: u64, rdx size: u64)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+code
+function open_samples {
+    regs  r12 who  : i32
+          rdi a    : *Attr
+          rdi attr : *u8
+
+    preserve r12 {
+        mov pid, who
+        loop {
+            lea counter, a
+            mov a as *u8, attr
+            mov ask perf_event_open(attr, who, -1, -1, CLOEXEC), r
+            if r >= 0 { break }
+            if r = -EACCES || r = -EPERM {
+                if s.hidden != 0 { return }
+                mov 1, s.hidden        # again, without Linux's own time
+                or NO_KERNEL, counter.bits
+            } else if r = -ENOENT || r = -EOPNOTSUPP || r = -ENODEV {
+                if s.clock != 0 { return }
+                mov 1, s.clock         # again, with a clock of 0.25 ms
+                mov 1, counter.kind
+                mov 250000, counter.period
+            } else {
+                return
+            }
+        }
+        mov r, s.fd
+        mov 0, r
+    }
+}
+
+function map_samples {
+    regs  rdi none : *u8
+          r8  fd   : i32
+
+    mov 0, none
+    mov s.fd, fd
+    mov ask mmap(none, ALL_OF_IT, 3, 1, fd, 0), r
+    if r < 0 && r > -4096 { return }
+    mov r as *u64, s.page
+    mov 0, r
+}
+
+function word {
+    regs  rax p : *u64
+
+    add after, place
+    and RING - 1, place
+    shr 3, place
+    mov s.page, p
+    mov p[place + FIRST], w
+}
+
+function next_sample {
+    regs  r12 t    : u64               # the record
+          r13 top  : u64               # its first 8 bytes: kind, whose, size
+          r14 head : u64
+          rcx page : *u64
+          rdx size : u64
+          rdi kind : u64
+          r8  regs_ip : u64
+          rax w    : u64
+          rax yes  : i64
+
+    preserve r12-r14 {
+        mov s.page, page
+        mov page[HEAD], head           # before the records are read
+        loop {
+            mov s.tail, t
+            if t = head { break }
+            mov word(s, t, 0), top
+            mov top, size
+            shr 48, size
+            if size < 8 { trap }       # Linux writes none, and it would never end
+            add size, s.tail
+            mov top, kind
+            shl 32, kind
+            shr 32, kind
+            if kind = IS_SAMPLE {
+                shr 32, top
+                and MODE, top
+                mov 0, s.in_linux
+                if top = IN_PROGRAM {
+                    mov word(s, t, 8), w
+                    mov w, s.at
+                    mov AT_CODE, what
+                    return
+                }
+                # Linux's: the program's own registers say for which line.
+                mov 1, s.in_linux
+                mov word(s, t, 24), w
+                # There are none in some instants of a system call and at the program's end,
+                # and before its file is mapped they are still those of jp10.
+                if w = 0 || s.n_maps = 0 {
+                    mov NO_PLACE, what
+                    return
+                }
+                mov word(s, t, 40), regs_ip
+                mov word(s, t, 32), w
+                # A syscall leaves the address after it in rcx.
+                if w = regs_ip { dec regs_ip }
+                mov regs_ip, s.at
+                mov AT_CODE, what
+                return
+            } else if kind = IS_LOST {
+                mov word(s, t, 16), w
+                add w, s.lost
+            } else if kind = IS_MAPPED {
+                mov keep_mapped(s, t, size), yes
+                if yes = 0 {
+                    mov NO_MEMORY, what
+                    return
+                }
+            }
+        }
+        mov s.page, page
+        mov head, page[TAIL]           # after they were read: Linux may write there again
+        mov NO_MORE, what
+    }
+}
+
+function keep_mapped {
+    regs  r12 t    : u64
+          r13 left : u64
+          r14 name : *u64
+          r15 k    : u64
+          rbp one  : *Mapped
+          rax p    : *u8
+          rax w    : u64
+          rcx n    : i64
+          rdi old  : *u8
+          rsi want : i64
+          rdi need : i64
+
+    preserve rbp, r12-r15 {
+        mov place, t
+        mov size, left
+        if left < MAP_NAME + 8 { trap }        # its name has 8 bytes at least
+        sub MAP_NAME, left
+        mov s.n_maps, n
+        if n = s.room {
+            mov n, want
+            add 16, want
+            imul sizeof(Mapped), want
+            mov s.maps as *u8, old
+            if old = 0 {
+                mov heap_alloc(want), p
+            } else {
+                mov heap_resize(old, want), p
+            }
+            if p = 0 {
+                mov 0, yes
+                return
+            }
+            mov p as *Mapped, s.maps
+            add 16, s.room
+        }
+        mov left as i64, need
+        mov heap_alloc(need), p
+        if p = 0 {
+            mov 0, yes
+            return
+        }
+        mov p as *u64, name
+        mov s.n_maps, n
+        imul sizeof(Mapped), n
+        mov s.maps, one
+        add n, one
+        mov p, one.name
+        mov word(s, t, 16), w
+        mov w, one.from
+        mov word(s, t, 24), w
+        add one.from, w
+        mov w, one.to
+        shr 3, left
+        add MAP_NAME, t
+        mov 0, k
+        loop {
+            mov word(s, t, 0), w
+            add 8, t
+            mov w, name[k]
+            inc k
+            cmp left, k
+        } jb
+        inc s.n_maps
+        mov 1, yes
+    }
+}
+
+function file_at {
+    regs  rcx n : i64
+
+    mov s.n_maps, n
+    imul sizeof(Mapped), n
+    mov s.maps, one
+    add n, one
+    mov s.n_maps, n
+    loop {
+        if n = 0 { break }
+        dec n
+        sub sizeof(Mapped), one
+        if at >= one.from && at < one.to { return }
+    }
+    mov 0, one
+}
+
+function close_samples {
+    regs  r12 k    : i64
+          rdi fd   : i32
+          rdi page : *u8
+          rdi p    : *u8
+          rax one  : *Mapped
+
+    preserve r12 {
+        if s.page != 0 {
+            mov s.page as *u8, page
+            mov ask munmap(page, ALL_OF_IT), _
+            mov 0, s.page
+        }
+        mov s.fd, fd
+        mov ask close(fd), _
+        mov s.n_maps, k
+        loop {
+            if k = 0 { break }
+            dec k
+            mov s.maps, one
+            lea one[k], one via rcx
+            mov one.name, p
+            call heap_free(p)
+        }
+        mov s.maps as *u8, p
+        if p != 0 { call heap_free(p) }
+        mov 0, s.maps
+        mov 0, s.n_maps
+        mov 0, s.room
+    }
+}
