@@ -163,13 +163,16 @@ part_header() {
 }
 
 # ---- 4. signals --------------------------------------------------------------------------
-# hit SIGNAL TO: at 50 moments over a build, to the guardian or to its group
+# hit SIGNAL TO [time]: at 50 moments over a build, to the guardian or to its group; with
+# time over jp10 time, whose program is there by the last ones
 hit() {
     sig=$1; to=$2; many=0
+    do=${3:-build}; done=0
+    [ $do = build ] || done=5
     for k in $(seq 1 50); do
         rm -f good good.jplmap pid left
         # shellcheck disable=SC2086
-        "$NOREAP" left $calm sh -c "$numbered" sh setsid "$J" build good.j10 > out 2>&1 &
+        "$NOREAP" left $calm sh -c "$numbered" sh setsid "$J" $do good.j10 > out 2>&1 &
         job=$!
         until_true [ -s pid ]
         read -r who < pid
@@ -179,12 +182,14 @@ hit() {
         wait $job
         s=$?
         case "$s $(state good) $(cat left)" in
-            "0 new ") ;;
+            "$done new ") ;;
             "$((128 + $(number "$sig"))) none "|"$((128 + $(number "$sig"))) none"|"$((128 + $(number "$sig"))) new ") many=$((many + 1)) ;;
-            *) is "$sig to $to, moment $k" "$((128 + $(number "$sig"))) and nothing left" "$s $(state good) $(cat left)" ;;
+            *) is "$do, $sig to $to, moment $k" "$((128 + $(number "$sig"))) and nothing left" "$s $(state good) $(cat left)" ;;
         esac
+        # (a program that is not there has not run)
+        [ $do = build ] || [ "$(state good)" != none ] || is "$do, $sig to $to, moment $k: it is not run" 0 "$(grep -c 'it runs' out)"
     done
-    is "$sig to $to at 50 moments: enough of them came in time" 1 "$([ $many -gt 9 ] && echo 1)"
+    is "$do, $sig to $to at 50 moments: enough of them came in time" 1 "$([ $many -gt 9 ] && echo 1)"
 }
 part_moments() {
     for sig in HUP INT QUIT PIPE TERM; do
@@ -1474,7 +1479,7 @@ owned() {
     s=$?
     if [ "$1" = 0700 ]; then
         want="0 new"
-        [ "$2" != run ] || want="5 new"
+        [ "$2" = build ] || want="5 new"
         is "another owner, a private TMPDIR: $2" "$want" "$s $(state good)"
         return
     fi
@@ -1489,7 +1494,7 @@ part_taken() {
     has strace "names that are taken, and other owners" || return
     small_program
     for mode in 0700 0777 0770; do
-        for what in build run; do (place "o$mode$what"; owned $mode $what) & done
+        for what in build run time; do (place "o$mode$what"; owned $mode $what) & done
     done
     (
         # A link is removed before anything there is opened, so only the call itself shows
@@ -1586,6 +1591,9 @@ part_mistaken() {
             WRONG_READY=$n "$M" run good.j10 > out 2>&1
             is "ready is $n: the program is not run" "1 $(no good)" "$? $(cat out)"
             is "ready is $n: the rest" new "$(state good)"
+            rm -f good good.jplmap
+            WRONG_READY=$n "$M" time good.j10 > out 2>&1
+            is "ready is $n: the program of time is not run" "1 $(no good)" "$? $(cat out)"
         ) &
     done
     (
@@ -1804,7 +1812,9 @@ ours() {
 }
 
 # session NAME WANT STEPS...: typed into bash in a terminal of its own, for both.  WANT is what is
-# seen in the end, the lines that begin as below; both have to show it.
+# seen in the end, the lines that begin as below; both have to show it.  With only=j it is for
+# the one in JP10 alone, as jp10 time is there only.
+only=
 session() {
     name=$1; want=$2
     shift 2
@@ -1816,14 +1826,14 @@ ps -t "$(tty | sed 's|/dev/||')" -o pgid=,stat=,comm= |
     awk '$3 !~ /^(bash|states|ps|awk|sed|tty)$/ { g[$1]; s = s " " $3 ":" substr($2, 1, 1) } END { for (k in g) n++; print "here" s " groups " n + 0 }'
 END
     chmod +x states
-    for tr in c j; do
+    for tr in ${only:-c j}; do
         cp states $tr/
         (
             cd $tr || exit
             PS1='ready ' HISTFILE=/dev/null TMPDIR=$PWD/tmp $calm "$PTYRUN" raw ../script /bin/bash --norc --noprofile -i > ended 2>&1
             s=$?
             # without the codes for the screen; what is typed comes back too, after a prompt
-            tr -d '\r' < raw | sed "s/$(printf '\033')\\[[?0-9;]*[a-zA-Z]//g" | grep -aE '^(end |here |got |water|asks|in all )' | uniq | tr '\n' ';' > seen
+            tr -d '\r' < raw | sed "s/$(printf '\033')\\[[?0-9;]*[a-zA-Z]//g" | sed 's/^.*what ran for .*/what ran/' | grep -aE '^(end |here |got |water|asks|in all |what ran)' | uniq | tr '\n' ';' > seen
             echo "$s $(grep settings ended) $(ls tmp)" >> seen
         ) &
     done
@@ -1831,7 +1841,7 @@ END
     # Some shells, dash too, end with 130 when Ctrl+C came while they waited, whatever the
     # program ended with; others give its own status.
     case $want in *"end ANY"*) want="${want%ANY*}$(tr ';' '\n' < c/seen | sed -n 's/^end //p')${want#*ANY}" ;; esac
-    is "run in a terminal, $name, jp10 in C" "$want;0 settings same " "$(cat c/seen)"
+    [ -n "$only" ] || is "run in a terminal, $name, jp10 in C" "$want;0 settings same " "$(cat c/seen)"
     is "run in a terminal, $name" "$want;0 settings same " "$(cat j/seen)"
 }
 part_terminal() {
@@ -2030,8 +2040,99 @@ part_run() {
     wait
 }
 
+# ---- jp10 time (docs/papers/profiler.md, "The JP10 side", 5, 6 and 13) ------------------------------------
+# The build is that of run, and the guardian too.
+part_time() {
+    (place y1; stops time 0 time good.j10) &
+    for sig in HUP INT QUIT PIPE TERM; do
+        for to in one group; do (place "y$sig$to"; hit $sig $to time) & done
+    done
+    wait
+}
+# may_count WHAT: samples can be taken here, or it is a skip
+may_count() {
+    place may
+    "$J" time good.j10 > out 2> err
+    grep -q 'does not let you take samples\|cannot take samples' err || return 0
+    skip "$1" "leave to count cycles: /proc/sys/kernel/perf_event_paranoid at most 1"
+    return 1
+}
+# as_run WHAT: what.sh under jp10 run and under jp10 time, with $before in front: the same input,
+# output, messages, status and what is left; and then the report
+as_run() {
+    for how in run time; do
+        (
+            cd j || exit
+            # shellcheck disable=SC2086
+            echo "typed in" | TMPDIR=$PWD/tmp $before ./jp10 $how what.j10 "a b" "it's" '$HOME' > said.$how 2> err.$how
+            echo "$? $(ls tmp)" >> said.$how
+        )
+    done
+    is "time: $1" "$(cat j/said.run j/err.run)" "$(cat j/said.time; sed '/^what ran for .* samples\{0,1\}, one for each /,$d' j/err.time)"
+    is "time: $1: it ran, and there is a report" "here 1" "$(head -n 1 j/said.time) $(grep -c '^what ran for .* samples\{0,1\}, one for each ' j/err.time)"
+}
+part_timed() {
+    may_count "the program of jp10 time: signals, a terminal, and what it leaves" || return
+    (place y1; with_script 'echo here; read -r one; echo "$one"; echo to err >&2; env | grep -v "^PWD\|^OLDPWD\|^TMPDIR\|^_=" | sort; exit 9'; before=; ONLY_HERE="a = b" as_run "input, output, messages and the environment"; is "time: the environment" 1 "$(grep -c '^ONLY_HERE=a = b$' j/said.time)") &
+    n=0
+    for before in "$calm" "env --ignore-signal=INT" "env --ignore-signal=QUIT" "env --ignore-signal=INT,QUIT,PIPE,HUP,TERM" \
+        "env JP10_NO_GUARD=1"; do
+        n=$((n + 1))
+        (place "ys$n"; with_script 'echo here; exec grep "^Sig[BI]" /proc/self/status'; as_run "signals as they were: $before") &
+        # its files are the three it had, and no pipe or counter of jp10's
+        (place "yf$n"; with_script 'echo here; ls /proc/self/fd | wc -l'; as_run "the open files: $before") &
+    done
+    before=
+    (
+        # What is held back stays so.  (The shell of jp10 run lets it through, so this is
+        # held against the program by itself.)
+        place yb
+        with_script 'echo here; exec grep "^Sig[BI]" /proc/self/status'
+        cd j || exit
+        "$C" build what.j10
+        env --block-signal=INT,TERM,PIPE ./what > alone
+        is "time: some are held back from the start" 1 "$(grep -c '^SigBlk:.*5002$' alone)"
+        for guard in "" JP10_NO_GUARD=1; do
+            # shellcheck disable=SC2086
+            is "time: signals held back, $guard" "$(cat alone)" "$(env --block-signal=INT,TERM,PIPE $guard ./jp10 time what.j10 2> err)"
+        done
+    ) &
+    asks='echo asks; while read -r one; do echo "got $one"; done; exit 7'
+    up='send ./jp10 time what.j10\r
+expect asks
+wait 200'
+    end='expect ready
+send echo "end $?"\r
+expect end 
+expect ready
+send ./states\r
+expect groups 
+expect ready'
+    (place yt1; only=j; with_script "$asks"; session "time, Ctrl+C" "asks;what ran;end 130;here groups 0" "$up" 'send \x03' "$end") &
+    (place yt2; only=j; with_script "$asks"; session "time, Ctrl+\\" "asks;what ran;end 131;here groups 0" "$up" 'send \x1c' "$end") &
+    (place yt3; only=j; with_script "$asks"; session "time, to its end" "asks;got one line;what ran;end 7;here groups 0" "$up" 'send one line\r' 'expect got one line' 'send \x04' "$end") &
+    (
+        # what the program leaves runs on, and nobody waits for it
+        place yleft
+        with_script '(sh -c '\''echo $$ > left; exec sleep 60'\'' > /dev/null 2>&1 &)' \
+            'while [ ! -s left ]; do sleep 0.01; done' 'date +%s%N > ended' 'exit 3'
+        cd j || exit
+        for guard in "" JP10_NO_GUARD=1; do
+            rm -f left ended
+            # shellcheck disable=SC2086
+            TMPDIR=$PWD/tmp env $guard ./jp10 time what.j10 > said 2> err
+            s=$?
+            late=$(($(now) - $(cat ended) / 1000000))
+            [ $late -lt 1000 ] || s="$s, $late ms after it"
+            is "time, and it leaves one, $guard" "3 on 1 " "$s $(runs "$(cat left)" && echo on) $(grep -c '^what ran for ' err) $(ls tmp)"
+            kill -KILL "$(cat left)"
+        done
+    ) &
+    wait
+}
+
 # ---- the parts ---------------------------------------------------------------------------
-PARTS="stops header moments two leaves before early start closed keys refused page taken mistaken lost alone terminal pipe run"
+PARTS="stops header moments two leaves before early start closed keys refused page taken mistaken lost alone terminal pipe run time timed"
 run=$PARTS
 if [ -n "${2:-}" ]; then
     run=$2

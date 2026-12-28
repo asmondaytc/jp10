@@ -37,6 +37,7 @@ const   SIGINT      = 2
         public TO_HEADER = 3
         public TO_AGAIN = 4
         public TO_USERS = 5
+        public TO_TIME  = 6
         SYMTAB      = 2                # SHT_SYMTAB
         STT_FILE    = 4
         NOTES       = 12               # lines at the top of a description file
@@ -111,6 +112,9 @@ functions
     # Where the environment is: after the arguments and their 0.  First of all.
     public keep_environment(rdi argc: i64, rsi argv: **u8)
         changes rax, environment
+    public the_environment()           # for execve
+        returns rax list: **u8
+        uses    environment
     # What NAME is set to in the environment, or 0.  The first one counts.
     public env_text(rdi name: reads *u8)
         returns rax value: *u8
@@ -308,6 +312,10 @@ function begins {
 
 # The path as a message shows it. A built-in library is lib/NAME.j10
 # wherever that folder is.
+function the_environment {
+    mov environment, list
+}
+
 function env_text {
     regs  rcx list : **u8
           rsi one  : *u8
@@ -811,7 +819,7 @@ function start_guard {
         if to = TO_USERS { lea kind_users, kind }
         mov joined("jp10-", kind, "-XXXXXX", "", ""), got
         mov got, removable.folder
-        if to = TO_RUN { mov 1, removable.runs }
+        if to = TO_RUN || to = TO_TIME { mov 1, removable.runs }
 
         mov -1, removable.dir_fd
         if path != 0 {

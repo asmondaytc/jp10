@@ -28,6 +28,7 @@ mkdir "$TMPDIR" "$D/w"
 cases=0
 fail=0
 . self/skip.sh
+. self/without.sh
 # What same runs with: the folder, settings for env, and standard input.
 IN=$PWD
 E=
@@ -54,6 +55,8 @@ one() {
     echo "status $ended" >> "$D/$n.out"
     # Its own folder has another name each time.
     sed 's/jp10-build-[A-Za-z0-9]*/jp10-build-X/g' "$D/$n.raw" > "$D/$n.err"
+    # (the words of jp10 time, which ./jp10 does not have)
+    [ $n = c ] || { sed "$without_time" "$D/$n.err" > "$D/$n.raw"; cp "$D/$n.raw" "$D/$n.err"; }
     rm -f "$D/$n.made"
     if [ -n "$MADE" ] && [ -f "$MADE" ]; then cp "$MADE" "$D/$n.made"; else : > "$D/$n.made"; fi
     # Without a guardian (JP10_NO_GUARD=1) the folder of a build that was stopped is there.

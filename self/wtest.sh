@@ -36,6 +36,7 @@ is() {      # WHAT WANT GOT
 # tests/loudcheck.sh tests what the usage has, so it gets a usage without them; it names
 # what it leaves out, and that has to be these and no more.
 later="learn"
+# (jp10 time writes nothing to standard output: self/timetest.sh has what it cannot write)
 for name in $later; do
     said=$("$tr" $name 2>&1)
     is "jp10 $name, which is not here yet" "2 jp10: error: the JP10 translator has no $name yet
@@ -44,7 +45,7 @@ done
 cat > "$t/jp10" << END
 #!/bin/sh
 [ \$# = 0 ] || exec "$tr" "\$@"
-"$tr" 2>&1 | grep -v 'jp10 learn ' >&2
+"$tr" 2>&1 | grep -v 'jp10 learn \|jp10 time ' >&2
 exit 2
 END
 chmod +x "$t/jp10"

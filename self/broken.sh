@@ -44,13 +44,63 @@ export TMPDIR=self/scratch
 # self/etest.sh, calltest self/qtest.sh, notes self/ntest.sh, ask self/ktest.sh, upgrade
 # self/gtest.sh, deep self/xtest.sh, lists self/stest.sh, loud self/wtest.sh,
 # wasc self/otest.sh, samples self/ztest.sh, readmap self/maptest.sh,
-# and report self/reptest.sh.  grid is a ninth of self/grid.sh.  guard:PART is that part of self/jtest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
-# self/scan.j10, self/users.j10, self/guard.j10, self/samples.j10, self/readmap.j10, self/report.j10 or
-# self/header.j10.
+# report self/reptest.sh, and time self/timetest.sh.  grid is a ninth of self/grid.sh.  guard:PART is that part of self/jtest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
+# self/scan.j10, self/users.j10, self/guard.j10, self/samples.j10, self/readmap.j10, self/report.j10,
+# self/time.j10, self/linemap.j10 or self/header.j10.
 #
 # No row may name send_signal: a copy in which that function is broken could send a signal
 # to every process there is.  fit refuses one, and "run" too.
 rows() {
+    # jp10 time: starting the program, and what it needs for that
+    row time get_map 'if st = -ENOMEM { call no_memory() }' ''
+    row time get_map 'if st = BAD_MAP {' 'if st = 99 {'
+    row time get_map 'if yes = -ENOMEM { call no_memory() }' ''
+    row time get_map 'if yes != 1 {' 'if yes = 99 {'
+    row time has_id 'if yes != -12 { mov 0, yes }' 'mov 0, yes'
+    row time has_id 'if at != 0 && head.size = ID_AT + ID_SIZE {' 'if at = 0 {'
+    row time has_id 'add 2, k' ''
+    row time has_id 'cmp ID_SIZE, i' 'cmp ID_SIZE - 1, i'
+    row time start_it 'mov start_[1], fd                  # the child'"'"'s own copy' 'mov -1, fd'
+    row time start_it 'mov 0, list[k + 1]' ''
+    row time start_it 'mov joined("./", base, "", "", ""), c' 'mov joined("", base, "", "", ""), c'
+    row time start_it 'if k = 4 {' 'if k = 5 {'
+    row time become 'if got != 1 { ask exit_group(127) }' ''
+    row time no_samples 'if n > 2 {' 'if n > 3 {'
+    row time no_samples 'if n > 2 {' 'if n > 1 {'
+    row time no_samples 'if e = -EPERM || e = -EACCES {' 'if e = -EPERM {'
+    row time no_samples 'if e = -EPERM || e = -EACCES {' 'if e = -EACCES {'
+    row guard:timed become 'call set_mask(SETMASK, mask)' 'mov 0, mask'
+    row guard:timed start_it 'mov SIG_IGN, act.handler' 'mov 0, act.handler'
+    row guard:timed start_it 'mov ask rt_sigaction(SIGQUIT,' 'mov ask rt_sigaction(SIGINT,'
+    row guard:timed start_it 'mov ask rt_sigaction(SIGINT,' 'mov ask rt_sigaction(SIGQUIT,'
+    # What it takes while the program runs
+    row time follow_program 'call wait_for_it(WNOHANG)' ''
+    row time follow_program 'if ended = 0 { call wait_for_it(0) }' ''
+    row time take_samples 'if what = NO_MEMORY {' 'if what = 99 {'
+    row time take_samples 'if e < 0 {' 'if e = 99 {'
+    row time take_samples 'call add_no_line(rep)' ''
+    row time take_samples 'mov s.in_linux, in_l' 'mov 0, in_l'
+    row time take_samples 'if one != 0 { mov one.name, file }' ''
+    # Its times, what is said of them, and its status
+    row time time_program 'add used.system[0], ns' ''
+    row time time_program 'imul 1000000, ns' 'imul 1000, ns'
+    row time time_program 'add used.user[1], ns' ''
+    row time time_program 'mov s.lost as i64, ns' 'mov 0, ns'
+    row time time_program 'mov s.clock, ns' 'mov 0, ns'
+    row time time_program 'mov s.hidden, ns' 'mov 0, ns'
+    row time time_program 'if r.hidden != 0 {' 'if r.hidden = 99 {'
+    row time time_program 'if no_room != 0 { call no_memory() }' ''
+    row time time_program 'if e = -ENOMEM { call no_memory() }' ''
+    row time time_program 'mov all, r.whole' ''
+    row time time_program 'add 128, w' ''
+    row time time_program 'sar 8, w' ''
+    # The command line, and the guardian
+    row time start 'if whole = 0 {' 'if whole = 99 {'
+    row time start 'if check_on != 0 { break }' ''
+    row time start 'if runs = 0 {                      # what runs gets' 'if runs != 99 {                      # what runs gets'
+    row time start 'if argc >= 4 && runs != 2 {' 'if argc >= 4 {'
+    row guard:mistaken start 'if runs = 2 { mov TO_TIME, way }' 'if runs = 2 { mov TO_BUILD, way }'
+    row guard:mistaken start_guard 'if to = TO_RUN || to = TO_TIME {' 'if to = TO_RUN {'
     # The report of jp10 time
     row report is_part 'if count >= r.total && count > 0 { mov 1, yes }' 'if count > r.total && count > 0 { mov 1, yes }'
     row report is_part 'if count >= r.total && count > 0 { mov 1, yes }' 'mov 1, yes'
@@ -636,7 +686,7 @@ rows() {
     row notes name_returned 'if ent.reg = regn { mov 1, ent.is_used }' 'mov 1, ent.is_used'
     row notes start 'if nnotes > 1 { call eprint(nnotes, " notes\n") }' 'if nnotes > 1 { call print(nnotes, " notes\n") }'
     row notes start 'if nnotes = 1 { call eprint("1 note\n") }' 'if nnotes = 1 { call eprint("1 notes\n") }'
-    row notes start 'if y = 0 { call take_notes(prog) }' ''
+    row notes start 'if runs = 0 { call take_notes(prog) }' ''
     # The note on asm blocks: nested ones, own libraries, those of JP10, 20 places, no error
     row notes asm_in_block 'lea s.other, inner' 'lea s.body, inner'
     row notes asm_in_block 'if nasm <= PLACES_NAMED {' 'if nasm < PLACES_NAMED {'
@@ -1202,7 +1252,7 @@ agree() {
     SPENT=$PWD/$3/spent
     export STOPPED SPENT
     rm -f "$STOPPED" "$SPENT"
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ] || [ "$2" = loud ] || [ "$2" = wasc ] || [ "$2" = grid ] || [ "$2" = samples ] || [ "$2" = readmap ] || [ "$2" = report ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ] || [ "$2" = loud ] || [ "$2" = wasc ] || [ "$2" = grid ] || [ "$2" = samples ] || [ "$2" = readmap ] || [ "$2" = report ] || [ "$2" = time ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
@@ -1222,6 +1272,7 @@ agree() {
         [ "$2" != samples ] || t=self/ztest.sh
         [ "$2" != readmap ] || t=self/maptest.sh
         [ "$2" != report ] || t=self/reptest.sh
+        [ "$2" != time ] || t=self/timetest.sh
         part="0 24"
         # (part 0 of the grid tests the table too, and that is not what is broken here)
         [ "$2" != grid ] || t=self/grid.sh part="1 9"
@@ -1268,7 +1319,7 @@ agree() {
     cmp -s "$3/c.s" "$3/j.s"
 }
 
-files="self/check.j10 self/guard.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/samples.j10 self/readmap.j10 self/report.j10 self/first.sh"
+files="self/check.j10 self/guard.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/samples.j10 self/readmap.j10 self/report.j10 self/time.j10 self/first.sh"
 
 if [ "${1:-}" = fit ]; then
     if [ -n "${2:-}" ]; then
@@ -1296,7 +1347,7 @@ if [ "${1:-}" = fit ]; then
                 why = ""
                 if (func_of[i] == "send_signal") why = "no copy may have that one broken"
                 else if (test[i] ~ /^(152:)?guard:/) { if (!(name in part)) why = "self/jtest.sh has no part " name }
-                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|grid|first|samples|readmap|report)$/ && (getline line < t) < 0) why = "there is no test " t
+                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|grid|first|samples|readmap|report|time)$/ && (getline line < t) < 0) why = "there is no test " t
                 if (why != "") ;
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if ((name == "first") != (func_of[i] in in_sh)) why = "the test first is for self/first.sh, and no other is"

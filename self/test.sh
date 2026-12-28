@@ -9,7 +9,7 @@
 # self/utest.sh, self/htest.sh, self/ftest.sh, self/mtest.sh, self/ltest.sh,
 # self/vtest.sh, self/etest.sh, self/qtest.sh, self/ntest.sh, self/ktest.sh,
 # self/xtest.sh, self/btest.sh, self/stest.sh, self/wtest.sh, self/otest.sh, self/ytest.sh, self/ztest.sh,
-# self/maptest.sh, self/reptest.sh,
+# self/maptest.sh, self/reptest.sh, self/timetest.sh,
 # self/jtest.sh, self/gtest.sh, self/grid.sh,
 # self/ttest.sh, self/ctest.sh and self/atest.sh.  The last five take their files in
 # parts, and JP10_JOBS parts run at once: 4 if not set, and fewer when there is little
@@ -29,7 +29,7 @@ CPARTS=24
 APARTS=24
 TPARTS=6
 GPARTS=4
-JPARTS=19
+JPARTS=21
 IPARTS=4
 
 # Once, here: the parts read self/check while others run.
@@ -77,6 +77,7 @@ export parts
     echo "ztest 0 1"
     echo "maptest 0 1"
     echo "reptest 0 1"
+    echo "timetest 0 1"
     k=0
     while [ "$k" -lt "$JPARTS" ]; do
         echo "jtest $k $JPARTS"
@@ -190,6 +191,8 @@ echo "the line map, read"
 report maptest 1
 echo "the report of jp10 time"
 report reptest 1
+echo "jp10 time"
+report timetest 1
 echo "the guardian"
 report jtest "$JPARTS"
 echo "self/check builds itself"

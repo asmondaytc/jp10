@@ -35,6 +35,9 @@ if [ "${1:-}" = --one ]; then
         (cd w && find . -type f -exec cksum {} + | sort -k 3) >> "$n.out"
         sed 's/jp10-build-[A-Za-z0-9]*/jp10-build-X/g' "$n.err" >> "$n.out"
     done
+    # (the words of jp10 time, which ./jp10 does not have)
+    . "$top/self/without.sh"
+    sed "$without_time" check.out > check.same && mv check.same check.out
     if ! cmp -s jp10.out check.out; then
         echo "differs $2"
     else

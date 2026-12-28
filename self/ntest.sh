@@ -21,6 +21,7 @@ if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
 fi
 unset JP10_TEST_BUILD
 
+. self/without.sh
 t=$(mktemp -d "$TMPDIR/n.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
 n=0
@@ -41,7 +42,9 @@ on() {
     cs=$?
     "$tr" "$@" > "$t/j.out" 2> "$t/j.err"
     js=$?
-    { [ $cs = $js ] && cmp -s "$t/c.out" "$t/j.out" && cmp -s "$t/c.err" "$t/j.err"; } || {
+    # (the words of jp10 time, which ./jp10 does not have)
+    sed "$without_time" "$t/j.err" > "$t/j.same"
+    { [ $cs = $js ] && cmp -s "$t/c.out" "$t/j.out" && cmp -s "$t/c.err" "$t/j.same"; } || {
         echo "FAIL ./jp10 $* is another: status $cs and $js"
         diff "$t/c.out" "$t/j.out" | head -n 4
         diff "$t/c.err" "$t/j.err" | head -n 4
@@ -651,7 +654,7 @@ for name in none.j10 p.c .; do
 done
 on "$tr" notes --check p.j10 > "$t/out" 2> "$t/err"
 is "--check: status" 1 $?
-is "--check" "jp10: error: --check works with build, run, asm and asks, not notes
+is "--check" "jp10: error: --check works with build, run, asm, asks and time, not notes
     Write it as: jp10 build --check FILE" "$(cat "$t/err")"
 for words in "" "p.j10 p.j10"; do
     on "$tr" notes $words > "$t/out" 2> "$t/err"
@@ -774,8 +777,9 @@ done
 # ---- main's own tests; self/ntest.sh takes things out by itself, above
 
 cd "$root" || exit 2
+without_time "$tr" "$t/as_main"
 for part in kinds count mistakes found; do
-    is "tests/notescheck.sh $part" "0 " "$(sh tests/notescheck.sh "$tr" "$t/main" $part 2>&1; echo "$? ")"
+    is "tests/notescheck.sh $part" "0 " "$(sh tests/notescheck.sh "$t/as_main" "$t/main" $part 2>&1; echo "$? ")"
 done
 # (the note on asm blocks: that one looks for lib/ beside the translator)
 mkdir "$t/beside" && ln -s "$root/lib" "$t/beside/lib" && ln -s "$tr" "$t/beside/jp10"

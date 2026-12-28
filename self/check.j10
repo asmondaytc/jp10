@@ -45,6 +45,10 @@ use linemap
 use users
 use header
 use sort
+use samples
+use readmap
+use report
+use time
 
 const   REG_NONE = -1
         RAX = 0
@@ -889,7 +893,7 @@ text    t_dotj = ".j10"
         t_fnword = "function"
         t_cword = "c"
         t_cbword = "callback"
-        t_cmd_usage = "usage: jp10 build FILE   translate, assemble and link\n       jp10 run FILE     build, then run; arguments after FILE go to it\n       jp10 asm FILE     show each source line with its assembly\n       jp10 check FILE   report mistakes without building\n       for the editor: jp10 regs FILE [LINE], jp10 names FILE,\n       jp10 where FILE LINE NAME\n       jp10 header NAME HEADER [PKG]   a description file for a C library\n       jp10 header --again FILE        that file again, for the version installed\n       jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used\n       jp10 public LIBRARY                      a library's public declarations\n       jp10 notes FILE                         what the program has and does not need\n"
+        t_cmd_usage = "usage: jp10 build FILE   translate, assemble and link\n       jp10 run FILE     build, then run; arguments after FILE go to it\n       jp10 time FILE    build, run, and show where the time went, line by line\n       jp10 asm FILE     show each source line with its assembly\n       jp10 check FILE   report mistakes without building\n       for the editor: jp10 regs FILE [LINE], jp10 names FILE,\n       jp10 where FILE LINE NAME\n       jp10 header NAME HEADER [PKG]   a description file for a C library\n       jp10 header --again FILE        that file again, for the version installed\n       jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used\n       jp10 public LIBRARY                      a library's public declarations\n       jp10 notes FILE                         what the program has and does not need\n"
         t_usage_asks = "       jp10 upgrade FILE                       write ask for the system calls in it\n       jp10 asks [--check] FILE                all a program may ask the kernel for\n       jp10 instructions                       the words of JP10, for programs to read\n"
         t_usage_rest = "       jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled\n                         it, in JP10; OPTIONS go to gcc\n       jp10 --version    which JP10 this is\n       build, run and asm take --check before FILE: tests while it runs\n"
         t_result = "the result"
@@ -41875,6 +41879,8 @@ function start {
           built : i64
           guarded : i64
           shown0 : reads *u8
+          runs : i64                   # 1: jp10 run, 2: jp10 time
+          whole : i64                  # jp10 time --all
 
     call hold_closed()
     call keep_environment(argc, argv)
@@ -42012,16 +42018,43 @@ function start {
         call where_report(prog, line, argv[k + 2])
         call leave(0)
     }
-    # build, run, asm and check
+    # build, run, time, asm and check
     mov 2, first
-    if argc >= 4 {
+    mov 0, whole
+    mov 0, runs
+    mov eq(cmd, "run"), y
+    if y != 0 { mov 1, runs }
+    mov eq(cmd, "time"), y
+    if y != 0 {
+        mov 2, runs
+        loop {                         # --all and --check, each once, in any order
+            mov first, k
+            inc k
+            if k >= argc { break }
+            if whole = 0 {
+                mov eq(argv[k - 1], "--all"), y
+                if y != 0 {
+                    mov 1, whole
+                    inc first
+                    continue
+                }
+            }
+            if check_on != 0 { break }
+            mov first, k
+            mov eq(argv[k], "--check"), y
+            if y = 0 { break }
+            mov 1, check_on
+            inc first
+        }
+    }
+    if argc >= 4 && runs != 2 {
         mov eq(argv[2], "--check"), y
         if y != 0 {
             mov eq(cmd, "build"), y
             if y = 0 { mov eq(cmd, "run"), y }
             if y = 0 { mov eq(cmd, "asm"), y }
             if y = 0 {
-                call eprint("jp10: error: --check works with build, run, asm and asks, not ", cmd, "\n    Write it as: jp10 build --check FILE\n")
+                call eprint("jp10: error: --check works with build, run, asm, asks and time, not ", cmd, "\n    Write it as: jp10 build --check FILE\n")
                 call leave(1)
             }
             mov 1, check_on
@@ -42041,9 +42074,8 @@ function start {
     mov argv[k], path0
     inc first
     mov 0, built
-    mov eq(cmd, "run"), y
-    if y != 0 { mov 1, built }
-    if y = 0 && argc > first { call usage() }
+    if runs != 0 { mov 1, built }
+    if runs = 0 && argc > first { call usage() }
     mov program_name(path0), base
     call declarations()
     mov eq(cmd, "build"), y
@@ -42054,9 +42086,9 @@ function start {
         if y = 0 { call usage() }
     } else {
         mov 0, allow_lib
-        mov eq(cmd, "run"), y
         mov TO_BUILD, way
-        if y != 0 { mov TO_RUN, way }
+        if runs = 1 { mov TO_RUN, way }
+        if runs = 2 { mov TO_TIME, way }
         # The guardian comes back from here when the program is to be run.
         mov start_guard(way, base), y
         if y != 0 {
@@ -42065,7 +42097,11 @@ function start {
             lea argv[k], tail
             mov argc, k
             sub first, k
-            mov run_program(base, tail, k), st
+            if runs = 2 {
+                mov time_program(path0, base, tail, k, whole), st
+            } else {
+                mov run_program(base, tail, k), st
+            }
             if guarded = 2 { mov 1, st }       # a warning could not be written
             call leave(st)
         }
@@ -42094,11 +42130,9 @@ function start {
         call asm_note(prog)
         call leave(0)
     }
-    mov eq(cmd, "run"), y
-    if y = 0 { call take_notes(prog) }
+    if runs = 0 { call take_notes(prog) }
     call gas_build(prog, base)
-    mov eq(cmd, "run"), y
-    if y = 0 {
+    if runs = 0 {                      # what runs gets no count of its notes
         if nnotes = 1 { call eprint("1 note\n") }
         if nnotes > 1 { call eprint(nnotes, " notes\n") }
         call asm_note(prog)
@@ -42114,6 +42148,10 @@ function start {
     lea argv[k], tail
     mov argc, k
     sub first, k
-    mov run_program(base, tail, k), st
+    if runs = 2 {
+        mov time_program(path0, base, tail, k, whole), st
+    } else {
+        mov run_program(base, tail, k), st
+    }
     call leave(st)
 }

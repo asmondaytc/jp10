@@ -37,6 +37,7 @@ fail() {
 
 # ---- main's tests
 
+. self/without.sh
 n=0
 k=0
 # A broken one is held to the small files.
@@ -54,7 +55,10 @@ for one in $all; do
             ;;
         counts) has strace "asks: what tests/ask/ask.j10 asks for when it runs is in the list" || : ;;
     esac
-    sh tests/askcheck.sh "$tr" "$t/$one" $one > "$t/said" 2>&1 || { head -n 12 "$t/said"; fail "tests/askcheck.sh $one"; }
+    # (stops has the command line too, with the words of ./jp10)
+    this=$tr
+    [ $one != stops ] || { without_time "$tr" "$t/as_main"; this=$t/as_main; }
+    sh tests/askcheck.sh "$this" "$t/$one" $one > "$t/said" 2>&1 || { head -n 12 "$t/said"; fail "tests/askcheck.sh $one"; }
 done
 # call exit in the libraries of a program that uses C
 if [ $# -ne 0 ]; then

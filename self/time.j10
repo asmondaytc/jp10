@@ -1,0 +1,559 @@
+######################################################################
+##  time.j10: jp10 time, which runs a program and shows where the time went
+######################################################################
+# docs/papers/profiler.md.  The program is built already, and the guardian has cleared
+# up: this is jp10 itself.  samples.j10 takes the samples, readmap.j10 finds their lines,
+# and report.j10 writes what came out.  This starts the program, waits for it, and says
+# what went wrong.
+library time
+use guard
+use drive
+use linemap
+use heap
+use files
+use strings
+use print
+use scan
+use samples
+use readmap
+use report
+
+const   SIGINT    = 2
+        SIGQUIT   = 3
+        SIG_IGN   = 1
+        SETMASK   = 2
+        EPERM     = 1
+        EINTR     = 4
+        ENOMEM    = 12
+        EACCES    = 13
+        AT_EXEC   = 0x80000            # O_CLOEXEC
+        MONOTONIC = 1
+        POLLIN    = 1
+        POLLHUP   = 16
+        A_LOOK    = 1000               # ms between two looks at whether it has ended
+        WNOHANG   = 1
+
+struct  Usage {                        # what wait4 says of its work, 144 bytes
+            user:     i64[2]           # seconds and microseconds
+            system:   i64[2]
+            rest:     i64[14]
+        }
+        Pollfd { fd: i32, events: i16, revents: i16 }
+        Action { handler: u64, flags: u64, restorer: u64, mask: u64 }
+
+data    child    : i32 = 0
+        ended    : i64 = 0             # 1: it was waited for
+        state    : i32 = 0             # as wait4 gives it
+        no_room  : i64 = 0             # 1: no memory for the samples, so there is no report
+
+buffers m     : Map
+        s     : Samples
+        r     : Report
+        used  : Usage
+        poll_ : Pollfd
+        act   : Action
+        level : u8[16]
+
+text    level_file = "/proc/sys/kernel/perf_event_paranoid"
+
+functions
+    # Runs the program built from path, with the arguments args[0] to args[n - 1], and
+    # writes the report.  Its status, or 128 and the signal; 1 when the report is not whole.
+    public time_program(rdi path: reads *u8, rsi built: reads *u8, rdx args: **u8, rcx n: i64, r8 whole: i64)
+        returns rax status: i32
+        changes rcx, rdx, rsi, rdi, r8-r11, child, ended, state, no_room, m, s, r, used, poll_, act, level
+        asks    pipe2, fork, close, read, write, rt_sigaction
+        asks    clock_gettime, poll, wait4, open, perf_event_open, mmap, munmap
+    # The map of the program, and it is that of this one; or a message, and the end.
+    get_map(rdi built: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, m
+    # Makes the child, which waits for a byte and becomes the program; and starts it when
+    # the samples are ready.
+    start_it(rdi built: reads *u8, rsi args: **u8, rdx n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, child, ended, state, s, r, used, act
+        asks    pipe2, fork, close, read, write, rt_sigaction
+        asks    clock_gettime, wait4, perf_event_open, mmap
+    # In the child.
+    become(rdi built: reads *u8, rsi list: **u8, rdx go: i32, rcx tell: i32)
+        returns never
+    follow_program()                           # until it has ended
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, ended, state, no_room, s, r, used, poll_
+        uses    child
+        asks    poll, wait4
+    take_samples()                     # those that are there
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, no_room, s, r
+    wait_for_it(rdi how: i32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, ended, state, used
+        uses    child
+        asks    wait4
+    now_ns()
+        returns rax ns: i64
+        changes rcx, rdx, rsi, rdi, r11
+        asks    clock_gettime
+    paranoid_level()                   # -1 when it cannot be read
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r11, level
+        asks    open, read, close
+    not_run(rdi built: reads *u8)
+        returns never
+    no_samples(rdi err: i64)           # Linux does not give them
+        returns never
+    no_memory()
+        returns never
+
+code
+function no_memory {
+    call eprint("jp10: error: out of memory\n    Close other programs and try again.\n")
+    call leave(1)
+}
+
+function not_run {
+    call eprint("jp10: error: could not run ", built, "\n    Check that the file was built.\n")
+    call leave(1)
+}
+
+function now_ns {
+    regs  rsi t : *i64
+    stack time : i64[2]
+
+    lea time, t
+    mov ask clock_gettime(MONOTONIC, t), _
+    mov time[0], ns
+    imul 1000000000, ns
+    add time[1], ns
+}
+
+function paranoid_level {
+    regs  rdi file : reads *u8
+          rdi fd   : i32
+          rsi p    : *u8
+          r8  got  : i64
+          r9  fd0  : i32
+          rax h    : i32
+          rax l    : i64
+          rdi text_ : reads *u8
+          rax v    : i32
+
+    lea level_file, file
+    mov ask open(file, AT_EXEC), h
+    if h < 0 {
+        mov -1, n
+        return
+    }
+    mov h, fd0
+    mov h, fd
+    lea level, p
+    mov ask read(fd, p, 15), l
+    mov l, got
+    mov fd0, fd
+    mov ask close(fd), _
+    if got <= 0 {
+        mov -1, n
+        return
+    }
+    mov 0, level[got]
+    lea level, text_
+    mov number_of(text_), v
+    mov v, n
+}
+
+function no_samples {
+    regs  rbx e    : i64
+          rax n    : i64
+          rdi x    : i64
+          rax why  : reads *u8
+
+    mov err, e
+    if e = -EPERM || e = -EACCES {
+        mov paranoid_level(), n
+        if n > 2 {
+            call eprint("jp10: error: Linux does not let you take samples: /proc/sys/kernel/perf_event_paranoid is ", n, "\n    To allow it until the computer starts again: sudo sysctl kernel.perf_event_paranoid=1\n")
+            call leave(1)
+        }
+        mov e, x
+        mov error_text(x), why
+        call eprint("jp10: error: Linux does not let you take samples: ", why, "\n    Inside a container this is often forbidden.  Run it outside.\n")
+        call leave(1)
+    }
+    mov e, x
+    mov error_text(x), why
+    call eprint("jp10: error: cannot take samples: ", why, "\n    This computer or its Linux cannot do it.  jp10 run runs the program without.\n")
+    call leave(1)
+}
+
+function get_map {
+    regs  rbx mm    : *Map
+          r12 base  : reads *u8
+          r13 path  : *u8
+          rdi p     : reads *u8
+          rsi id    : reads *u8
+          rax st    : i64
+          rax yes   : i64
+          rax shown : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov built, base
+        mov joined(base, ".jplmap", "", "", ""), path
+        lea m, mm
+        mov path, p
+        mov read_map(mm, p), st
+        if st = -ENOMEM { call no_memory() }
+        if st = BAD_MAP {
+            mov show_path(path), shown
+            call eprint("jp10: error: ", shown, " cannot be read as a line map, at line ", m.bad, "\n    Build it again; if it stays so, this is a bug in jp10.\n")
+            call leave(1)
+        }
+        mov 0, yes
+        if m.id != 0 {
+            mov base, p
+            mov m.id, id
+            mov has_id(p, id), yes
+        }
+        if yes = -ENOMEM { call no_memory() }
+        if yes != 1 {
+            mov show_path(base), shown
+            call eprint("jp10: error: ", shown, ".jplmap is not the line map of ", shown, "\n    Something else built it at the same time.  Try again.\n")
+            call leave(1)
+        }
+    }
+}
+
+function become {
+    regs  rbx path : reads *u8
+          r12 list0 : **u8
+          r13 back : i32
+          r14 from : i32
+          rdi fd   : i32
+          rsi p    : *u8
+          rsi a    : reads *reads *u8
+          rdx env  : reads *reads *u8
+          rsi mask : u64
+          rax got  : i64
+          rax e    : i32
+          rax e_   : **u8
+    stack one : u8
+          why : i32
+
+    mov built, path
+    mov list, list0
+    mov tell, back
+    mov go, from
+    loop {
+        mov from, fd
+        lea one, p
+        mov ask read(fd, p, 1), got
+        if got != -EINTR { break }
+    }
+    if got != 1 { ask exit_group(127) }        # jp10 is gone, or gave up
+    mov at_start, mask
+    call set_mask(SETMASK, mask)               # the signals as they were before jp10
+    mov path, built
+    mov list0 as reads *reads *u8, a
+    mov the_environment(), e_
+    mov e_ as reads *reads *u8, env
+    mov ask execve(built, a, env), e
+    mov e, why
+    mov back, fd
+    lea why, p as *i32
+    mov ask write(fd, p, 4), _
+    ask exit_group(127)
+}
+
+function start_it {
+    regs  rbx sam  : *Samples
+          r12 base : reads *u8
+          r13 list : **u8
+          r14 k    : i64
+          r15 from : **u8
+          rbp many : i64
+          rax c    : *u8
+          rax at   : i64
+          rax e    : i32
+          rax st   : i64
+          rsi pid  : i32
+          rdi q    : *i32
+          rdi file : reads *u8
+          rsi l    : **u8
+          rdx go   : i32
+          rcx tell : i32
+          rdi fd   : i32
+          rsi p    : *u8
+          rdi x    : i64
+          rsi new  : reads *Action
+          rdx old  : *Action
+    stack start_ : i32[2]              # a byte through it, and the child begins
+          back   : i32[2]              # the error of execve comes through it, or nothing
+          one    : u8
+          why    : i32
+          real   : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov built, base
+        mov base, real
+        mov args, from
+        mov n, many
+        lea s, sam
+        # Its words, its own name first, as the shell of jp10 run has it.
+        mov n, x
+        add 2, x
+        shl 3, x
+        mov heap_alloc(x) as **u8, list
+        if list = 0 { call no_memory() }
+        mov str_find(base, '/'), at
+        if at < 0 {
+            mov joined("./", base, "", "", ""), c
+            mov c, real
+        } else {
+            mov joined(base, "", "", "", ""), c
+        }
+        mov c, list[0]
+        mov 0, k
+        loop {
+            if k = many { break }
+            mov from[k], c
+            mov c, list[k + 1]
+            inc k
+        }
+        mov 0, list[k + 1]
+
+        lea start_, q
+        mov ask pipe2(q, AT_EXEC), e
+        if e < 0 { call not_run(base) }
+        lea back, q
+        mov ask pipe2(q, AT_EXEC), e
+        if e < 0 { call not_run(base) }
+        mov ask fork(), e
+        if e < 0 { call not_run(base) }
+        if e = 0 {
+            # Without its own end of the pipe, it hears when jp10 is gone.
+            mov start_[1], fd                  # the child's own copy
+            mov ask close(fd), _
+            mov real, file
+            mov list, l
+            mov start_[0], go
+            mov back[1], tell
+            call become(file, l, go, tell)
+        }
+        mov e, child
+        mov back[1], fd
+        mov ask close(fd), _
+
+        mov child, pid
+        mov open_samples(sam, pid), e
+        if e < 0 {
+            mov e, k
+            mov start_[1], fd
+            mov ask close(fd), _               # it ends by itself
+            call wait_for_it(0)
+            call no_samples(k)
+        }
+        mov map_samples(sam), st
+        if st < 0 {
+            mov st, k
+            mov start_[1], fd
+            mov ask close(fd), _
+            call wait_for_it(0)
+            mov error_text(k), c as reads *u8
+            call eprint("jp10: error: cannot get memory for the samples: ", c as reads *u8, "\n    Another profiler may have taken what Linux allows.  Try again when it has ended.\n")
+            call leave(1)
+        }
+
+        # From here the keys are for the program: they end it, and not what was measured.
+        mov SIG_IGN, act.handler
+        mov 0, act.flags
+        mov 0, act.mask
+        lea act, new
+        mov 0, old
+        mov ask rt_sigaction(SIGINT, new as reads *u8, old as *u8, 8), _
+        lea act, new
+        mov 0, old
+        mov ask rt_sigaction(SIGQUIT, new as reads *u8, old as *u8, 8), _
+        mov now_ns(), st
+        mov st, r.ran                          # when it began
+        mov 1, one
+        mov start_[1], fd
+        lea one, p
+        mov ask write(fd, p, 1), _
+        mov start_[1], fd
+        mov ask close(fd), _
+        mov start_[0], fd
+        mov ask close(fd), _
+        # Nothing comes back when it became the program: the pipe closes by itself.
+        loop {
+            mov back[0], fd
+            lea why, p as *i32
+            mov ask read(fd, p, 4), st
+            if st != -EINTR { break }
+        }
+        mov st, k
+        mov back[0], fd
+        mov ask close(fd), _
+        if k = 4 {
+            call wait_for_it(0)
+            call not_run(base)
+        }
+        call heap_free(list as *u8)
+    }
+}
+
+function wait_for_it {
+    regs  rbx how0 : i32
+          rdi who  : i32
+          rsi st   : *i32
+          rdx o    : i32
+          r10 u    : *Usage
+          rax got  : i32
+
+    preserve rbx {
+        mov how, how0
+        loop {
+            mov child, who
+            lea state, st
+            mov how0, o
+            lea used, u
+            mov ask wait4(who, st, o, u as *u8), got
+            if got != -EINTR { break }
+        }
+        if got != 0 { mov 1, ended }
+    }
+}
+
+function take_samples {
+    regs  rbx sam  : *Samples
+          rbx rep  : *Report
+          rax what : i64
+          rax one  : *Mapped
+          rdi file : reads *u8
+          rsi at   : u64
+          r9  in_l : i64
+          rax e    : i64
+
+    if no_room != 0 { return }
+    preserve rbx {
+        loop {
+            lea s, sam
+            mov next_sample(sam), what
+            if what = NO_MORE { break }
+            if what = NO_MEMORY {
+                mov 1, no_room
+                break
+            }
+            if what = NO_PLACE {
+                lea r, rep
+                call add_no_line(rep)
+                continue
+            }
+            mov s.at, at
+            mov file_at(sam, at), one
+            mov 0, file
+            if one != 0 { mov one.name, file }
+            lea r, rep
+            mov s.at, at
+            mov s.in_linux, in_l
+            mov add_sample(rep, at, in_l, file), e
+            if e < 0 {
+                mov 1, no_room
+                break
+            }
+        }
+    }
+}
+
+function follow_program {
+    regs  rdi p   : *Pollfd
+          rax got : i32
+          rcx ev  : i16
+
+    loop {
+        mov s.fd, got
+        mov got, poll_.fd
+        mov POLLIN, poll_.events
+        mov 0, poll_.revents
+        lea poll_, p
+        mov ask poll(p as *u8, 1, A_LOOK), got
+        mov poll_.revents, ev
+        and POLLHUP, ev
+        if got > 0 && ev != 0 { break }
+        call take_samples()
+        # Linux says that it has ended; and if it should not, this look finds out.
+        call wait_for_it(WNOHANG)
+        if ended != 0 { break }
+    }
+    if ended = 0 { call wait_for_it(0) }
+    call take_samples()
+}
+
+function time_program {
+    regs  rbx rep   : *Report
+          rbx sam   : *Samples
+          r12 path0 : reads *u8
+          r13 base  : reads *u8
+          r14 list  : **u8
+          r15 many  : i64
+          rbp all   : i64
+          rdi p     : reads *u8
+          rsi mm    : *Map
+          rsi l     : **u8
+          rdx k     : i64
+          rax ns    : i64
+          rax e     : i64
+          rax w     : i32
+
+    preserve rbx, rbp, r12-r15 {
+        mov path, path0
+        mov built, base
+        mov args, list
+        mov n, many
+        mov whole, all
+        call print_end()
+        call get_map(base)
+        lea r, rep
+        lea m, mm
+        mov path0, p
+        call start_report(rep, mm, p)
+        mov all, r.whole
+        mov base, p
+        mov list, l
+        mov many, k
+        call start_it(p, l, k)
+        call follow_program()
+        mov now_ns(), ns
+        sub r.ran, ns
+        mov ns, r.ran
+        mov used.user[0], ns
+        add used.system[0], ns
+        imul 1000000, ns
+        add used.user[1], ns
+        add used.system[1], ns
+        imul 1000, ns
+        mov ns, r.worked
+        mov s.lost as i64, ns
+        mov ns, r.lost
+        mov s.clock, ns
+        mov ns, r.clock
+        mov s.hidden, ns
+        mov ns, r.hidden
+        if r.hidden != 0 {
+            mov paranoid_level(), ns
+            mov ns, r.paranoid
+        }
+        if no_room != 0 { call no_memory() }
+        lea r, rep
+        mov write_report(rep), e
+        if e = -ENOMEM { call no_memory() }
+        # (It goes where a message would.  When it could not be written, leave sees that, as
+        # for any message, and ends with 1.)
+        lea s, sam
+        call close_samples(sam)
+        mov state, w
+        and 0x7F, w
+        if w != 0 {
+            add 128, w
+        } else {
+            mov state, w
+            sar 8, w
+            and 0xFF, w
+        }
+        mov w, status
+    }
+}

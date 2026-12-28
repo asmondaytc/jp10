@@ -195,6 +195,10 @@ functions
     symbol_value(rdi whole: *u8, rsi name: reads *u8)
         returns rax value: u64         # or 0
         changes rcx, rdx, rsi, rdi, r8-r11
+    # Does the program have this build ID, of 40 hex digits?  -12: no memory to look.
+    public has_id(rdi built: reads *u8, rsi id: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
     # The build stops, and no program is left.  What went wrong is not in the
     # program's text: as or ld is another than jp10 knows, or jp10 is wrong.
     broken(rdi path: reads *u8, rsi why: reads *u8)
@@ -997,6 +1001,73 @@ function symbol_value {
             sub sizeof(Sym), left
         }
         mov 0, value
+    }
+}
+
+function has_id {
+    regs  rbx wanted : reads *u8
+          r12 whole  : *u8
+          r13 good   : i64
+          rdi file   : *u8
+          rsi out    : **u8
+          rdx long   : *i64
+          rsi size   : u64
+          rdx hp     : **Shdr
+          rax st     : i64
+          rax at     : *u8
+          rax ok     : i64
+          rcx i      : i64
+          rdi k      : i64
+          rdx v      : u8
+          rsi c      : u8
+    stack piece : *u8
+          got   : i64
+          head  : *Shdr
+
+    preserve rbx, r12, r13 {
+        mov id, wanted
+        lea piece, out
+        lea got, long
+        mov file_read_all(built, out, long), st
+        if st < 0 {
+            mov st, yes
+            if yes != -12 { mov 0, yes }
+            return
+        }
+        mov piece, whole
+        mov 0, good
+        mov whole, file
+        mov got as u64, size
+        mov is_whole(file, size), ok
+        if ok != 0 {
+            mov whole, file
+            lea head, hp
+            mov section_at(file, ".note.gnu.build-id", hp), at
+            if at != 0 && head.size = ID_AT + ID_SIZE {
+                mov 1, good
+                mov 0, i
+                mov 0, k
+                loop {
+                    mov at[i + ID_AT], v
+                    shr 4, v
+                    mov wanted[k], c
+                    sub '0', c
+                    if c > 9 { sub 'a' - '0' - 10, c }
+                    if v != c { mov 0, good }
+                    mov at[i + ID_AT], v
+                    and 15, v
+                    mov wanted[k + 1], c
+                    sub '0', c
+                    if c > 9 { sub 'a' - '0' - 10, c }
+                    if v != c { mov 0, good }
+                    add 2, k
+                    inc i
+                    cmp ID_SIZE, i
+                } jl
+            }
+        }
+        call heap_free(whole)
+        mov good, yes
     }
 }
 
