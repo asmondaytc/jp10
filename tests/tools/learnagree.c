@@ -44,6 +44,7 @@
 #include "../learn/inplace.c"
 #include "../learn/clib.c"
 #include "../learn/casts.c"
+#include "../learn/tophalf.c"
 #include "../../learn/items.c"
 #include "../../learn/largest.c"
 #include "../../learn/list.c"
@@ -115,6 +116,10 @@ static const Spec specs[] = {
     { "casts", "alike", R_I32, { A_ARR, A_ARR }, NULL },
     { "casts", "sum_two", R_I64, { A_ARR }, NULL },
     { "casts", "both", R_I32, { A_I32, A_I32 }, NULL },
+    { "tophalf", "top", R_U64, { A_U64, A_U64 }, NULL },
+    { "tophalf", "kept_signed", R_I64, { A_I64, A_I64, A_I64, A_I64 }, NULL },
+    { "tophalf", "kept_unsigned", R_U64, { A_U64, A_U64, A_U64, A_U64 }, NULL },
+    { "tophalf", "digits_into", R_I64, { A_U64, A_I32, A_OUT }, NULL },
     { "list", "list_length", R_I64, { A_LIST }, NULL },
     { "list", "list_sum", R_I64, { A_LIST }, NULL },
     { "list", "list_last", R_ITEM, { A_LIST }, NULL },
@@ -365,6 +370,11 @@ static void run_c(const Spec *s, Input *in, FILE *out)
     else if (!strcmp(s->name, "alike")) r = alike(in->arr[0], in->arr[1]);
     else if (!strcmp(s->name, "sum_two")) r = sum_two(in->arr[0]);
     else if (!strcmp(s->name, "both")) r = both((int)N(0), (int)N(1));
+    else if (!strcmp(s->name, "top")) ur = top((unsigned long)N(0), (unsigned long)N(1));
+    else if (!strcmp(s->name, "kept_signed")) r = kept_signed(N(0), N(1), N(2), N(3));
+    else if (!strcmp(s->name, "kept_unsigned"))
+        ur = kept_unsigned((unsigned long)N(0), (unsigned long)N(1), (unsigned long)N(2), (unsigned long)N(3));
+    else if (!strcmp(s->name, "digits_into")) r = digits_into((unsigned long)N(0), N(1), (long *)&in->num[2]);
     else if (!strcmp(s->name, "show")) {
         double d;
 
@@ -479,9 +489,10 @@ static void write_driver(FILE *f, const char *lesson, int *have, const char *jt)
 
     fprintf(f, "# drive_%s: the functions jp10 learn wrote for learn/%s.c, on the\n"
                "# inputs learnagree wrote; prints what learnagree's C printed\n"
-               "program drive_%s\nuse print\nuse heap\nuse files\n%s%suse %s\n\n",
+               "program drive_%s\nuse print\nuse heap\nuse files\n%s%s%suse %s\n\n",
             lesson, lesson, lesson, strstr(jt, "\nuse cmath\n") != NULL ? "use cmath\n" : "",
-            strstr(jt, "\nuse cstd\n") != NULL ? "use cstd\n" : "", lesson);
+            strstr(jt, "\nuse cstd\n") != NULL ? "use cstd\n" : "",
+            strstr(jt, "\nuse wide\n") != NULL ? "use wide\n" : "", lesson);
     fprintf(f, "functions\n    start(r14 argc: i64, r15 argv: **u8)\n\ncode\n"
                "function start {\n"
                "    stack bytes : *u8\n          size  : i64\n");

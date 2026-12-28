@@ -1,0 +1,141 @@
+######################################################################
+##  tophalf.c, as gcc compiled it, in JP10: for reading
+##  Made by: jp10 learn tophalf.c, from gcc's -Og code
+######################################################################
+library tophalf
+use wide
+
+functions
+    public top(rdi a: u64, rsi b: u64)
+        returns rax u64
+        changes rcx, rdx, rsi, rdi, r8
+    public kept_signed(rdi a: i64, rsi b: i64, rdx c: i64, rcx d: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8, r9
+    public kept_unsigned(rdi a: u64, rsi b: u64, rdx c: u64, rcx d: u64)
+        returns rax u64
+        changes rcx, rdx, rsi, rdi, r8
+    public digits_into(rdi n: u64, rsi start: i64, rdx last: *i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8
+
+code
+function top {
+    regs  rdx v2 : u64                  # no name in the C
+
+    mov mul_high_u64(b, a), v2          # return (unsigned long)((unsigned __int128)a * b >> 64);    gcc: mulq %rdi: the top half of a 128-bit multiply
+    return v2
+}
+
+function kept_signed {
+    regs  r9  b2  : i64                 # b, here too
+          r8  c2  : i64                 # c, here too
+          rsi d2  : i64                 # d, here too
+          rdx v3  : i64                 # no name in the C
+          rcx v4  : i64                 # no name in the C
+          rdx v7  : i64                 # no name in the C
+          rdx v10 : i64                 # no name in the C
+          rax v11 : i64                 # no name in the C
+          rax v12 : i64                 # no name in the C
+          rax v13 : i64                 # no name in the C
+
+    mov b, b2
+    mov c, c2
+    mov d, d2
+    preserve rsi, rdi, r8 {
+        mov mul_high_i64(a, 0x6666666666666667), v3  # return (a / 10) ^ (b / 7) ^ c ^ (d % 1000);    gcc: movabsq, imulq %rdx: the top half of a 128-bit multiply
+    }
+    mov v3, v4
+    sar 2, v4
+    sar 63, a
+    sub a, v4
+    preserve rcx, rsi, r8 {
+        mov mul_high_i64(b2, 0x4924924924924925), v7  # gcc: movabsq, imulq %rdx: the top half of a 128-bit multiply
+    }
+    # the top half of b2 times 0x4924924924924925, shifted right 1: b2 / 7 plus 1 when it is negative
+    # as gcc does it, without dividing.  Written by hand: idiv 7, b2 -> q.
+    # gcc's one instruction is faster than idiv, which is the one to use unless you have measured.
+    sar 1, v7
+    sar 63, b2
+    sub b2, v7
+    xor v7, v4
+    xor c2, v4
+    preserve rcx, rsi {
+        mov mul_high_i64(d2, 0x20C49BA5E353F7CF), v10  # gcc: movabsq, imulq %rdx: the top half of a 128-bit multiply
+    }
+    # the top half of d2 times 0x20C49BA5E353F7CF, shifted right 7: d2 / 1000 plus 1 when it is negative
+    # as gcc does it, without dividing.  Written by hand: idiv 1000, d2 -> q.
+    # gcc's one instruction is faster than idiv, which is the one to use unless you have measured.
+    sar 7, v10
+    mov d2, v11
+    sar 63, v11
+    sub v11, v10
+    mov v10, v12                        # gcc: imulq $1000, %rdx, %rax
+    imul 1000, v12
+    sub v12, d2
+    mov v4, v13
+    xor d2, v13
+    return v13
+}
+
+function kept_unsigned {
+    regs  r8  c2  : u64                 # c, here too
+          rdx v3  : u64                 # no name in the C
+          rdi v4  : u64                 # no name in the C
+          rdx v7  : u64                 # no name in the C
+          rdx v8  : u64                 # no name in the C
+          rdx v11 : u64                 # no name in the C
+          rax v12 : u64                 # no name in the C
+          rax v13 : u64                 # no name in the C
+
+    mov c, c2
+    preserve rcx, rsi, r8 {
+        mov mul_high_u64(a, 0xCCCCCCCCCCCCCCCD), v3  # return (a / 10) ^ (b / 100) ^ c ^ (d % 1000);    gcc: movabsq, mulq %rdx: the top half of a 128-bit multiply
+    }
+    mov v3, v4
+    shr 3, v4
+    shr 2, b
+    preserve rcx, rdi, r8 {
+        mov mul_high_u64(b, 0x28F5C28F5C28F5C3), v7  # gcc: movabsq, mulq %rdx: the top half of a 128-bit multiply
+    }
+    # the top half of b times 0x28F5C28F5C28F5C3, shifted right 2: b / 25
+    # as gcc does it, without dividing.  Written by hand: div 25, b -> q.
+    # gcc's one instruction is faster than div, which is the one to use unless you have measured.
+    shr 2, v7
+    xor v7, v4
+    xor c2, v4
+    mov d, v8
+    shr 3, v8
+    preserve rcx, rdi {
+        mov mul_high_u64(v8, 0x20C49BA5E353F7CF), v11  # gcc: movabsq, mulq %rsi: the top half of a 128-bit multiply
+    }
+    # the top half of v8 times 0x20C49BA5E353F7CF, shifted right 4: v8 / 125
+    # as gcc does it, without dividing.  Written by hand: div 125, v8 -> q.
+    # gcc's one instruction is faster than div, which is the one to use unless you have measured.
+    shr 4, v11
+    mov v11, v12                        # gcc: imulq $1000, %rdx, %rax
+    imul 1000, v12
+    sub v12, d
+    mov v4, v13
+    xor d, v13
+    return v13
+}
+
+function digits_into {
+    regs  r8  last2 : *i64              # last, here too
+          rdx v3    : u64               # no name in the C
+
+    mov last, last2
+    loop {
+        test n, n                       # while (n != 0) {
+        je break                        # gcc: jne back
+        preserve rsi, r8 {
+            mov mul_high_u64(n, 0xCCCCCCCCCCCCCCCD), v3  #     n /= 10;    gcc: movabsq, mulq %rcx: the top half of a 128-bit multiply
+        }
+        mov v3, n
+        shr 3, n
+        add 1, start                    #     count++;
+    }
+    mov start, last2[0]                 # *last = count;
+    return start                        # return count;
+}

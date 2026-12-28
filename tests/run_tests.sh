@@ -2591,11 +2591,12 @@ check_learn() {     # JP10
     mkdir "$ld/tmp"
     TMPDIR=$PWD/$ld/tmp "$lj" learn tests/learn/broken.c > /dev/null 2>&1
     [ $? = 1 ] && [ -z "$(ls -A "$ld/tmp")" ] || { why="jp10 learn leaves its folder behind"; return 1; }
-    for lesson in count pairs bits widen items largest list months clib casts; do
+    for lesson in count pairs bits widen items largest list months clib casts tophalf; do
         lsrc=learn/$lesson.c
         [ $lesson = widen ] && lsrc=tests/learn/widen.c
         [ $lesson = clib ] && lsrc=tests/learn/clib.c
         [ $lesson = casts ] && lsrc=tests/learn/casts.c
+        [ $lesson = tophalf ] && lsrc=tests/learn/tophalf.c
         "$lj" learn "$lsrc" > "$ld/$lesson.j10" 2> /dev/null
         [ "$GCC_MAJOR" != "$LEARN_GCC" ] || cmp -s "$ld/$lesson.j10" "tests/learn/$lesson.expected" \
             || { why="jp10 learn $lsrc writes something else"; return 1; }
@@ -2624,6 +2625,11 @@ check_learn() {     # JP10
     cmp -s "$ld/random/rnd.got" "$ld/random/rnd.want" \
         || { why="a random function differs from its C"; return 1; }
     return 0
+}
+
+# the message for a library there is not names every library in lib/ (section 23)
+check_liblist() {   # JP10
+    why=$(sh tests/liblist.sh "$1" "$OUT/liblist" 2>&1)
 }
 
 # what jp10 build does to the files beside a source (section 13)
@@ -2656,7 +2662,7 @@ check_costs() {     # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors values trap elseif calltest lists notes ask instructions loud printed again words listing runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep costs"
+    all="errors values trap elseif calltest lists notes ask instructions loud printed again words listing runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep costs liblist"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -2666,7 +2672,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; */printed_*) first=printed ;; */again_*) first=again ;; */words_*) first=words ;; */listing_*) first=listing ;; */costs_*) first=costs ;; */newer_*) first=ask ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; */printed_*) first=printed ;; */again_*) first=again ;; */words_*) first=words ;; */listing_*) first=listing ;; */costs_*) first=costs ;; */newer_*) first=ask ;; */liblist_*) first=liblist ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
@@ -5244,6 +5250,13 @@ if (cd "$PU" && sh tests/public-list.sh check "$JP10_ABS") > "$S9/public.out" 2>
 else
     bad "the public list: changes with notes" "$(cat "$S9/public.out")"
 fi
+# the message for a library there is not
+if said=$(sh tests/liblist.sh "$JP10" "$OUT/liblist" 2>&1); then
+    ok "the message for a library that does not exist names every library in lib/: $said"
+else
+    bad "the message for a library that does not exist names every library in lib/" "$said"
+fi
+
 # make public-list is no way round the check: a change with no note is
 # refused, and the list is left as it was.
 PU2="$S9/public2"
@@ -5344,19 +5357,9 @@ else
     bad "learn: nothing is left in TMPDIR" "$left"
 fi
 
-# jp10 check said nothing of FILE; or, when FILE has asm blocks, the note on them alone.
-only_asm_note() {   # FILE SAID
-    blocks=$(grep -c '^ *asm .*{' "$1")
-    if [ "$blocks" = 0 ]; then
-        [ ! -s "$2" ]
-    else
-        [ "$(wc -l < "$2")" = 2 ] && head -1 "$2" | grep -q "^jp10: note: $blocks asm blocks*: "
-    fi
-}
-# The same of a build, which may also say how many notes there are.
-only_asm_note_built() {     # FILE SAID
-    sed '/^[0-9][0-9]* notes*$/d' "$2" > "$2.rest"
-    only_asm_note "$1" "$2.rest"
+# A build said nothing, or only how many notes there are.
+only_notes() {      # SAID
+    [ -z "$(sed '/^[0-9][0-9]* notes*$/d' "$1")" ]
 }
 learn_lesson() {    # LESSON [FOLDER [STATUS]]: the C is FOLDER/LESSON.c (learn/ if not given)
     src="${2:-learn}/$1.c"
@@ -5384,7 +5387,7 @@ learn_lesson() {    # LESSON [FOLDER [STATUS]]: the C is FOLDER/LESSON.c (learn/
             junk) (cd "$LE" && JP10_TEST_BUILD=1 $JP10_ABS build "drive_$1.j10") > "$LE/$1.build" 2>&1 ;;
             check) (cd "$LE" && $JP10_ABS build --check "drive_$1.j10") > "$LE/$1.build" 2>&1 ;;
         esac
-        if [ $? != 0 ] || { [ $kind != junk ] && ! only_asm_note_built "$LE/$1.j10" "$LE/$1.build"; }; then
+        if [ $? != 0 ] || { [ $kind != junk ] && ! only_notes "$LE/$1.build"; }; then
             bad "the driver for $1 builds ($kind)" "$(cat "$LE/$1.build")"
             continue
         fi
@@ -5411,6 +5414,21 @@ if grep -q '^    mov v1, t25 .*gcc: leaq (%rax,%rax,4), %rax$' "$LE/inplace.j10"
     ok "learn: a lea in place that renames its register is written by the new name, or refused by learn"
 else
     bad "learn: a lea in place that renames its register" "$(grep -n 'lea\|why' "$LE/inplace.j10")"
+fi
+learn_lesson tophalf tests/learn        # the top half of a multiply, by lib/wide
+# a C file named wide.c cannot use JP10's wide, nor a C function of one of its names
+# (in a folder of its own: a wide.j10 beside the lessons would be a second wide)
+mkdir -p "$LE/names"
+printf 'unsigned long tenth(unsigned long n) { return n / 10; }\n' > "$LE/names/wide.c"
+printf 'unsigned long tenth(unsigned long n) { return n / 10; }\nint mul_high_i64(int a) { return a; }\n' > "$LE/names/taken.c"
+$JP10 learn "$LE/names/wide.c" > "$LE/names/wide.j10" 2> /dev/null; wide_was=$?
+$JP10 learn "$LE/names/taken.c" > "$LE/names/taken.j10" 2> /dev/null; taken_was=$?
+if [ "$wide_was $taken_was" = "1 1" ] && grep -q '^#   why:  gcc: .*Give the C file another name$' "$LE/names/wide.j10" \
+   && grep -q '^#   why:  gcc: .*which has a function mul_high_i64, and so has the C[.]' "$LE/names/taken.j10" \
+   && grep -q '^function mul_high_i64 {$' "$LE/names/taken.j10"; then
+    ok "learn: a C file named wide.c, or a C function named as one of wide's, is refused where it needs JP10's wide"
+else
+    bad "learn: names that JP10's wide has" "status $wide_was and $taken_was" "$(grep -h 'why' "$LE/names/wide.j10" "$LE/names/taken.j10")"
 fi
 learn_lesson clib tests/learn 1         # the C library: complain calls perror, which cstd lacks
 # C's own functions: use cstd and use cmath at the top, and one that neither
@@ -5454,10 +5472,9 @@ if grep -q '^# parity: not written in JP10$' "$LE/bits.j10" \
 else
     bad "learn: the refused parity" "$(cat "$LE/bits.err")"
 fi
-# what jp10 learn writes must build as it is, with nothing to say but the
-# note on asm blocks, where it wrote one for the top half of a multiply
-for lesson in count length largest reverse pairs months fib divide bits primes widen inplace items list clib casts; do
-    if (cd "$LE" && $JP10_ABS check "$lesson.j10") > "$LE/check.out" 2>&1 && only_asm_note "$LE/$lesson.j10" "$LE/check.out"; then
+# what jp10 learn writes must build as it is, with nothing to say
+for lesson in count length largest reverse pairs months fib divide bits primes widen inplace items list clib casts tophalf; do
+    if (cd "$LE" && $JP10_ABS check "$lesson.j10") > "$LE/check.out" 2>&1 && [ ! -s "$LE/check.out" ]; then
         ok "learn: $lesson.j10 checks with no error or warning"
     else
         bad "learn: $lesson.j10 checks" "$(cat "$LE/check.out")"
@@ -5552,7 +5569,6 @@ learn_reasons() {
          s/^gcc: .*, which jp10 learn does not know$/an instruction jp10 learn does not know/
          s/^gcc: .* shifts .*, a signed value, as unsigned$/a shift whose sign is the other way/
          s/^gcc: .* shifts .*, an unsigned value, as signed$/a shift whose sign is the other way/
-         s/^gcc: .* returns in rdx, which also holds .*/the asm block of a 128-bit multiply needs one type for rdx/
          s/^gcc: .* adds at [0-9]* bits, and the sum is read as .*/a 32-bit lea read as 64 bits/
          s/^gcc: .*, a move that depends on the flags.*/cmov, a move that depends on the flags/
          s/^gcc: .* on a u[0-9]*, which cvtsi2.. reads as signed/cvtsi2sd on an unsigned value/
@@ -5598,7 +5614,7 @@ else
     bad "learn: jp10 check refused $bycheck random functions learn wrote" \
         "$(grep "^#   why:  jp10's own check" "$LR/rnd.j10" | head -3 | cut -c1-160)"
 fi
-if (cd "$LR" && $JP10_ABS check rnd.j10) > "$LR/check.out" 2>&1 && only_asm_note "$LR/rnd.j10" "$LR/check.out"; then
+if (cd "$LR" && $JP10_ABS check rnd.j10) > "$LR/check.out" 2>&1 && [ ! -s "$LR/check.out" ]; then
     ok "learn: the random functions' JP10 checks with no error or warning"
 else
     bad "learn: the random functions' JP10 checks" "$(head -5 "$LR/check.out")"
@@ -5614,7 +5630,7 @@ else
             junk) (cd "$LR" && JP10_TEST_BUILD=1 $JP10_ABS build drive_rnd.j10) > "$LR/rnd.build" 2>&1 ;;
             check) (cd "$LR" && $JP10_ABS build --check drive_rnd.j10) > "$LR/rnd.build" 2>&1 ;;
         esac
-        if [ $? != 0 ] || { [ $kind != junk ] && ! only_asm_note_built "$LR/rnd.j10" "$LR/rnd.build"; }; then
+        if [ $? != 0 ] || { [ $kind != junk ] && ! only_notes "$LR/rnd.build"; }; then
             bad "the driver for the random functions builds ($kind)" "$(head -5 "$LR/rnd.build")"
             continue
         fi
@@ -5692,7 +5708,7 @@ fi
 own_bad=                    # only what this check finds
 for f in "$LO"/*.j10; do
     [ -s "$f" ] || continue     # learn wrote nothing: reported above
-    (cd "$LO" && $JP10_ABS check "$(basename "$f")") > "$LO/check.out" 2>&1 && only_asm_note "$f" "$LO/check.out" \
+    (cd "$LO" && $JP10_ABS check "$(basename "$f")") > "$LO/check.out" 2>&1 && [ ! -s "$LO/check.out" ] \
         || { own_bad="$own_bad $f"; break; }
 done
 if [ -z "$own_bad" ]; then

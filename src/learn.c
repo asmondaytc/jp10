@@ -166,7 +166,6 @@ typedef struct {
     int first;                  /* the first instruction that writes or reads it */
     int tclass;                 /* union-find over webs that share a type */
     int maxuse, minuse;         /* the widths it is read at */
-    int alias;                  /* named after another value in its register (asm_result_names) */
     int maxdef;
     int copy_of_param;
     char *comment;
@@ -239,6 +238,8 @@ struct LFn {
     struct CallInfo *ci;        /* per instruction, for calls: worked out once */
     char *ci_done;
     int uses_c;                 /* 1 use cstd, 2 use cmath */
+    int uses_wide;              /* use wide: the top half of a multiply */
+    unsigned wide_changes;      /* what its calls destroy that no preserve puts back */
 };
 
 static LFn *fns;
@@ -250,6 +251,9 @@ static int is_jcc(const char *m)
 }
 
 static const int arg_regs[6] = { RDI, RSI, RDX, RCX, R8, R9 };
+
+/* lib/wide.j10: the top half of a multiply, unsigned and signed */
+static const char *const wide_names[2] = { "mul_high_u64", "mul_high_i64" };
 
 static int callee_saved(int r)
 {
@@ -2311,7 +2315,7 @@ static int name_taken(LFn *F, const char *n, LWeb *self)
     for (k = 0; k < nfns; k++)
         if (strcmp(fns[k].c->name, n) == 0)
             return 1;
-    return is_reserved_word(n);
+    return is_reserved_word(n) || strcmp(n, wide_names[0]) == 0 || strcmp(n, wide_names[1]) == 0;
 }
 
 /* Why a C variable is in this register too, when the code says it */
@@ -2357,52 +2361,6 @@ static char *why_here(LFn *F, LWeb *x)
             return fmt("%s, out of %s, which %s uses", x->cname, reg_names[d->op[0].reg], divname);
     }
     return fmt("%s, here too", x->cname);
-}
-
-/* An asm block's result register has one name in the whole function
- * (reference, chapter 11).  The asm blocks here are gcc's 128-bit
- * multiplies, which return in rdx: every value in rdx gets one name, the
- * parameter's if one is there, when they are all of one type. */
-static void asm_result_names(LFn *F)
-{
-    int i, w, one = -1;
-
-    for (i = 0; i < F->ninsns; i++)
-        if (F->skip[i] != 2 && F->in[i].nops == 1
-            && (starts(&F->in[i], "mul") || starts(&F->in[i], "imul")))
-            break;
-    if (i == F->ninsns)
-        return;
-    for (w = 0; w < F->nwebs; w++) {
-        LWeb *x = &F->webs[w];
-
-        if (x->reg != RDX || x->name[0] == '\0' || (!x->used && !x->is_param))
-            continue;
-        if (x->is_param)
-            one = w;
-    }
-    if (one < 0)
-        one = (int)(web_out(F, i, RDX) - F->webs);     /* the multiply's own result */
-    for (w = 0; w < F->nwebs; w++) {
-        LWeb *x = &F->webs[w];
-
-        if (x->reg != RDX || x->name[0] == '\0' || (!x->used && !x->is_param) || w == one
-            || (x->first >= 0 && x->first < F->ninsns && F->skip[x->first] == 1))
-            continue;                   /* a value folded into a line is never named */
-        if (strcmp(x->type, F->webs[one].type) != 0)
-            refuse(i, "gcc: %s returns in rdx, which also holds %s (%s) and %s (%s): the "
-                   "asm block JP10 writes for it needs one name for rdx in the function, "
-                   "and one name has one type", F->in[i].text, F->webs[one].name,
-                   F->webs[one].type, x->name, x->type);
-    }
-    for (w = 0; w < F->nwebs; w++) {
-        LWeb *x = &F->webs[w];
-
-        if (x->reg == RDX && x->name[0] != '\0' && w != one) {
-            memcpy(x->name, F->webs[one].name, sizeof x->name);
-            x->alias = 1;
-        }
-    }
 }
 
 static void name_webs(LFn *F)
@@ -3547,9 +3505,24 @@ static void folds(LFn *F)
                     && m->op[0].kind == O_IMM && m->op[1].kind == O_REG
                     && m->op[1].reg == in->op[0].reg && F->dfn[j][m->op[1].reg] >= 0
                     && web_out(F, j, m->op[1].reg) == mw && !read_elsewhere(F, mw, i)) {
-                    F->skip[j] = 5;         /* written inside the asm block */
+                    F->skip[j] = 5;         /* an argument of the call to wide */
                     break;
                 }
+            }
+            /* and the other number, moved into rax just before */
+            for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i] && F->skip[j] == 5; j--)
+                ;
+            if (j >= 0 && F->block_of[j] == F->block_of[i] && !F->skip[j]) {
+                CInsn *m = &F->in[j];
+                char bm[24];
+
+                base_mn(m, bm);
+                if (strcmp(bm, "mov") == 0 && m->nops == 2 && m->op[0].kind == O_REG
+                    && m->op[0].reg < NG && m->op[0].bits == 64 && m->op[1].kind == O_REG
+                    && m->op[1].reg == RAX && F->at[i][RAX] >= 0 && in->op[0].reg != RAX
+                    && web_out(F, j, RAX) == web_use(F, i, RAX)
+                    && !read_elsewhere(F, web_out(F, j, RAX), i))
+                    F->skip[j] = 5;
             }
         }
         if (starts(in, "div") && in->nops == 1 && F->at[i][RDX] >= 0) {
@@ -3677,52 +3650,83 @@ static long long magic_divisor(unsigned long long m, int shift, int is_signed)
     return d;
 }
 
+/* gcc's one-operand mul and imul leave the top half of the product in rdx:
+ * a call to lib/wide.j10.  gcc's instruction destroys rax and rdx only, so
+ * what the call destroys beside them is preserved where it is read later. */
 static void emit_mul128(LFn *F, int indent, int i)
 {
+    static const int lost[4] = { RCX, RSI, RDI, R8 };
     CInsn *in = &F->in[i];
     COp *o = &in->op[0];
-    char bm[24];
+    char bm[24], *a = NULL, *b = NULL, *code;
+    const char *type;
+    LBuf keep = { 0 };
     LLine *l;
-    int sg;
+    int sg, k, j, in2 = indent, folded = 0;
     LWeb *hi, *lo;
 
     base_mn(in, bm);
     sg = strcmp(bm, "imul") == 0;
+    type = sg ? "i64" : "u64";
     if (o->kind != O_REG)
         refuse(i, "gcc: %s from memory", in->text);
+    if (o->bits != 64)
+        refuse(i, "gcc: %s, the top half of a multiply of %d bits; jp10 learn writes one of 64 "
+               "bits only", in->text, o->bits);
     hi = web_out(F, i, RDX);
     lo = web_out(F, i, RAX);
     if (lo->used && read_elsewhere(F, lo, -1))
         refuse(i, "gcc: %s, whose low half is used too", in->text);
-    (void)web_use(F, i, RAX);
-    {
-        int j, inside = -1;
+    if (!hi->is_ptr && hi->bits != 0 && hi->bits < 64)
+        refuse(i, "gcc: %s leaves a top half of 64 bits, and only the low %d are used: C cuts a "
+               "value to a smaller type without a word here.  JP10 does that only through fit, "
+               "so this is refused (PLAN.md, jp10 learn, decision 1)", in->text, hi->bits);
+    if (strcmp(F->file->base, "wide") == 0)
+        refuse(i, "gcc: %s is a call to JP10's library wide here, and the library made from "
+               "wide.c would have the same name.  Give the C file another name", in->text);
+    for (k = 0; k < 2; k++)
+        if (find_fn(wide_names[k]) != NULL)
+            refuse(i, "gcc: %s is a call to JP10's library wide here, which has a function "
+                   "%s, and so has the C.  Give the C's another name", in->text, wide_names[k]);
+    for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i] && F->skip[j] == 5; j--)
+        ;
+    /* the two numbers: a move folded in here, or what is in the register */
+    for (j++; j < i; j++) {
+        COp *m = F->in[j].op;
+        char *st = NULL, *t;
 
-        /* the constant's own movabs: the nearest one, not an earlier multiply's */
-        for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i]; j--)
-            if (F->skip[j] == 5 && F->in[j].op[1].reg == o->reg) {
-                inside = j;
-                break;
-            }
-        if (inside >= 0) {
-            l = stmt(F, indent, i, fmt("asm reads rax returns rdx changes rax%s%s {",
-                                       o->reg == RDX ? "" : ", ",
-                                       o->reg == RDX ? "" : reg_names[o->reg]));
-            line_insn(l, inside);
-        } else {
-            l = stmt(F, indent, i, fmt("asm reads rax, %s returns rdx changes rax {",
-                                       reg_names[o->reg]));
-        }
-        add_note(l, "gcc: %s: the top half of a 128-bit multiply, which JP10 has no "
-                 "instruction for", in->text);
-        if (inside >= 0)
-            stmt(F, indent + 1, inside, fmt("movabsq $%lld, %%%s", F->in[inside].op[0].imm,
-                                             reg_names[o->reg]));
-        stmt(F, indent + 1, i, fmt("%s %%%s", in->mn[strlen(in->mn) - 1] == 'q' ? in->mn
-                                   : fmt("%sq", in->mn), reg_names[o->reg]));
+        folded |= m[0].kind == O_IMM;
+        if (m[0].kind == O_IMM)
+            t = sg && m[0].imm < 0 ? fmt("-0x%llX", 0ULL - (unsigned long long)m[0].imm)
+                                   : fmt("0x%llX", (unsigned long long)m[0].imm);
+        else
+            t = as_sign(operand(F, j, &m[0], NULL, &st), st, type);
+        if (m[1].reg == RAX)
+            a = t;
+        else
+            b = t;
     }
-    add_line(F, indent, L_STMT, "}");
-    (void)hi;
+    if (a == NULL)
+        a = as_sign(xstrdup(web_use(F, i, RAX)->name), web_use(F, i, RAX)->type, type);
+    if (b == NULL)
+        b = as_sign(xstrdup(web_use(F, i, o->reg)->name), web_use(F, i, o->reg)->type, type);
+    for (k = 0; k < 4; k++)
+        if (live_after(F, i, lost[k]))
+            bput(&keep, "%s%s", keep.n ? ", " : "", reg_names[lost[k]]);
+        else
+            F->wide_changes |= bit(lost[k]);
+    F->uses_wide = 1;
+    if (keep.n) {
+        add_line(F, indent, L_OPEN, fmt("preserve %s {", keep.s));
+        in2++;
+    }
+    code = as_sign(fmt("%s(%s, %s)", wide_names[sg], a, b), type, hi->type);
+    l = stmt(F, in2, i, fmt("mov %s, %s", code, hi->name));
+    for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i] && F->skip[j] == 5; j--)
+        line_insn(l, j);
+    add_note(l, "gcc: %s%s: the top half of a 128-bit multiply", folded ? "movabsq, " : "", in->text);
+    if (keep.n)
+        add_line(F, indent, L_CLOSE, "}");
     /* what it divides by: movabs M into the register, then a shift of rdx */
     {
         int j, mreg = o->reg, shift = -1, sh_at = -1;
@@ -3771,8 +3775,8 @@ static void emit_mul128(LFn *F, int indent, int i)
                 add_note(k, "as gcc does it, without dividing.  Written by hand: %s %lld, %s -> q.",
                          sg ? "idiv" : "div", d, x);
                 k = add_line(F, indent, L_STMT, "");
-                add_note(k, "gcc's way is faster; %s is the one to use unless you have measured.",
-                         sg ? "idiv" : "div");
+                add_note(k, "gcc's one instruction is faster than %s, which is the one to use "
+                         "unless you have measured.", sg ? "idiv" : "div");
             }
         }
     }
@@ -4613,7 +4617,6 @@ static void translate(LFn *F)
     assign_types(F);
     name_webs(F);
     folds(F);
-    asm_result_names(F);
     ipdom_cache = xmalloc(sizeof(int) * (size_t)F->nb);
     memset(&c, 0, sizeof c);
     c.loop = -1;
@@ -4642,6 +4645,8 @@ static unsigned written_regs(LFn *F)
             continue;               /* a folded argument: the call loads it */
         if (F->skip[i] == 6)
             continue;               /* gcc's scaling of an index: JP10 does it in r11 */
+        if (F->skip[i] == 5)
+            continue;               /* an argument of a call to wide, which loads it */
         for (r = 0; r < NR; r++)
             if ((d & bit(r)) && F->dfn[i][r] >= 0) {
                 LWeb *w = web_out(F, i, r);
@@ -4777,8 +4782,6 @@ static void write_function(LFn *F)
 
             if (x->is_param || !x->used || x->name[0] == '\0' || !name_written(F, x->name))
                 continue;
-            if (x->alias)
-                continue;               /* one name for several values: declared once */
             idx[n++] = w;
         }
         for (i = 0; i < n; i++)
@@ -5015,17 +5018,23 @@ static char *assemble(CFile *f, LineOwner **owner, int *nowner, const char *only
     bput(&b, "library %s\n", f->base);
     LINE_OWN(-1);
     {
-        int uses = 0;
+        int uses = 0, wide = 0;
 
         for (k = 0; k < nfns; k++)
-            if (!fns[k].refused && (only == NULL || strcmp(only, fns[k].c->name) == 0))
+            if (!fns[k].refused && (only == NULL || strcmp(only, fns[k].c->name) == 0)) {
                 uses |= fns[k].uses_c;
+                wide |= fns[k].uses_wide;
+            }
         if (uses & 2) {
             bput(&b, "use cmath\n");
             LINE_OWN(-1);
         }
         if (uses & 1) {
             bput(&b, "use cstd\n");
+            LINE_OWN(-1);
+        }
+        if (wide) {
+            bput(&b, "use wide\n");
             LINE_OWN(-1);
         }
     }
@@ -5109,24 +5118,6 @@ static char *assemble(CFile *f, LineOwner **owner, int *nowner, const char *only
     return b.s;
 }
 
-/* The note on asm blocks, which comes last, is no complaint: learn writes one
- * for the top half of a multiply. */
-static void drop_asm_note(char *said)
-{
-    char *p = said, *end;
-
-    while (p != NULL && *p != '\0') {
-        if (strncmp(p, "jp10: note: ", 12) == 0 && strtol(p + 12, &end, 10) > 0
-            && strncmp(end, " asm block", 10) == 0) {
-            *p = '\0';
-            return;
-        }
-        p = strchr(p, '\n');
-        if (p != NULL)
-            p++;
-    }
-}
-
 /* Run jp10 check on the text; the first function it complains of, or -1 */
 static int check_text(CFile *f, const char *text, LineOwner *own, int nown, char **msg)
 {
@@ -5160,7 +5151,6 @@ static int check_text(CFile *f, const char *text, LineOwner *own, int nown, char
         res[n] = '\0';
         fclose(rf);
     }
-    drop_asm_note(res);
     if (status == 0 && res[0] == '\0')
         return -1;
     /* "NAME.j10:LINE: error: ..." */
@@ -5230,6 +5220,7 @@ static unsigned contract_of(LFn *F, unsigned m)
         m &= ~bit(F->result_reg);
     if (F->uses_r11)
         m |= bit(R11);
+    m |= F->wide_changes;
     if (F->uses_c) {
         m |= c_destroys();
         if (F->has_result)
