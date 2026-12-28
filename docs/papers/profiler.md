@@ -126,7 +126,7 @@ N samples were lost: this computer was too busy to take them all.
   4.0%            133 more functions, each below 1%: jp10 time --all shows them
 ```
 
-First what is outside the map, one line for each file, the largest first, from 0.1%. `[vdso]` stands as Linux calls it. An address in none is `outside the program`. The routine all tests of `--check` go to has no file and no line in the map: it is `jp10.check_fail` here, from one sample on. The last line is left out when there is nothing more. With one it is `1 more function, below 1%: ...`.
+First what is outside the map, one line for each file, the largest first, from 0.1%. `[vdso]` stands as Linux calls it. An address in none is `outside the program`. `Linux, for no known line` is time in Linux that Linux gives no line for ("The samples"): its share stands in both columns. The routine all tests of `--check` go to has no file and no line in the map: it is `jp10.check_fail` here, from one sample on. The last line is left out when there is nothing more. With one it is `1 more function, below 1%: ...`.
 
 **`--all`** shows every file that has a sample, whole: each line of the source, with its share if it has 0.1% or more, and `...` never. Functions and loops have their lines there too. Files stand in the same order.
 
@@ -243,7 +243,7 @@ The call: `pid` is the child, `cpu` -1, `group` -1, `flags` 8 (closed at `execve
 | 10, mapped | from, length and name: what is outside the map |
 | others | passed over, by their size |
 
-**A sample in Linux** has the program's registers. The address is that of the instruction Linux goes back to. After a `syscall` that is the next one, which may be on the next line. The processor puts the same address in `rcx` at a `syscall`, and nowhere else. So when `rcx` and the address are equal, one byte before it is in the `syscall`, and that is what counts. In any other case, such as a page of memory, the address is right as it is. A sample without registers is from the start or end of the program, and counts as `starting and ending`, a line among "the rest".
+**A sample in Linux** has the program's registers. The address is that of the instruction Linux goes back to. After a `syscall` that is the next one, which may be on the next line. The processor puts the same address in `rcx` at a `syscall`, and nowhere else. So when `rcx` and the address are equal, one byte before it is in the `syscall`, and that is what counts. In any other case, such as a page of memory, the address is right as it is. **Some samples in Linux have no registers of the program:** at its start and end, and in some instants of any system call, all through the run. In a program that only reads bytes they were 2 to 3% of all. Linux does not say for which line they are, and nothing is guessed: they count as `Linux, for no known line`, a line among "the rest". So do those before the program's file is mapped, whose registers are still those of `jp10`.
 
 ### From addresses to lines
 
@@ -383,9 +383,9 @@ Nothing in `src/` changes. The declaration goes into `lib/syscalls.j10` in main.
 ### The JP10 side, in `self/`
 
 1. **The records, exactly:** a program that fills the memory by hand and calls the reader: one of each kind, an unknown one, a record over the end, one that ends just there, an empty one, `data_head` past 4 GB, a sample in Linux with `rcx` equal and not equal, one without registers.
-2. **The report, exactly:** a program that sets the counts by hand for a small map and compares the text to the byte: the limits of 1% and 0.1% from both sides, `...` in the middle and none at an end, loops in loops, two ranges for a line, a tie in the order, rounding, `--all`, each line of "what to know", `jp10.check_fail`, the path of a library of each sort, one and several more functions, a changed source, no samples.
+2. **The report, exactly:** a program that sets the counts by hand for a small map and compares the text to the byte: the limits of 1% and 0.1% from both sides, `...` in the middle and none at an end, loops in loops, two ranges for a line, a tie in the order, rounding, `--all`, each line of "what to know", `jp10.check_fail`, `Linux, for no known line`, the path of a library of each sort, one and several more functions, a changed source, no samples.
 3. **The search:** for each address of the map of `self/check`, from the first to one after the last, the line, function and loops found by halves are those found one by one.
-4. **Known truths, run for real:** `k.j10`, where the two functions and loops are within 5% of what a `clock_gettime` around each says; the program that reads bytes, 80% or more on its line and in Linux; one that sleeps, with nearly no samples; one with a function in a library; one that uses C, with `libc.so.6` in the report. The limits are wide, as a busy computer moves them. A failure is run again alone before it counts.
+4. **Known truths, run for real:** `k.j10`, where the two functions and loops are within 5% of what a `clock_gettime` around each says; the program that reads bytes, 80% or more on its line and in Linux, and some in each quarter of the run under `Linux, for no known line`, which the report shows by that name; one that sleeps, with nearly no samples; one with a function in a library; one that uses C, with `libc.so.6` in the report. The limits are wide, as a busy computer moves them. A failure is run again alone before it counts.
 5. **The program is left alone:** its output, input and status are those of `jp10 run`, for `wc`, `tac`, one ended by a signal, and one that fails. Arguments with spaces, quotes, and none. INT, QUIT and PIPE ignored from the start are so in the program. A `term` program in a terminal of the tests.
 6. **Ctrl+C** in a terminal of the tests: the program ends, and the report comes.
 7. **`--check` and the test build:** the line that says so. The counts for a line are of all its ranges.
