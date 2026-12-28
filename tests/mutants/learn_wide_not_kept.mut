@@ -1,0 +1,7 @@
+# jp10 learn leaves a register out of the preserve around its call for the top half of a multiply.
+file learn.c
+old
+        if (live_after(F, i, lost[k]))
+new
+        if (live_after(F, i, lost[k]) && lost[k] != RSI)
+end

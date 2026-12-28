@@ -1,12 +1,20 @@
-# jp10 learn puts the first multiply's constant in every asm block of a function, so a second division by a constant multiplies by the first one's (found by the random functions).
+# jp10 learn puts the first multiply's constant in every call to wide of a function, so a second division by a constant multiplies by the first one's (found by the random functions).
 file learn.c
 old
-            if (F->skip[j] == 5 && F->in[j].op[1].reg == o->reg) {
-                inside = j;
-                break;
-            }
+        else
+            b = t;
+    }
+    if (a == NULL)
 new
-            if (F->skip[j] == 5 && F->in[j].op[1].reg == o->reg) {
-                inside = j;
-            }
+        else {
+            static LFn *of;
+            static char *first;
+
+            if (of != F)
+                first = t;
+            of = F;
+            b = first;
+        }
+    }
+    if (a == NULL)
 end
