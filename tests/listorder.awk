@@ -17,8 +17,6 @@ FNR == NR {
 /^ ? ? ?[0-9]+  / { at = 0; apart += parts > 1; parts = 0; source = $1; next }
 {
     said = plain($0)
-    # (the labels of the check routine, at the end, have no colon in a listing)
-    if (said ~ /^\.Ljp10_check_[a-z]*$/) said = said ":"
     if (--left[said] < 0) wrong("under line " source ", once too often: " said)
     from = at
     for (at++; at <= n && line[at] != said; at++) ;

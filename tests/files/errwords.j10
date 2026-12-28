@@ -1,4 +1,4 @@
-# errwords: error_text for -1 to -134, a line for each: the number and the words.
+# errwords: error_text for -1 to -135, a line for each: the number and the words.
 # tests/tools/errwords.c writes the same from C's strerror.
 program errwords
 use print
@@ -21,7 +21,7 @@ function start {
         mov error_text(e), w
         call print(n, " ", w, "\n")
         inc n
-        cmp 134, n
+        cmp 135, n
     } jle
     call exit(0)
 }

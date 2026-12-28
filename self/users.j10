@@ -1356,7 +1356,7 @@ function users_run {
         jge break
         if one.bytes = 0 {
             mov one.err, k
-            if k < 1 || k > 133 || k = 41 || k = 58 {
+            if k < 1 || k > 134 || k = 41 || k = 58 {
                 call print("cannot read ", one.path, ": Unknown error ", k, "\n")
             } else {
                 neg k                  # C has words for these, and error_text the same

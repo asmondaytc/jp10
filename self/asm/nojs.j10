@@ -1,0 +1,15 @@
+# Refused: js has a hint of its own, with the test to write in its place.
+program nojs
+
+functions
+    start()
+
+code
+function start {
+    regs rbx n : i64
+
+    mov 5, n
+    cmp 0, n
+    js { call exit(1) }
+    call exit(0)
+}

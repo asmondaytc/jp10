@@ -1,0 +1,15 @@
+# Refused: jns has a hint of its own, with the test to write in its place.
+program nojns
+
+functions
+    start()
+
+code
+function start {
+    regs rbx n : i64
+
+    mov 5, n
+    cmp 0, n
+    jns { call exit(1) }
+    call exit(0)
+}

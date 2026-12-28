@@ -1214,7 +1214,7 @@ check_words() {             # JP10
     "$1" build "$p/errwords.j10" > "$p/err" 2>&1 || return 1
     writes errwords > "$p/want"
     "$p/errwords" > "$p/got"
-    [ "$(wc -l < "$p/want")" = 134 ] || { why="tests/tools/errwords gave $(wc -l < "$p/want") lines"; return 1; }
+    [ "$(wc -l < "$p/want")" = 135 ] || { why="tests/tools/errwords gave $(wc -l < "$p/want") lines"; return 1; }
     why="wanted < and got >: $(diff "$p/want" "$p/got" | sed -n 2,5p)"
     cmp -s "$p/want" "$p/got"
 }
@@ -3006,6 +3006,7 @@ sh tests/build-files.sh "$JP10_ABS" "$OUT/build-files" > "$OUT/build-files.out" 
 while IFS= read -r line; do
     case $line in
         "pass "*) ok "build: ${line#pass }" ;;
+        "skip strace "*) skip "build: ${line#skip strace }" "strace (Debian and Ubuntu: apt install strace)" 4 ;;
         "skip "*) skip "build: ${line#skip 2 }" "$NEED_USER" 2 ;;
         "FAIL "*) bad "build: ${line#FAIL }" "$(sed -n '/^FAIL /,$p' "$OUT/build-files.out" | head -20)" ;;
     esac

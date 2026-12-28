@@ -37639,16 +37639,14 @@ function put_check_code {
             mov check_code[i], op
             mov check_code[i + 1], rest
             add 2, i
-            if gas_on = 1 {
-                mov begins(op, ".L"), y
-                if y != 0 {
-                    call glab(op)
-                    continue
-                }
-                if rest[0] = 0 {
-                    call gop0(op)
-                    continue
-                }
+            mov begins(op, ".L"), y
+            if y != 0 {
+                call glab(op)
+                continue
+            }
+            if rest[0] = 0 {
+                call gop0(op)
+                continue
             }
             call ginst(op)
             call gout(rest)

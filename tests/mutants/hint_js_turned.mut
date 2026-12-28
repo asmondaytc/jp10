@@ -1,0 +1,7 @@
+# The advice for js is that for jns, and the other way round.
+file parse.c
+old
+        int below = is_word(t, "js");
+new
+        int below = is_word(t, "jns");
+end
