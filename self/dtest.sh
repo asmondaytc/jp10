@@ -28,7 +28,7 @@ mkdir "$TMPDIR" "$D/w"
 cases=0
 fail=0
 . self/skip.sh
-. self/without.sh
+. self/allowed.sh
 # What same runs with: the folder, settings for env, and standard input.
 IN=$PWD
 E=
@@ -55,8 +55,8 @@ one() {
     echo "status $ended" >> "$D/$n.out"
     # Its own folder has another name each time.
     sed 's/jp10-build-[A-Za-z0-9]*/jp10-build-X/g' "$D/$n.raw" > "$D/$n.err"
-    # (the words of jp10 time, which ./jp10 does not have)
-    [ $n = c ] || { sed "$without_time" "$D/$n.err" > "$D/$n.raw"; cp "$D/$n.raw" "$D/$n.err"; }
+    # (but for what self/allowed.list has)
+    [ $n = c ] || { sed "$allowed" "$D/$n.err" > "$D/$n.raw"; cp "$D/$n.raw" "$D/$n.err"; }
     rm -f "$D/$n.made"
     if [ -n "$MADE" ] && [ -f "$MADE" ]; then cp "$MADE" "$D/$n.made"; else : > "$D/$n.made"; fi
     # Without a guardian (JP10_NO_GUARD=1) the folder of a build that was stopped is there.
@@ -581,9 +581,10 @@ not_root "the command line: a program in the way that cannot be read" || :
 # Most of these stop a build, so they are not for JP10_NO_GUARD=1.
 : > "$D/bf.out"
 [ "${JP10_NO_GUARD:-}" = 1 ] || sh tests/build-files.sh "$J" "$D/bf" > "$D/bf.out" 2>&1
-# learn is not here yet.
-yet=$(grep -c '^FAIL jp10 learn ' "$D/bf.out")
-grep '^FAIL ' "$D/bf.out" | grep -v '^FAIL jp10 learn ' > "$D/bf.bad"
+# (but for the commands that only the C one has, by self/allowed.list)
+allowed_names less | sed 's/.*/^FAIL jp10 & /' > "$D/less"
+yet=$(grep -c -f "$D/less" "$D/bf.out")
+grep '^FAIL ' "$D/bf.out" | grep -v -f "$D/less" > "$D/bf.bad"
 cat "$D/bf.bad"
 fail=$((fail + $(wc -l < "$D/bf.bad")))
 echo "build-files $(grep -c '^pass ' "$D/bf.out")"

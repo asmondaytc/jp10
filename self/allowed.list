@@ -1,0 +1,15 @@
+# self/allowed.list - what self/check and the translator in C may do differently: all of it.
+#
+# The gate allows what stands here, and nothing else (docs/papers/drop-c.md, "The seed
+# rule").  self/allowed.sh reads it, and self/allowtest.sh sees to it that every line is
+# still so.  One to a line, with a tab between the fields:
+#
+#   more   COMMAND                self/check has it, and the C one has not
+#   usage  COMMAND LINE           a line of the usage that only self/check has
+#   words  COMMAND ARGUMENTS START-HERE START-IN-C
+#                                 a message that begins in another way; ARGUMENTS give it
+#   less   COMMAND LINE LINE      the C one has it.  What self/check says, with status 2
+more	time
+usage	time	       jp10 time FILE    build, run, and show where the time went, line by line
+words	time	names --check x.j10	jp10: error: --check works with build, run, asm, asks and time, not 	jp10: error: --check works with build, run, asm and asks, not 
+less	learn	jp10: error: the JP10 translator has no learn yet	    Use the one written in C for it.

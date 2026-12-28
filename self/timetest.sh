@@ -348,15 +348,14 @@ for one in good k asks sleeps uses usesc fills warn args; do
     is "$one.j10 is right" "0 " "$s $(grep ": error" said)"
 done
 
-# ---- wrong use, what is no program, and the one difference in the usage ----
+# ---- wrong use, what is no program, and the usage ----
 usage=$("$J" 2>&1)
 is "jp10 time without a file" "$usage
 2" "$("$J" time 2>&1; echo $?)"
 is "jp10 time with flags and no file: as build" "$("$J" build --check 2>&1; echo $?)" "$("$J" time --all --check 2>&1; echo $?)"
-# (the rest is that of ./jp10; self/wtest.sh and self/test.sh take this line out)
-is "the usage has one line more, and it is this" "$("$C" 2>&1)" \
-    "$(echo "$usage" | grep -vxF '       jp10 time FILE    build, run, and show where the time went, line by line')"
-is "the usage has that line once" 1 "$(echo "$usage" | grep -c 'jp10 time')"
+# (the rest is that of ./jp10: self/allowtest.sh)
+is "the usage has its line, once" '       jp10 time FILE    build, run, and show where the time went, line by line' \
+    "$(echo "$usage" | grep 'jp10 time')"
 is "--check with another command" "jp10: error: --check works with build, run, asm, asks and time, not names" \
     "$("$J" names --check good.j10 2>&1 | head -n 1)"
 for what in nosuch.j10 part/busy.j10; do

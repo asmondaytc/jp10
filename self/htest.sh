@@ -28,7 +28,7 @@ export TMPDIR="$D/tmp" PKG_CONFIG_PATH="$ROOT/tests/header:$D/pc"
 cases=0
 fail=0
 . self/skip.sh
-. self/without.sh
+. self/allowed.sh
 P=$PATH
 # same WHAT ARGUMENTS...: a folder's six random letters are not compared
 same() {
@@ -43,8 +43,8 @@ same() {
             sed 's/jp10-header-[A-Za-z0-9]*/jp10-header-X/g' "$D/$n.$f" > "$D/$n.$f.x"
         done
     done
-    # (the words of jp10 time, which ./jp10 does not have)
-    sed "$without_time" "$D/check.err.x" > "$D/check.err" && cp "$D/check.err" "$D/check.err.x"
+    # (but for what self/allowed.list has)
+    sed "$allowed" "$D/check.err.x" > "$D/check.err" && cp "$D/check.err" "$D/check.err.x"
     cases=$((cases + 1))
     if ! cmp -s "$D/jp10.out.x" "$D/check.out.x" || ! cmp -s "$D/jp10.err.x" "$D/check.err.x"; then
         fail=$((fail + 1))

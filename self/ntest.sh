@@ -21,7 +21,7 @@ if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
 fi
 unset JP10_TEST_BUILD
 
-. self/without.sh
+. self/allowed.sh
 t=$(mktemp -d "$TMPDIR/n.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
 n=0
@@ -42,8 +42,8 @@ on() {
     cs=$?
     "$tr" "$@" > "$t/j.out" 2> "$t/j.err"
     js=$?
-    # (the words of jp10 time, which ./jp10 does not have)
-    sed "$without_time" "$t/j.err" > "$t/j.same"
+    # (but for what self/allowed.list has)
+    sed "$allowed" "$t/j.err" > "$t/j.same"
     { [ $cs = $js ] && cmp -s "$t/c.out" "$t/j.out" && cmp -s "$t/c.err" "$t/j.same"; } || {
         echo "FAIL ./jp10 $* is another: status $cs and $js"
         diff "$t/c.out" "$t/j.out" | head -n 4
@@ -777,7 +777,7 @@ done
 # ---- main's own tests; self/ntest.sh takes things out by itself, above
 
 cd "$root" || exit 2
-without_time "$tr" "$t/as_main"
+like_c "$tr" "$t/as_main"
 for part in kinds count mistakes found; do
     is "tests/notescheck.sh $part" "0 " "$(sh tests/notescheck.sh "$t/as_main" "$t/main" $part 2>&1; echo "$? ")"
 done

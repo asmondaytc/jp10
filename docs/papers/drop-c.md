@@ -563,7 +563,7 @@ All six steps are done. They came after `ask`, and before the instruction table 
 
 ## The 2.0 switch
 
-Decided by Ted on December 28, 2026. Nothing of it is built.
+Decided by Ted on December 28, 2026. It is being built, in the order at the end.
 
 **From 2.0, `jp10` is the translator written in JP10,** `self/check`. The one in C is installed beside it as `jp10-seed`. It is there to build `self/check`, and for nothing else. The gate goes on comparing the two.
 
@@ -584,7 +584,7 @@ jp10: error: jp10 learn is not in 2.0
 
 - **A new feature may be in `self/check` alone,** if the source of `self/check` does not use it. So the seed can always build it, and the gate, which does so first of all, shows it.
 - **What touches `asks`, contracts or the register check goes into both.** There a mistake is a wrong program or a missing message, and two translators that check each other are worth the work.
-- **One file lists what `self/check` has and the C one has not.** The gate allows what is in it, and nothing else. Today that is `jp10 time`, in `self/without.sh`, and `jp10 learn` the other way round, in several scripts. They come together in that one file.
+- **One file lists what `self/check` has and the C one has not.** The gate allows what is in it, and nothing else. It is `self/allowed.list`, with a test that every line of it still holds. In it are `jp10 time`, and `jp10 learn` the other way round.
 - **The C one catches up on all of the list at each release,** from 2.1 on. So 2.0 does not wait for `jp10 time` in C. By 2.1 Ted decides whether a command like `jp10 time` ever has to be in the seed, or only features of the language.
 
 ### The release
@@ -603,8 +603,8 @@ A tag, and a release on GitHub with three files:
 
 ### The order
 
-1. This section, approved.
-2. The one file of allowed differences, and the gate that reads it. No output changes.
+1. This section, approved. **Done.**
+2. The one file of allowed differences, and the gate that reads it. No output changes. **Done.**
 3. The names, the version, `learn`, `make install`, and the tests and documents that name them. This is the commit after which `jp10` is `self/check`.
 4. The script that packs the release, tried from its tarballs alone, with nothing of the project beside them.
 5. The gate, `broken.sh` and a full `make test`, on the last commit. Then a report, and the push, the tag and the release on GitHub, each at a word of Ted's.
