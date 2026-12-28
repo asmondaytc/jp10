@@ -1,6 +1,6 @@
 # The instruction table
 
-A design paper for 2.0, of December 24, 2026, changed on December 26: the table is also printed, by `jp10 instructions`, and what the editor and the documentation say of the instructions is made from that. Ted approved it on December 26. Nothing in it is built. The last section has what Ted decided.
+A design paper for 2.0, of December 24, 2026, changed on December 26: the table is also printed, by `jp10 instructions`, and what the editor and the documentation say of the instructions is made from that. Ted approved it on December 26. The table and the command are built, and the editor and the two documents have what is made from them; what is left is to commit `self/words.sh`, the script that writes it, with its test and its place in the gate. What it says of “today” is how things were before. The last section has what Ted decided.
 
 Decided already: one table, for the JP10 side only. `self/` uses it, and later `learn`, the disassembler, the optimizer and the editor's syntax list. `src/` keeps its own lists, so the C translator stays an independent check: the same output from both proves the table right. A second table, of machine instructions with their opcodes, comes when the disassembler starts.
 
@@ -391,7 +391,7 @@ Between these two lines, which GitHub does not show, the file is written by the 
 
 ### The words JP10 keeps for itself
 
-"2. Names" of the reference gets one paragraph between two such marks: no name may be one of these words, and then the keywords, the instructions, the jumps, the jumps of the processor that JP10 has not, and the registers. Then, by hand, that a type is not kept, and that `ask` and `asks` may be names. It is the same question `is_reserved_word` answers, so a test asks the translator, below.
+"2. Names" of the reference gets a list of five lines between two such marks, under "No name may be one of these words": the keywords, the instructions, the jumps, the jumps of the processor that JP10 has not, and the registers, a line for each. Then, by hand, that a type is not kept, and that `ask` and `asks` may be names. It is the same question `is_reserved_word` answers, so a test asks the translator, below.
 
 ## What comes later
 
@@ -454,7 +454,7 @@ What `src/` knows of the instructions stays as it is, and so do the tests of it.
 5. **`fuzz.sh`,** `c`, `math` and `dec`, 3,000 each, in all four modes, after steps 3, 4 and 5.
 6. **Every cell is needed,** `self/cells.sh`, beside `broken.sh` and not in the gate. It changes one field of one row to another value it may have, builds a copy, and runs points 1 and 2 on it. One of them has to fail. For 38 rows that is about 400 copies, of 3 seconds each to build, 4 at once. Cells that cannot matter are listed in the file, each with why: `if_signed` of `shr`, which no signed value reaches. Run at the end of steps 5 and 6, and whenever a row changes.
 7. **No name in quotes:** a search in `self/*.j10` for a comparison with one of the 54 names, from step 6 on in the gate. The script takes the names from the table itself.
-8. **What is made from it:** `sh self/words.sh check` in the gate. A copy of each of the three files with one word changed, in each part that is written, has to be found. A format with another number is refused. `make test`'s section 20 with the real editor: the colours as today; the completion offers `ucomisd` with its text at the start of a line in a function, and nothing in a comment, a text, an `asm` block or in `data`. Section 18 reads the two documents as before.
+8. **What is made from it:** `sh self/words.sh check` in the gate. A copy of each of the three files with one word changed, in each part that is written, has to be found. A format with another number is refused. A `words.sh` that does not end is stopped, by a limit on its processor time, its time on the clock and what it writes: that is a failure, and the gate goes on. Three copies that never end, broken on purpose, show it. `make test`'s section 20 with the real editor: the colours as today; the completion offers `ucomisd` with its text at the start of a line in a function, and nothing in a comment, a text, an `asm` block or in `data`. Section 18 reads the two documents as before.
 9. **The command:** `self/check instructions` and `./jp10 instructions`, to the byte.
 10. **Size and time:** `mtest.sh` for the memory. `self/check check self/check.j10` takes no longer than before.
 11. **`broken.sh`:** the rows that name a line that is gone get the new line, and `ftest.sh` says which those are. New rows: the parser gives the place of the next instruction; `other` used for `opposite`; `if_not` used for a signed value; the 8-bit `imul` forgotten; a field of `jp10 instructions` that is the one beside it.

@@ -49,7 +49,15 @@ function start {
 
 ## Instructions
 
-`mov` `lea` `add` `sub` `inc` `dec` `neg` `and` `or` `xor` `not` `shl` `shr` (unsigned) `sar` (signed) `rol` `ror` `imul` `cmp` `test`
+<!-- from jp10 instructions: instructions.  sh self/words.sh writes it. -->
+- `inc` `dec` `neg` `not`
+- `mov` `add` `sub` `and` `or` `xor`
+- `cmp` `test`
+- `shl` `shr` (unsigned) `sar` (signed) `rol` `ror`
+- `imul` `fit` `lea` `div` (unsigned) `idiv` (signed)
+- `addsd` `addss` `subsd` `subss` `mulsd` `mulss` `divsd` `divss` `sqrtsd` `sqrtss` `ucomisd` `ucomiss`
+- `cvtsi2sd` `cvtsi2ss` `cvtss2sd` `cvtsd2ss`
+<!-- end -->
 
 ```
 idiv 5, total -> answer, left_over   # signed; div for unsigned
@@ -92,13 +100,16 @@ jp {                             # not a number: skip
 
 Read `cmp 0, n` then `jg` as “jump if **n** is greater than 0”.
 
+<!-- from jp10 instructions: jumps.  sh self/words.sh writes it. -->
 | After `cmp a, b` | Signed | Unsigned, pointers |
 | --- | --- | --- |
+| b equal to a | `je` | `je` |
+| b not equal to a | `jne` | `jne` |
 | b less than a | `jl` | `jb` |
-| b less or equal | `jle` | `jbe` |
+| b less than or equal to a | `jle` | `jbe` |
 | b greater than a | `jg` | `ja` |
-| b greater or equal | `jge` | `jae` |
-| equal, not equal | `je` `jne` | `je` `jne` |
+| b greater than or equal to a | `jge` | `jae` |
+<!-- end -->
 
 After `test`: `jz` `jnz`. After signed arithmetic: `jo` `jno` (overflow).
 

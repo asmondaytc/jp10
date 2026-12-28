@@ -38,8 +38,19 @@ More entries go on the lines below, without repeating the section’s name.
 - Names in `regs`, `stack` and a function’s arguments belong to that function. Two functions can use the same one.
 - System calls have a set of their own, as `ask` comes before them (section 14). A function or a variable may be called `connect` or `write`: `call connect(...)` is the function, and `ask connect(...)` the kernel. Only `exit` cannot be a function’s name.
 - `ask` and `asks` are words of the language only where they stand in front of a name. Anything may be called `ask`.
-- Register names, instruction names, jump names, keywords and `_` cannot be used as names.
 - The public names of every library a program uses join its names. A clash is an error that names both files. A library's private names never clash with anything.
+
+<!-- from jp10 instructions: kept.  sh self/words.sh writes it. -->
+No name may be one of these words:
+
+- Keywords: `program` `const` `struct` `data` `buffers` `text` `functions` `code` `function` `regs` `call` `loop` `if` `else` `break` `continue` `via` `use` `returns` `uses` `changes` `never` `reads` `syscall` `except` `_` `sizeof` `as` `return` `preserve` `restore` `stack` `asm` `library` `public` `callback` `offsetof` `trap` `cvttsd2si` `cvttss2si` `cvtsd2si` `cvtss2si` `ud2`
+- Instructions: `inc` `dec` `neg` `not` `mov` `add` `sub` `and` `or` `xor` `cmp` `test` `shl` `shr` `sar` `rol` `ror` `imul` `fit` `lea` `div` `idiv` `addsd` `subsd` `mulsd` `divsd` `sqrtsd` `ucomisd` `addss` `subss` `mulss` `divss` `sqrtss` `ucomiss` `cvtsi2sd` `cvtsi2ss` `cvtss2sd` `cvtsd2ss`
+- Jumps: `je` `jne` `jz` `jnz` `jl` `jle` `jg` `jge` `jb` `jbe` `ja` `jae` `jo` `jno` `jp` `jnp`
+- Jumps of the processor that JP10 has not: `jmp` `js` `jns` `jc` `jnc` `jpe` `jpo` `jna` `jnae` `jnb` `jnbe` `jnl` `jnle` `jng` `jnge` `jecxz` `jrcxz` `jcxz`
+- Registers: `rax` `rbx` `rcx` `rdx` `rsi` `rdi` `rbp` `rsp` `r8` `r9` `r10` `r11` `r12` `r13` `r14` `r15` `xmm0` `xmm1` `xmm2` `xmm3` `xmm4` `xmm5` `xmm6` `xmm7` `xmm8` `xmm9` `xmm10` `xmm11` `xmm12` `xmm13` `xmm14` `xmm15`
+<!-- end -->
+
+The names of the types are not among them: a variable may be called `i8`. Nor are `ask` and `asks`.
 
 ## 3. Types
 
@@ -120,26 +131,48 @@ data    options : Option[2] = {
 
 All of them are source first. Either side may be in memory; when both are, `r11` carries the value across.
 
-| Instruction | Does | Flags afterwards |
-| --- | --- | --- |
-| `mov a, b` | Copies `a` to `b` | Unchanged |
-| `lea place, p` | Puts the address of `place` in `p` | Unchanged |
-| `add a, b` | `b` = `b` + `a` | Set |
-| `sub a, b` | `b` = `b` - `a` | Set |
-| `inc b`, `dec b` | Adds or subtracts 1 | Set, but not for `jb` `jbe` `ja` `jae` |
-| `neg b` | Changes the sign | Set |
-| `and` `or` `xor` | Bit by bit, result in `b` | Set |
-| `not b` | Flips every bit | Unchanged |
-| `shl n, b` | Shifts left | Destroyed |
-| `shr n, b` | Shifts right, unsigned types only | Destroyed |
-| `sar n, b` | Shifts right, signed types only | Destroyed |
-| `rol n, b`, `ror n, b` | Rotates left or right: the bits that leave at one end come back at the other. Any type; the count as for `shl` | Destroyed |
-| `imul a, b` | `b` = `b` × `a` | `jo` and `jno` only, for signed types; destroyed for unsigned and 8-bit |
-| `idiv a, b -> q, r` | Signed division | Destroyed |
-| `div a, b -> q, r` | Unsigned division | Destroyed |
-| `cmp a, b` | Compares `b` with `a` | Set |
-| `test a, b` | `and` without keeping the result | Set |
-| `fit a, b` | Stores `a` in the smaller `b` if it fits | `je` and `jne` only |
+<!-- from jp10 instructions: table.  sh self/words.sh writes it. -->
+| Instruction | Does | Jumps after it: signed `b` | Any other `b` |
+| --- | --- | --- | --- |
+| `inc b` | b = b + 1 | equal, signed, overflow | equal |
+| `dec b` | b = b - 1 | equal, signed, overflow | equal |
+| `neg b` | b = -b | equal, signed, overflow | equal, unsigned |
+| `not b` | every bit of b the other way | flags unchanged | flags unchanged |
+| `mov a, b` | b = a | flags unchanged | flags unchanged |
+| `add a, b` | b = b + a | equal, signed, overflow | equal, unsigned |
+| `sub a, b` | b = b - a | equal, signed, overflow | equal, unsigned |
+| `and a, b` | b = b and a, bit by bit | equal, signed | equal, unsigned |
+| `or a, b` | b = b or a, bit by bit | equal, signed | equal, unsigned |
+| `xor a, b` | b = b xor a, bit by bit | equal, signed | equal, unsigned |
+| `cmp a, b` | compares b with a, for the jump after it | equal, signed | equal, unsigned |
+| `test a, b` | looks at b and a, bit by bit, for the jump after it | equal, signed | equal, unsigned |
+| `shl a, b` | moves the bits of b left by a | flags destroyed | flags destroyed |
+| `shr a, b` | moves the bits of b right by a, zeros in | refused | flags destroyed |
+| `sar a, b` | moves the bits of b right by a, the sign stays | flags destroyed | refused |
+| `rol a, b` | turns the bits of b left by a | flags destroyed | flags destroyed |
+| `ror a, b` | turns the bits of b right by a | flags destroyed | flags destroyed |
+| `imul a, b` | b = b * a | overflow | none |
+| `fit a, b` | b = a, if a fits in b; the jump after it asks | `je` `jne` | `je` `jne` |
+| `lea a, b` | b = the address of a | flags unchanged | flags unchanged |
+| `div a, b -> q, r` | b / a -> quotient, remainder: unsigned | refused | flags destroyed |
+| `idiv a, b -> q, r` | b / a -> quotient, remainder: signed | flags destroyed | refused |
+| `addsd a, b`, `addss a, b` | b = b + a, f64 or f32 | flags unchanged | flags unchanged |
+| `subsd a, b`, `subss a, b` | b = b - a, f64 or f32 | flags unchanged | flags unchanged |
+| `mulsd a, b`, `mulss a, b` | b = b * a, f64 or f32 | flags unchanged | flags unchanged |
+| `divsd a, b`, `divss a, b` | b = b / a, f64 or f32 | flags unchanged | flags unchanged |
+| `sqrtsd a, b`, `sqrtss a, b` | b = the square root of a, f64 or f32 | flags unchanged | flags unchanged |
+| `ucomisd a, b`, `ucomiss a, b` | compares b with a, f64 or f32, for the jump after it | `ja` `jae` `jp` `jnp` | `ja` `jae` `jp` `jnp` |
+| `cvtsi2sd a, b`, `cvtsi2ss a, b` | b = a, from a whole number to f64 or f32, rounded | flags unchanged | flags unchanged |
+| `cvtss2sd a, b` | b = a, from f32 to f64 | flags unchanged | flags unchanged |
+| `cvtsd2ss a, b` | b = a, from f64 to f32, rounded | flags unchanged | flags unchanged |
+
+The jumps that may follow, by group: equal: `je` `jne` `jz` `jnz`; signed: `jl` `jle` `jg` `jge`; unsigned: `jb` `jbe` `ja` `jae`; overflow: `jo` `jno`; not a number: `jp` `jnp`.
+<!-- end -->
+
+- **`mov`, `add` and the others with two operands** end in `b`, and `a` stays as it is. The flags are for the next jump: it may be one of the groups named, and `refused` means that `b` cannot be of that kind.
+- **`imul`** on an `i8` leaves no jump either: `jo` and `jno` are for `i16`, `i32` and `i64`.
+- **`test`** is `and` without keeping the result.
+- **`rol` and `ror`:** the bits that leave at one end come back at the other. The count is as for `shl`.
 
 Running a function or system call also destroys the flags. So does any line that uses a variable index into an item whose size is not 1, 2, 4 or 8.
 
@@ -163,21 +196,13 @@ Add `via rax` to a line to use another register instead. A line that needs two s
 
 ### Decimals
 
-`f64` and `f32` live in `xmm0` to `xmm15`, and those registers hold nothing else. The instructions are the processor's own, source first:
-
-| `f64` | `f32` | Does | Flags afterwards |
-| --- | --- | --- | --- |
-| `addsd` `subsd` `mulsd` `divsd` | `addss` `subss` `mulss` `divss` | `b` = `b` + `a` and so on | Unchanged |
-| `sqrtsd a, b` | `sqrtss a, b` | `b` = the square root of `a` | Unchanged |
-| `ucomisd a, b` | `ucomiss a, b` | Compares `b` with `a` | `ja` `jae` `jp` `jnp` (section 7) |
-| `cvtsi2sd a, b` | `cvtsi2ss a, b` | A whole number to a decimal, rounded | Unchanged |
-| `cvtss2sd a, b` | `cvtsd2ss a, b` | One size to the other; `cvtsd2ss` rounds | Unchanged |
-| `fit a, n` | `fit a, n` | Drops the fraction, stores it if it fits | `je` and `jne` only |
+`f64` and `f32` live in `xmm0` to `xmm15`, and those registers hold nothing else. The instructions are the processor's own, source first, and stand in the table above: those in `sd` are for `f64`, and those in `ss` for `f32`.
 
 - `mov` copies a decimal to a place of the same type. A decimal and a whole number, or an `f32` and an `f64`, never meet in one instruction: convert first.
 - To change a sign, `mulsd -1.0, x`.
 - A constant comes first, never second: `addsd 1.0, x`.
-- `cvtsi2sd` takes every whole type but `u64`; `fit` from a decimal goes to every whole type but `u64`. Not a number never fits.
+- `cvtsi2sd` takes every whole type but `u64`.
+- `fit x, n` turns a decimal into a whole number: it drops the fraction, and stores the rest if it fits. `n` may be of every whole type but `u64`. Not a number never fits.
 - `cvttsd2si` and its family are refused, with a pointer to `fit`.
 - `as` reads the bits: `x as u64` for an `f64`, `x as u32` for an `f32`.
 - Those bits move only at their own size: `mov x as u32, n` needs `n` to be 32 bits, and to widen them, move them into one first. An argument is the exception: `call g(x as i32)` with an `i64` parameter puts the bits in the parameter's register, then widens them there.

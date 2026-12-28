@@ -203,6 +203,75 @@ do
   end
 end
 
+-- ---- where an instruction can stand, the instructions ---------------------------------
+do
+  local path = WORK .. "/worded.j10"
+  local text = {
+    { "program worded" },
+    { "" },
+    { "data    ucomi", "none" },
+    { "" },
+    { "functions" },
+    { "    start()" },
+    { "    ucomi", "none" },
+    { "" },
+    { "code" },
+    { "ucomi", "none" },
+    { "function start {" },
+    { "    ucomi", "all" },
+    { "ucomi", "all" },
+    { "    je { ucomi", "all" },
+    { "    } ucomi", "jumps" },
+    { "    mov ucomi", "none" },
+    { "    # ucomi", "none" },
+    { "    # { ucomi", "none" },
+    { '    call print("{ ucomi', "none" },
+    { "    cmp '{', ucomi", "none" },
+    { '    call print("\\"{") ucomi', "none" },
+    { "    cmp '#', x { ucomi", "all" },
+    { '    call print("}")' },
+    { "    ucomi", "all" },
+    { "    asm {" },
+    { "        ucomi", "none" },
+    { "    }" },
+    { "    ucomi", "all" },
+    { "    } } }" },
+    { "}" },
+    { "ucomi", "none" },
+  }
+  local f = io.open(path, "wb")
+  for _, l in ipairs(text) do f:write(l[1], "\n") end
+  f:close()
+  local doc = open(path)
+  local count = { none = 0, jumps = #J.words.jumps, all = 0 }
+  for _ in pairs(J.words.about) do count.all = count.all + 1 end
+  local function offered(line)
+    local col = #doc.lines[line]
+    doc:set_selection(line, col, line, col)
+    local t, n = {}, 0
+    for _, item in pairs(J.instructions.items) do n = n + 1; t[item.text] = item.info end
+    return n, t
+  end
+  if check("Lite XL's completion has the instructions", wait(function() return J.instructions ~= nil end)) then
+    check("there are 38 instructions, 16 jumps and 5 words that are refused", count.all == 59, count.all)
+    local n, t = offered(12)
+    check("at the start of a line it offers ucomisd, with what it does",
+          t.ucomisd == "compares b with a, f64, for the jump after it", t.ucomisd)
+    check("a jump too, and what to write for a word that is refused",
+          t.jl == "b less than a, signed" and t.ud2 == "write trap, which is that instruction.", t.ud2)
+    n, t = offered(15)
+    check("after a } it offers a jump, and no instruction", t.jl ~= nil and t.ucomisd == nil)
+    local wrong = {}
+    for k, l in ipairs(text) do
+      if l[2] then
+        n = offered(k)
+        if n ~= count[l[2]] then table.insert(wrong, k .. " " .. l[1] .. ": " .. n .. ", not " .. count[l[2]]) end
+      end
+    end
+    check("and nothing where no instruction can stand", #wrong == 0, table.concat(wrong, "\n"))
+  end
+end
+
 -- ---- colours ------------------------------------------------------------------------
 do
   local path = copy("tests/asm_block.j10")
