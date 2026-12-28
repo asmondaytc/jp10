@@ -1,0 +1,2 @@
+tests/errors/check_fit_u64_f32.j10:13: error: fit gives a whole number, and list[1] is f32
+    A u64 cannot be turned into a decimal directly.  If the value fits an i64, fit it into one first, then use cvtsi2ss.

@@ -1,0 +1,16 @@
+program bad
+
+data    list : f32[2] = { 1.0, 2.0 }
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i32
+
+    mov 7, n
+    fit n, list[1]
+    je { call exit(1) }
+    call exit(0)
+}

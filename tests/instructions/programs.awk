@@ -67,7 +67,6 @@ END {
         program(16, name " with " (3 - operands) " operands", "i64", "i64", 1, operands == 1 ? "    " name " a, b\n" : "    " name " b\n")
         for (i = 1; i <= ntypes; i++) {
             t = types[i]
-            if (kind == "fit" && in_xmm(t)) continue    # from a decimal: section 6
             program(takes(t) ? 0 : 16, name " on " t, first(t), t, 1, line("b", t) after)
             if (!takes(t)) continue
             program(last == "write" ? 0 : 16, name " on " t ", which has no value yet", first(t), t, 1, line("u", t) after)

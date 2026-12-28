@@ -1,0 +1,7 @@
+# jp10 upgrade stops at the first fit into a decimal, and does not show the others.
+file check.c
+old
+        say = error_goes_on;
+new
+        say = error_at;
+end

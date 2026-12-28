@@ -347,7 +347,7 @@ jne    skip
 movl   %r11d, toInt(%rip)
 ```
 
-- `fit` works for every pair where not every value fits, including a sign change such as `i32` to `u32`. If every value fits, `fit` is an error: use `mov`. A constant source is an error too.
+- `fit` works for every pair where not every value fits, including a sign change such as `i32` to `u32`. If every value fits, `fit` is an error: use `mov`. A constant source is an error too, and so is a decimal as the destination of a whole number (from 2.0 on): that is `cvtsi2sd` or `cvtsi2ss`.
 - From a decimal (stage 8), `fit` drops the fraction first, toward zero; see "Decimal arithmetic" below.
 - Only `je` or `jne` may follow, not `jz` or `jnz`.
 - From one signed type to a smaller one, the check sign-extends and compares, as shown above. From an unsigned type to a smaller unsigned one, it zero-extends and compares.
@@ -739,7 +739,7 @@ add 1, count                 # error: count was destroyed by sent, one line up
 - `asks` must be complete, on every path, and true, as `uses` and `changes` are, also for functions that call each other. What `lib/` asks for goes no further than `lib/`, and `exit` and `exit_group` are not listed. `start` and a function that never returns have no `asks`.
 - A result that no path reads gives a warning. In memory it counts as read.
 - An `asm` block with a `syscall` and no `asks` gives a warning.
-- `jp10 upgrade FILE` rewrites a file of 1.x, in place and whole or not at all. While a library it uses still needs `upgrade`, the file is refused and the library named: the result does not depend on the order. It is the only command that changes a source file.
+- `jp10 upgrade FILE` rewrites a file of 1.x, in place and whole or not at all. While a library it uses still needs `upgrade`, the file is refused and the library named: the result does not depend on the order. It is the only command that changes a source file. It shows every `fit` from a whole number into a decimal, for the programmer to change, and leaves the file as it was until then.
 - `jp10 asks FILE` lists all a program may ask for, and says what it cannot see: C, and such `asm` blocks.
 
 **The trap to solve early: argument order.** In `ask write(a, b, c)`, a value you pass may already sit in a register that another argument needs. The translator has to order the moves safely. A true swap uses the processor’s xchg, which needs no extra register.
@@ -1830,7 +1830,7 @@ Rename the program's one; the message names it. Only a function clashes with a s
 
 *The 2.0 note.* The 1.x promise held for all of 1.x, apart from new system call names that clashed with a program's own functions (listed in `PLAN.md` from the start); `ask` ends that for good. 2.0 makes one planned change: a system call is written with `ask`, and `call` on one is an error, but for `call exit`. JP10 now shows what a program asks of the kernel. `jp10 upgrade` makes the change for you. From 2.0 on the promise is the one in chapter 1.
 
-*Every program 1.4 built that it refuses, so far:* one that makes a system call with `call`, `mov`, `return` or in a test, without `ask` (`jp10 upgrade` changes it, the libraries first; `call exit` stays); one that has `trap` or `ud2` as a name, and one whose `div` or `idiv` puts both answers in one place, written in two ways. None in the project did. Rename the second; give the third two places.
+*Every program 1.4 built that it refuses, so far:* one that makes a system call with `call`, `mov`, `return` or in a test, without `ask` (`jp10 upgrade` changes it, the libraries first; `call exit` stays); one that has `trap` or `ud2` as a name; one whose `div` or `idiv` puts both answers in one place, written in two ways; and one with a `fit` from a whole number into an `f32` or `f64`. None in the project did. Rename the second; give the third two places. **The fourth is a mistake of the translator,** in 1.4 and before: `fit n, d` built, and copied the bits, so with 7 in `n`, `d` was 3.5e-323. Write `cvtsi2sd n, d`, or `cvtsi2ss` for an `f32`, without the `je`; a `u64` goes into an `i64` by `fit` first. `jp10 upgrade` shows every such line and changes none, as only you know what was meant (chapter 4).
 
 - **Deprecated: `asm` blocks.** They still work in 2.0, and a later release removes them. They are outside the compatibility promise: there is no upgrade path and no fix. `check`, `build`, `run` and `asm` end with one note that says how many a program has and where. JP10's own `lib/` still has 11, in `heap`, `heap_check`, `arena` and `arena_check`. They wait for two language forms, a pointer's address as a number and `int3`, and are not in the note. `jp10 learn` writes none any more: for a one-operand `mul` or `imul` it calls `lib/wide.j10`, and preserves what the call destroys beside gcc's instruction, where it is still needed. So some functions it refused are written now.
 - New: the library `wide`, with `mul_high_u64` and `mul_high_i64`: the high 64 bits of a 64 by 64 bit multiply, in plain JP10, for what a one-operand `mul` or `imul` in an `asm` block did. **A program that has a library of its own called `wide` is refused** ("there are two wide libraries"): use JP10's, or rename yours and its `library` line. `sdl2` did the same in 1.2.

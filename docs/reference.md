@@ -192,7 +192,7 @@ fit big, small
 je { call exit(1) }          # it fit: skip
 ```
 
-If the value does not fit, nothing is stored. A `je` or `jne` must come next. When every value would fit anyway, `fit` is an error and you use `mov`.
+If the value does not fit, nothing is stored. A `je` or `jne` must come next. When every value would fit anyway, `fit` is an error and you use `mov`. The result is a whole number: `fit` into an `f32` or `f64` is refused, and `cvtsi2sd` or `cvtsi2ss` turns a whole number into a decimal.
 
 ### Division
 
@@ -1029,6 +1029,8 @@ A library given on its own is looked at as `jp10 check` does: its public functio
 - An `asks` line for each function that needs one, or one more below those it has.
 
 It prints every change with its line, then how many there were. The new text is checked before the file is replaced, and the old file or the new one is there whole, whatever happens. A mistake in the file stops it, with the message of `jp10 check`. A result that was thrown away still is, and `jp10 check` then warns about it: whether it matters is for you. Where a function has the name of a system call, a call of it stays, and it prints a line that says so.
+
+**A `fit` from a whole number into a decimal** is for you to change. JP10 1.4 took it and copied the bits, so 7 became 3.5e-323; from 2.0 on it is an error. `jp10 upgrade` cannot know what was meant, so it shows every such line in FILE, changes nothing and ends with 1. Write `cvtsi2sd` or `cvtsi2ss`, without the `je`, and run it again. A `u64` goes into an `i64` by `fit` first.
 
 ```text
 $ jp10 upgrade count.j10

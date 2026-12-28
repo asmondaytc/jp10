@@ -1,0 +1,16 @@
+program bad
+
+data    mean : f32 = 0.0
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i16
+
+    mov 7, n
+    fit n, mean
+    je { call exit(1) }
+    call exit(0)
+}

@@ -1,0 +1,7 @@
+# fit from a u64 into a decimal says to use cvtsi2sd, which takes no u64.
+file check.c
+old
+    if (a->type->letter == 'u' && a->type->bits == 64)
+new
+    if (0 && a->type->letter == 'u' && a->type->bits == 64)
+end
