@@ -8,7 +8,8 @@
 # It runs self/rtest.sh, self/ptest.sh, self/dtest.sh, self/itest.sh,
 # self/utest.sh, self/htest.sh, self/ftest.sh, self/mtest.sh, self/ltest.sh,
 # self/vtest.sh, self/etest.sh, self/qtest.sh, self/ntest.sh, self/ktest.sh,
-# self/xtest.sh, self/btest.sh, self/stest.sh, self/wtest.sh, self/otest.sh, self/jtest.sh, self/gtest.sh,
+# self/xtest.sh, self/btest.sh, self/stest.sh, self/wtest.sh, self/otest.sh, self/ytest.sh,
+# self/jtest.sh, self/gtest.sh,
 # self/ttest.sh, self/ctest.sh and self/atest.sh.  The last four take their files in
 # parts, and JP10_JOBS parts run at once: 4 if not set, and fewer when there is little
 # memory (self/jobs.sh).  The parts are the same for
@@ -70,6 +71,7 @@ export parts
     echo "stest 0 1"
     echo "wtest 0 1"
     echo "otest 0 1"
+    echo "ytest 0 1"
     k=0
     while [ "$k" -lt "$JPARTS" ]; do
         echo "jtest $k $JPARTS"

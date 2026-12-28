@@ -4,3 +4,9 @@ cparse/parse
 parse
 check
 where.j10
+check.s
+first
+first.o
+first.s
+second
+second.map
