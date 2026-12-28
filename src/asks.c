@@ -390,12 +390,16 @@ void upgrade_file(const char *path)
 {
     Changes c = { NULL, NULL, 0 };
     Text out = { NULL, 0, 0 }, said = { NULL, 0, 0 };
-    int calls = 0, lines = 0, told = 0, to, i;
+    int calls = 0, lines = 0, told = 0, to, i, judge;
     pid_t pid = start_checker(path, &to);
     Program *prog = read_program(path, NULL);
 
     quiet_warnings();
-    check_upgrade(prog);
+    judge = check_upgrade(prog);
+    if (judge > 0)
+        error_plain("%s was not changed: %d line%s for you to change first\n"
+                    "Then run jp10 upgrade %s again.", path, judge, judge == 1 ? " is" : "s are",
+                    path);
     lower_program(prog);        /* what jp10 check finds there stops it too */
 
     c.src = prog->src;

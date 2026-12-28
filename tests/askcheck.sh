@@ -1219,6 +1219,74 @@ long.j10:10: new line: asks    newfstatat, open, poll, uname
 long.j10: 2 functions have a new asks line'
 again "a long list" long.j10
 
+# A fit from a whole number into a decimal, which 1.4 took and copied the bits: every
+# one is shown, and the file stays as it was, its system calls too.  In a library that
+# FILE uses, it is the library's line.
+two fits.j10 << 'END'
+program fits
+
+functions
+    start()
+    f(rdi n: i32)
+        changes rax, rcx, r11, xmm0
+
+code
+function f {
+    regs xmm0 d : f64
+         xmm0 s : f32
+    fit n, d
+    je { call exit(1) }
+    call getpid()
+    loop {
+        fit n, s
+        jne { return }
+    }
+}
+function start {
+    call f(1)
+    call exit(0)
+}
+END
+up "fit into a decimal" fits.j10 1 'fits.j10:12: error: fit gives a whole number, and d is f64
+    To turn a whole number into a decimal, use cvtsi2sd.
+fits.j10:16: error: fit gives a whole number, and s is f32
+    To turn a whole number into a decimal, use cvtsi2ss.
+jp10: error: fits.j10 was not changed: 2 lines are for you to change first
+    Then run jp10 upgrade fits.j10 again.'
+two fitlib.j10 << 'END'
+library fitlib
+
+functions
+    public half(rdi n: i32)
+        returns xmm0 d : f64
+        changes r11
+
+code
+function half {
+    fit n, d
+    je { trap }
+}
+END
+up "fit into a decimal in a library" fitlib.j10 1 'fitlib.j10:10: error: fit gives a whole number, and d is f64
+    To turn a whole number into a decimal, use cvtsi2sd.
+jp10: error: fitlib.j10 was not changed: 1 line is for you to change first
+    Then run jp10 upgrade fitlib.j10 again.'
+two usefit.j10 << 'END'
+program usefit
+use fitlib
+
+functions
+    start()
+
+code
+function start {
+    call getpid()
+    call exit(0)
+}
+END
+up "a library with a fit into a decimal" usefit.j10 1 'fitlib.j10:10: error: fit gives a whole number, and d is f64
+    To turn a whole number into a decimal, use cvtsi2sd.'
+
 # Lines that end in \r\n, and a file without an end of its last line
 two ends.j10 << 'END'
 program ends

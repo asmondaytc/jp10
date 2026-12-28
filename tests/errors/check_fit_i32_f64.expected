@@ -1,0 +1,2 @@
+tests/errors/check_fit_i32_f64.j10:12: error: fit gives a whole number, and d is f64
+    To turn a whole number into a decimal, use cvtsi2sd.

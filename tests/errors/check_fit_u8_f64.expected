@@ -1,0 +1,2 @@
+tests/errors/check_fit_u8_f64.j10:13: error: fit gives a whole number, and list[1] is f64
+    To turn a whole number into a decimal, use cvtsi2sd.

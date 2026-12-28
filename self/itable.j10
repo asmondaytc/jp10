@@ -1,0 +1,305 @@
+######################################################################
+##  itable.j10: the tables of instr.j10, tested by themselves
+######################################################################
+# Says what is wrong, one line each, and ends with 1 when there is
+# anything.  That the tables say what the translator does is another
+# question, which the rest of the gate answers.
+#
+# Build:  jp10 build self/itable.j10
+# Run:    self/itable
+program itable
+use print
+use heap
+use hash
+use files
+use strbuf
+use strings
+use scan
+use instr
+use ptree
+
+const   ALL_NAMES = NINSTRS + NJUMPS + NLEFT_OUT + NFOREIGN
+        MAX_DOES = 60
+
+data    bad    : i64 = 0
+        groups : u32[5] = { J_EQUAL, J_SIGNED, J_UNSIGNED, J_OVERFLOW, J_PARITY }
+
+functions
+    # One mistake, on a line of its own.
+    say(rdi name: reads *u8, rsi what: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, bad
+    # The place in groups of the sum that has the jump, or 5 when none has.
+    group_of(rdi id: i64)
+        returns rax at: i64
+        changes rcx, rdx, rsi
+        uses    groups
+    # Name I of the four lists, one list after another.
+    any_name(rdi i: i64)
+        returns rax name: reads *u8
+        changes rcx, rdi
+        uses    instrs, jumps, left_out, foreign_jumps
+    # 1 when what is said for people is empty or too long, or has a tab, a |
+    # or a line end.
+    odd_text(rdi txt: reads *u8)
+        returns rax odd: i64
+        changes rcx, rdx
+    check_instr(rdi at: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, bad
+        uses    instrs
+    # What goes with the kind: a rule for each field, and few exceptions.
+    check_kind(rdi p: reads *Instr)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, bad
+    check_jump(rdi at: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, bad
+        uses    jumps, groups
+    # No name twice, and none that is a keyword or a register.
+    check_names()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, bad
+        uses    instrs, jumps, left_out, foreign_jumps, word_names
+    start()
+
+code
+
+function say {
+    inc bad
+    call print("itable: ", name, ": ", what, "\n")
+}
+
+function group_of {
+    regs rsi i   : i64
+         rdx sum : u32
+
+    mov 5, at
+    mov 0, i
+    loop {
+        cmp 5, i
+        jge break
+        mov groups[i], sum
+        shr id, sum
+        and 1, sum
+        if sum = 1 { mov i, at }
+        inc i
+    }
+}
+
+function any_name {
+    if i < NINSTRS {
+        mov instrs[i].name, name via rcx
+        return
+    }
+    sub NINSTRS, i
+    if i < NJUMPS {
+        mov jumps[i].name, name via rcx
+        return
+    }
+    sub NJUMPS, i
+    if i < NLEFT_OUT {
+        mov left_out[i].name, name via rcx
+        return
+    }
+    sub NLEFT_OUT, i
+    mov foreign_jumps[i], name
+}
+
+function odd_text {
+    regs rcx n : i64
+         rdx c : u8
+
+    mov 0, odd
+    mov 0, n
+    if txt != 0 {
+        loop {
+            mov txt[n], c
+            cmp 0, c
+            je break
+            if c = '\t' || c = '\n' || c = '|' { mov 1, odd }
+            inc n
+        }
+    }
+    if n = 0 || n > MAX_DOES { mov 1, odd }
+}
+
+function check_instr {
+    regs rbx p    : reads *Instr
+         r12 name : reads *u8
+         r13 v    : i64
+         r14 k    : i64
+
+    preserve rbx, r12-r14 {
+        mov at, k
+        lea instrs[at], p via rax
+        mov p.name, name
+        mov p.id, v
+        if v != k { call say(name, "id is not its place") }
+        if p.kind < IK_MOVE || p.kind > IK_CONVERT { call say(name, "no such kind") }
+        if p.second < S_READ || p.second > S_BOTH { call say(name, "no such second") }
+        if p.sign > ONLY_UNSIGNED { call say(name, "no such sign") }
+        if p.flags > F_SET { call say(name, "no such flags") }
+        if p.pointers > 1 { call say(name, "pointers is 0 or 1") }
+        # Those with one operand are the ones of that kind, and come first.
+        mov 2, v
+        if p.kind = IK_ONE { mov 1, v }
+        mov p.operands, k
+        if k != v { call say(name, "operands does not go with its kind") }
+        if p.kind = IK_ONE && p.id > I_NOT { call say(name, "one operand comes first") }
+        if p.from != 0 && p.from != 32 && p.from != 64 { call say(name, "from is 0, 32 or 64") }
+        if p.to != 0 && p.to != 32 && p.to != 64 { call say(name, "to is 0, 32 or 64") }
+        mov 0, v
+        if p.kind = IK_DECIMAL || p.kind = IK_CONVERT { mov 1, v }
+        mov 0, k
+        if p.to != 0 { mov 1, k }
+        if k != v { call say(name, "a size, and not a decimal kind, or the other way") }
+        if p.kind = IK_DECIMAL && p.from != p.to { call say(name, "from and to differ") }
+        if p.kind = IK_CONVERT && p.from = p.to { call say(name, "from and to are the same") }
+        if p.flags != F_SET {
+            if p.if_signed != 0 || p.if_not != 0 { call say(name, "jumps, and it sets no flags") }
+        } else if p.if_signed = 0 {
+            call say(name, "sets the flags for no jump")
+        }
+        mov odd_text(p.does), v
+        if v != 0 { call say(name, "does is empty, too long or has a tab, | or line end") }
+        call check_kind(p)
+    }
+}
+
+function check_kind {
+    regs rbx row  : reads *Instr
+         r12 name : reads *u8
+         r13 want : u8
+         r14 real : i64                 # 1: it works on decimals only
+
+    preserve rbx, r12-r14 {
+        mov p, row
+        mov row.name, name
+        mov 0, real
+        if row.kind = IK_DECIMAL || row.kind = IK_CONVERT { mov 1, real }
+        # The kinds that are one instruction, or two
+        mov 0, want
+        if row.id = I_MOV { mov IK_MOVE, want }
+        if row.id = I_LEA { mov IK_ADDRESS, want }
+        if row.id = I_FIT { mov IK_FIT, want }
+        if row.id = I_IMUL { mov IK_MULTIPLY, want }
+        if row.id = I_DIV || row.id = I_IDIV { mov IK_DIVIDE, want }
+        if want != 0 && row.kind != want { call say(name, "has a kind of its own, and this is not it") }
+        # The last operand: only a decimal instruction differs from others of its kind
+        if row.kind != IK_DECIMAL {
+            mov S_BOTH, want
+            if row.kind = IK_MOVE || row.kind = IK_ADDRESS || row.kind = IK_FIT || row.kind = IK_CONVERT { mov S_WRITE, want }
+            if row.kind = IK_COMPARE || row.kind = IK_DIVIDE { mov S_READ, want }
+            if row.second != want { call say(name, "second does not go with its kind") }
+        }
+        # Pointers are moved, compared with cmp, and stepped with add and sub.
+        mov 0, want
+        if row.kind = IK_MOVE || row.kind = IK_ADDRESS || row.id = I_ADD || row.id = I_SUB || row.id = I_CMP { mov 1, want }
+        if row.pointers != want { call say(name, "pointers is for mov, lea, add, sub and cmp") }
+        if row.sign != ANY_SIGN && row.kind != IK_SHIFT && row.kind != IK_DIVIDE { call say(name, "only a shift or a division has a sign") }
+        if real = 0 && row.from != 0 { call say(name, "from is for decimals") }
+        if row.decimal != 0 {
+            if real != 0 || row.kind = IK_MOVE || row.kind = IK_ADDRESS || row.kind = IK_FIT { call say(name, "decimal is for one that decimals do not take") }
+        }
+        # A shift and a division destroy the flags.  Those that go by no sign set the same.
+        mov 0, want
+        if row.kind = IK_SHIFT || row.kind = IK_DIVIDE { mov 1, want }
+        if (row.flags = F_LOSE && want = 0) || (row.flags != F_LOSE && want = 1) { call say(name, "flags does not go with its kind") }
+        if (real != 0 || row.kind = IK_FIT) && row.if_signed != row.if_not { call say(name, "if_signed and if_not differ") }
+    }
+}
+
+function check_jump {
+    regs rbx p    : reads *Jump
+         r12 name : reads *u8
+         r13 v    : i64
+         r14 k    : i64
+         r15 q    : reads *Jump
+
+    preserve rbx, r12-r15 {
+        mov at, k
+        lea jumps[at], p via rax
+        mov p.name, name
+        mov p.id, v
+        if v != k { call say(name, "id is not its place") }
+        if p.opposite >= NJUMPS || p.same >= NJUMPS || (p.other >= NJUMPS && p.other != NO_JUMP) {
+            call say(name, "names a jump that is not there")
+            return
+        }
+        mov p.opposite, v
+        lea jumps[v], q via rax
+        if q.opposite != p.id || p.opposite = p.id { call say(name, "is not the opposite of its opposite") }
+        mov group_of(v), v
+        mov group_of(k), k
+        if k = 5 { call say(name, "is in no group") }
+        if v != k { call say(name, "is not in the group of its opposite") }
+        # Only an order has a sign, and then the two are in the two groups.
+        if p.other != NO_JUMP {
+            mov p.other, v
+            lea jumps[v], q via rax
+            if q.other != p.id { call say(name, "is not the other of its other") }
+            mov group_of(v), v
+            add k, v
+            if v != 3 || (k != 1 && k != 2) { call say(name, "other is not of the other sign") }
+        } else if k = 1 || k = 2 {
+            call say(name, "has a sign, and no other")
+        }
+        mov p.same, v
+        lea jumps[v], q via rax
+        if q.same != p.same { call say(name, "is another name of another name") }
+        mov group_of(v), v
+        if v != k { call say(name, "is not in the group of the jump it is") }
+        mov odd_text(p.does), v
+        if v != 0 { call say(name, "does is empty, too long or has a tab, | or line end") }
+    }
+}
+
+function check_names {
+    regs rbx i     : i64
+         r12 k     : i64
+         r13 name  : reads *u8
+         rsi next  : reads *u8
+         rax order : i32
+
+    preserve rbx, r12, r13 {
+        mov 0, i
+        loop {
+            mov any_name(i), name
+            mov i, k
+            loop {
+                inc k
+                cmp ALL_NAMES, k
+                jge break
+                mov any_name(k), next
+                mov str_compare(name, next), order
+                if order = 0 { call say(name, "is there twice") }
+            }
+            mov 0, k
+            loop {
+                mov word_names[k], next
+                mov str_compare(name, next), order
+                if order = 0 { call say(name, "is a keyword or a register too") }
+                inc k
+                cmp NWORDS, k
+            } jl
+            inc i
+            cmp ALL_NAMES, i
+        } jl
+    }
+}
+
+function start {
+    regs rbx i : i64
+
+    mov 0, i
+    loop {
+        call check_instr(i)
+        inc i
+        cmp NINSTRS, i
+    } jl
+    mov 0, i
+    loop {
+        call check_jump(i)
+        inc i
+        cmp NJUMPS, i
+    } jl
+    call check_names()
+    if bad != 0 { call exit(1) }
+    call exit(0)
+}

@@ -27,8 +27,9 @@
 # self/check build FILE writes the same .s and assembles it.
 #
 # The command line is ./jp10's: self/check build FILE, and the others that
-# its usage names.  learn and instructions are not here yet.
+# its usage names.  learn is not here yet.
 program check
+use instr
 use ptree
 use scan
 use print
@@ -184,17 +185,10 @@ const   REG_NONE = -1
         BY_ASM = 6
         BY_DIV = 7
         BY_CARRY = 8
-        J_EQUAL = 15
-        J_SIGNED = 240
-        J_UNSIGNED = 3840
-        J_OVERFLOW = 12288
-        J_FIT = 3
-        J_PARITY = 49152
-        J_ABOVE = 3072
-        J_ORDERED = 783
         SLOT_N = 96
         SETTLED_N = 4096                # one takes 28 KB, and 18 loops need up to 170
         NKEEP = 15
+        NGROUPS = 5
         START_COUNT = 0                 # start_walk: its strings get their numbers
         START_WRITE = 1
         START_TEXTS = 2
@@ -713,14 +707,18 @@ data    syscall_file : *u8 = 0
         # 2: a listing, into gasb.
         gas_on : i64 = 0
         # The instructions this piece lowers.
+        # What jp10 instructions says for the numbers of instr.j10.
+        kind_words : reads *u8[12] = {
+            "", "move", "address", "fit", "one", "arith", "compare", "shift", "multiply",
+            "divide", "decimal", "convert" }
+        second_words : reads *u8[4] = { "", "read", "write", "both" }
+        sign_words : reads *u8[3] = { "any", "signed", "unsigned" }
+        flag_words : reads *u8[3] = { "keep", "lose", "set" }
+        group_sums : i64[NGROUPS] = { J_EQUAL, J_SIGNED, J_UNSIGNED, J_OVERFLOW, J_PARITY }
+        group_names : reads *u8[NGROUPS] = { "E", "S", "U", "O", "P" }
         # The signed ones after je and jne, then the unsigned.
-        # Each beside its opposite.
-        jump_pairs : reads *u8[16] = {
-            "je", "jne", "jz", "jnz", "jl", "jge", "jle", "jg",
-            "jb", "jae", "jbe", "ja", "jo", "jno", "jp", "jnp" }
-        rel_jumps : reads *u8[10] = {
-            "je", "jne", "jl", "jge", "jg", "jle", "jb", "jae", "ja", "jbe" }
-        signed_ops : reads *u8[6] = { "imul", "add", "sub", "neg", "inc", "dec" }
+        rel_jumps : u8[10] = {
+            JMP_JE, JMP_JNE, JMP_JL, JMP_JGE, JMP_JG, JMP_JLE, JMP_JB, JMP_JAE, JMP_JA, JMP_JBE }
         check_on : i64 = 0               # --check
         test_on : i64 = 0                # the test build: 1, and 2 once it said so
         check_code : reads *u8[CHECK_N] = {
@@ -805,6 +803,7 @@ data    syscall_file : *u8 = 0
         # of the file is added to it, and grown says that one was.
         growing : *Prog = 0
         grown : i64 = 0
+        fits_to_judge : i64 = 0          # its lines that only the programmer can change
         changes_list : **u8 = 0
         nchanged : i64 = 0
         changed_room : i64 = 0
@@ -857,6 +856,8 @@ buffers gasb : StrBuf
 text    t_dotj = ".j10"
         t_jmp = "jmp"
         t_shift_count = "shift count "
+        t_lines_are = " lines are"
+        t_line_is = " line is"
         t_rotate_count = "rotate count "
         t_program = "program"
         t_main = "main"
@@ -962,10 +963,6 @@ text    t_dotj = ".j10"
         t_ef64p = "eprint_f64_places"
         t_ef32p = "eprint_f32_places"
         t_eend = "eprint_end"
-        t_je = "je"
-        t_jne = "jne"
-        t_jz = "jz"
-        t_jnz = "jnz"
         t_break = "break"
         t_cont = "continue"
         t_thisret = "this return"
@@ -993,17 +990,9 @@ text    t_dotj = ".j10"
         t_comma_x = ", x"
         t_ask_sp = "ask "
         t_jl = "jl"
-        t_jle = "jle"
-        t_jg = "jg"
         t_jge = "jge"
         t_jb = "jb"
-        t_jbe = "jbe"
-        t_ja = "ja"
         t_jae = "jae"
-        t_jonm = "jo"
-        t_jno = "jno"
-        t_jp = "jp"
-        t_jnp = "jnp"
         t_never_ln = "never\n"
         t_byte = ".byte"
         t_short = ".short"
@@ -1082,7 +1071,8 @@ functions
         changes ask_on, ask_mine, ask_name, ask_from, ask_line
         changes hit_lib
         changes test_on
-        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path
+        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path, left_out, instrs, jumps
+        uses    foreign_jumps, type_names
     named_use(rdi prog: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi
@@ -1116,7 +1106,7 @@ functions
         changes hit_lib
         changes test_on
         uses    word_names, word_kinds, syscall_file, check_on, stdin_path
-        uses    allow_lib
+        uses    allow_lib, left_out, instrs, jumps, foreign_jumps, type_names
     add_char(rdi b: *StrBuf, rsi ch: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     type_add(rdi b: *StrBuf, rsi ty: *Type)
@@ -1169,15 +1159,15 @@ functions
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     eval_expr(rdi p: *Prog, rsi ex: *Expr, rdx path: *u8, rcx out: *Num)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     eval_operator(rdi p: *Prog, rsi ex: *Expr, rdx path: *u8, rcx out: *Num)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     work_on(rdi path: *u8, rsi name: reads *u8, rdx line: i64)
         changes working
     type_align(rdi p: *Prog, rsi ty: *Type)
@@ -1189,11 +1179,11 @@ functions
     layout_struct(rdi p: *Prog, rsi s: *StructDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     resolve_type(rdi p: *Prog, rsi ty: *Type, rdx need: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     mark_const_files(rdi p: *Prog)
         changes r11
         uses    syscall_file
@@ -1204,16 +1194,16 @@ functions
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     constant_of(rdi p: *Prog, rsi a: *Arg, rdx negp: *i64, rcx valp: *u64)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     const_value(rdi p: *Prog, rsi c: *ConstEntry)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     number_text(rdi minus: i64, rsi val: u64)
         returns rax s: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1238,62 +1228,62 @@ functions
     check_start(rdi p: *Prog, rsi v: *Value, rdx ty: *Type, rcx at: *Spot)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     check_fields(rdi p: *Prog, rsi v: *Value, rdx ty: *Type, rcx at: *Spot)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     check_items(rdi p: *Prog, rsi v: *Value, rdx ty: *Type, rcx at: *Spot)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     check_item(rdi p: *Prog, rsi a: *Arg, rdx ty: *Type, rcx at: *Spot, r8 many: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     check_one_value(rdi p: *Prog, rsi v: *Value, rdx ty: *Type, rcx at: *Spot)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     each_const(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     each_struct(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     each_buf(rdi p: *Prog, rsi sum: i64)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     each_data(rdi p: *Prog, rsi sum: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     check_consts_and_data(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     keep_reserved(rdi path: *u8, rsi ln: i64, rdx nm: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi
-        uses    word_names
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        uses    word_names, word_kinds, instrs, jumps, left_out, foreign_jumps
     check_data_names(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r11
-        changes hit_lib
-        uses    word_names
+        changes hit_lib, r8, r9, r10
+        uses    word_names, word_kinds, instrs, jumps, left_out, foreign_jumps
     check_text_names(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r11
-        changes hit_lib
-        uses    word_names
+        changes hit_lib, r8, r9, r10
+        uses    word_names, word_kinds, instrs, jumps, left_out, foreign_jumps
     check_shape_names(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
     check_memo_names(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r11
-        changes hit_lib
-        uses    word_names
+        changes hit_lib, r8, r9, r10
+        uses    word_names, word_kinds, instrs, jumps, left_out, foreign_jumps
     check_const_funcs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
@@ -1305,11 +1295,11 @@ functions
         changes hit_lib
     check_globals(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r11
-        changes hit_lib
-        uses    word_names, syscall_file
+        changes hit_lib, r8, r9, r10
+        uses    word_names, syscall_file, word_kinds, instrs, jumps, left_out, foreign_jumps
     check_local_name(rdi p: *Prog, rsi nm: reads *u8, rdx ln: i64, rcx what: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r11
-        uses    word_names
+        changes rax, rcx, rdx, rsi, rdi, r11, r8, r9, r10
+        uses    word_names, word_kinds, instrs, jumps, left_out, foreign_jumps
     check_listed(rdi p: *Prog, rsi d: *Decl, rdx v: *Listed, rcx list: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r11
     reg_fits(rdi path: *u8, rsi ln: i64, rdx r: i64, rcx ty: *Type, r8 nm: reads *u8)
@@ -1323,11 +1313,11 @@ functions
     c_type(rdi p: *Prog, rsi d: *Decl, rdx ty: *Type, rcx ln: i64, r8 what: reads *u8, r9 is_param: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     check_c_decl(rdi p: *Prog, rsi d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     check_callback(rdi p: *Prog, rsi d: *Decl)
         changes rax, rdi, r11
         uses    word_names, word_kinds
@@ -1339,7 +1329,7 @@ functions
     check_decl(rdi p: *Prog, rsi d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     find_body(rdi p: *Prog, rsi nm: reads *u8)
         returns rax f: *FuncDef
         changes rcx, rdx, rsi, rdi, r11
@@ -1349,7 +1339,7 @@ functions
     check_functions(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     note_local(rdi locs: *Local, rsi at: i64, rdx nm: reads *u8, rcx ln: i64, r8 reg: i64)
         changes r11
     local_taken(rdi locs: *Local, rsi n: i64, rdx nm: reads *u8)
@@ -1362,15 +1352,15 @@ functions
         returns rax nout: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     note_slots(rdi p: *Prog, rsi f: *FuncDef, rdx locs: *Local, rcx nloc: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     collect_locals(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     reg_of(rdi nm: reads *u8)
         returns rax r: i64
         changes rcx, rdx, rsi, rdi
@@ -1413,7 +1403,7 @@ functions
     resolve_name(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx a: *Arg, r8 line: i64, r9 from_lea: i64, r10 out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     through_pointer(rdi ptr: *Place, rsi out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     is_variable(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx nm: reads *u8)
@@ -1426,11 +1416,11 @@ functions
         returns rax gap: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     step(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx pl: *Place, r8 acc: *Access, r9 from_lea: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     reads_inside(rdi ty: *Type)
         returns rax yes: i64
     drops_inner_reads(rdi from: *Type, rsi into: *Type)
@@ -1438,11 +1428,11 @@ functions
     apply_as(rdi p: *Prog, rsi pl: *Place, rdx as_ty: *Type, rcx line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, hold_on
+        uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     resolve_bytes(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx a: *Arg, r8 line: i64, r9 from_lea: i64, r10 out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     sum_has_no_variables(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx ex: *Expr, r8 line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     result_of(rdi d: *Decl, rsi nm: reads *u8, rdx out: *Place)
@@ -1456,7 +1446,7 @@ functions
     resolve(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx a: *Arg, r8 line: i64, r9 from_lea: i64, r10 out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     string_arg(rdi p: *Prog, rsi a: *Arg)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r11
@@ -1477,19 +1467,22 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nchanged, changed_room, changes_list
-        changes working
-        uses    word_names, word_kinds, hold_on, growing
+        changes working, fits_to_judge
+        uses    word_names, word_kinds, hold_on, growing, instrs, jumps, left_out, foreign_jumps
     name_of(rdi pl: *Place)
         returns rax nm: reads *u8
     indent_pair(rdi s: *u8)
         returns rax out: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
-    sse_size(rdi nm: reads *u8)
-        returns rax n: i64
-        changes rcx, rdx, rsi, rdi
-    is_cvt_op(rdi nm: reads *u8)
-        returns rax yes: i64
-        changes rcx, rdx, rsi, rdi
+    # The size of a decimal instruction, 64 or 32; 0 for any other.
+    sse_size(rdi s: *Stmt)
+        returns rax i64
+        changes rdi, r11
+        uses    instrs
+    is_cvt_op(rdi s: *Stmt)
+        returns rax i64
+        changes rdi, r11
+        uses    instrs
     place_is_decimal(rdi pl: *Place)
         returns rax yes: i64
         changes rdi
@@ -1501,9 +1494,10 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     round_constant(rdi path: *u8, rsi ln: i64, rdx pl: *Place, rcx wide: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-    decimal_hint(rdi nm: reads *u8, rsi bits: i64)
-        returns rax s: reads *u8
+    decimal_hint(rdi s: *Stmt, rsi bits: i64)
+        returns rax hint: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
+        uses    instrs
     is_signed(rdi ty: *Type)
         returns rax yes: i64
     same_type(rdi a: *Type, rsi b: *Type)
@@ -1517,18 +1511,26 @@ functions
         changes r11
     constant_too_big(rdi path: *u8, rsi ln: i64, rdx c: *Place, rcx v: *Place, r8 extra: reads *u8)
         returns never
-    is_op(rdi s: *Stmt, rsi nm: reads *u8)
+    # Is this statement that instruction, by its place in instrs?
+    is_op(rdi s: *Stmt, rsi want: i64)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r11
+        changes r11
+    # What the table says of a statement's instruction, or 0 when it has none.
+    row_of(rdi s: *Stmt)
+        returns rax row: reads *Instr
+        changes rdi, r11
+        uses    instrs
     is_shift(rdi s: *Stmt)
-        returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r11
+        returns rax i64
+        changes rdi, r11
+        uses    instrs
     place_uses_reg(rdi pl: *Place, rsi r: i64)
         returns rax yes: i64
         changes r11
     scratch_needed(rdi s: *Stmt, rsi a: *Place, rdx b: *Place)
         returns rax n: i64
-        changes rcx, rdx, rsi, rdi, r11
+        changes rdx, rsi, rdi, r11
+        uses    instrs
     scratch_clash(rdi path: *u8, rsi ln: i64, rdx scratch: i64, rcx pl: *Place, r8 what: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names, word_kinds
@@ -1536,32 +1538,32 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     check_pointer_op(rdi p: *Prog, rsi s: *Stmt, rdx a: *Place, rcx b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    hold_on
+        uses    hold_on, instrs
     check_op_types(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 a: *Place, r9 b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    hold_on
+        uses    hold_on, instrs
     same_place(rdi a: *Place, rsi b: *Place)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r11
     only_moves(rdi path: *u8, rsi line: i64, rdx pl: *Place)
         changes rax, rdi
         uses    word_names, word_kinds
-    whole_only(rdi path: *u8, rsi line: i64, rdx op: reads *u8, rcx pl: *Place)
+    whole_only(rdi path: *u8, rsi line: i64, rdx s: *Stmt, rcx pl: *Place)
         returns never
     check_decimal_op(rdi p: *Prog, rsi s: *Stmt, rdx a: *Place, rcx b: *Place)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names, word_kinds
+        changes rcx, rdx, rsi, rdi, r8-r11, fits_to_judge
+        uses    word_names, word_kinds, instrs, growing
     check_div(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 a: *Place, r9 b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     assign_scratch(rdi s: *Stmt, rsi a: *Place, rdx b: *Place, rcx own: i64, r8 path: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, instrs
     check_op(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 a: *Place, r9 b: *Place)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names, word_kinds, hold_on
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, fits_to_judge
+        uses    word_names, word_kinds, hold_on, instrs, growing
     is_byte_ptr(rdi ty: *Type)
         returns rax yes: i64
     syscall_list(rdi p: *Prog)
@@ -1577,71 +1579,71 @@ functions
         returns never
     place_test_call(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nchanged, changed_room, changes_list
-        changes working
-        uses    word_names, word_kinds, hold_on, growing
+        changes working, fits_to_judge
+        uses    word_names, word_kinds, hold_on, growing, instrs, jumps, left_out, foreign_jumps
     result_clash(rdi path: *u8, rsi c: *Cond, rdx a: *Place, rcx b: *Place, r8 reg: i64)
     check_test(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nchanged, changed_room, changes_list
-        changes working
-        uses    word_names, word_kinds, hold_on, growing
+        changes working, fits_to_judge
+        uses    word_names, word_kinds, hold_on, growing, instrs, jumps, left_out, foreign_jumps
     check_test_xclash(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     check_test_clash(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     check_cond(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nchanged, changed_room, changes_list
-        changes working
-        uses    word_names, word_kinds, hold_on, growing
-    left_out(rdi p: *Prog, rsi s: *Stmt, rdx d: *Decl, rcx i: i64, r8 from: *Arg)
+        changes working, fits_to_judge
+        uses    word_names, word_kinds, hold_on, growing, instrs, jumps, left_out, foreign_jumps
+    leave_out(rdi p: *Prog, rsi s: *Stmt, rdx d: *Decl, rcx i: i64, r8 from: *Arg)
         changes rax, rcx, rdx, rsi, rdi, r9, r11
     check_value(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 cal: *Decl, r9 a: *Arg, r10 pack: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     check_dest(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 cal: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, shown_call, hold_on
+        uses    word_names, word_kinds, shown_call, hold_on, instrs, jumps, left_out, foreign_jumps
     chain_place(rdi ch: *Chain, rsi a: *Arg, rdx line: i64, rcx out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib
         changes working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     chain_test(rdi ch: *Chain, rsi c: *Cond)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11, hit_lib
         changes working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     chain_block(rdi ch: *Chain, rsi b: *Block)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11, hit_lib
         changes working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     chain_next(rdi s: *Stmt)
         returns rax next: *Stmt
         changes rcx
     check_chain(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib, hold_buf
         changes working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     place_stmt(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nchanged, changed_room, changes_list
-        changes working
-        uses    word_names, word_kinds, hold_on, growing
+        changes working, fits_to_judge
+        uses    word_names, word_kinds, hold_on, growing, instrs, jumps, left_out, foreign_jumps
     place_block(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx stmts: **Stmt, r8 n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nchanged, changed_room, changes_list
-        changes working
-        uses    word_names, word_kinds, hold_on, growing
+        changes working, fits_to_judge
+        uses    word_names, word_kinds, hold_on, growing, instrs, jumps, left_out, foreign_jumps
     place_funcs(rdi p: *Prog, rsi hold: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1650,8 +1652,9 @@ functions
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
         changes noted, nnoted, nnotes, note_room, note_list, nexit, exit_room, exit_list, nchanged, changed_room, changes_list, grown
-        changes working
-        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, growing
+        changes working, fits_to_judge
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, growing, instrs, jumps
+        uses    left_out, foreign_jumps
     place_libs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1660,8 +1663,9 @@ functions
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
         changes noted, nnoted, nnotes, note_room, note_list, nexit, exit_room, exit_list, nchanged, changed_room, changes_list, grown
-        changes working
-        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, growing
+        changes working, fits_to_judge
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, growing, instrs, jumps
+        uses    left_out, foreign_jumps
     check_asm_decl(rdi p: *Prog, rsi fn: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r11, hold_buf, r10
         uses    word_names, word_kinds, hold_on
@@ -1694,8 +1698,8 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nchanged, changed_room, changes_list
-        changes working
-        uses    word_names, word_kinds, hold_on, growing
+        changes working, fits_to_judge
+        uses    word_names, word_kinds, hold_on, growing, instrs, jumps, left_out, foreign_jumps
     c_assign(rdi cal: *Decl)
         changes rax, rdi, r11
     c_note_change(rdi d: *Decl, rsi r: i64, rdx notreg: i64)
@@ -1706,14 +1710,14 @@ functions
         returns rax neu: *Decl
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     string_len(rdi p: *Prog, rsi a: *Arg)
         returns rax nbytes: u64
         changes rcx, rdx, rsi, rdi, r11
     fill_val(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx cal: *Decl, r8 a: *Arg, r9 idx: i64, r10 out: *Val)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     check_c_stack_args(rdi p: *Prog, rsi s: *Stmt, rdx cal: *Decl, rcx vals: *Val)
         changes rax, rsi, rdi, r8, r11
     sim_reads(rdi m: *SimMove, rsi r: i64)
@@ -1731,7 +1735,7 @@ functions
     check_return(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     check_preserve(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes r11
     reg_owner(rdi d: *Decl, rsi f: *FuncDef, rdx reg: i64, rcx n: i64)
@@ -1747,16 +1751,19 @@ functions
         uses    loop_stk, nloops
     check_loop_name(rdi p: *Prog, rsi self: *Stmt, rdx stmts: **Stmt, rcx n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+    fit_into_decimal(rdi path: *u8, rsi line: i64, rdx a: *Place, rcx b: *Place)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, fits_to_judge
+        uses    instrs, growing
     check_fit(rdi p: *Prog, rsi stmts: **Stmt, rdx n: i64, rcx i: i64, r8 s: *Stmt)
-        changes rax, rcx, rdx, rsi, rdi, r11
+        changes rax, rsi, rdi, r11
     check_piece(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, syscall_file, hold_on
+        uses    word_names, word_kinds, syscall_file, hold_on, instrs, jumps, left_out, foreign_jumps
     check_tree(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, syscall_file, hold_on
+        uses    word_names, word_kinds, syscall_file, hold_on, instrs, jumps, left_out, foreign_jumps
     buf_add_i64(rdi b: *StrBuf, rsi n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     buf_add_u64(rdi b: *StrBuf, rsi n: u64)
@@ -1839,7 +1846,7 @@ functions
     var_cond(rdi w: *UsesWalk, rsi c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, edge_list, nedge, edge_room, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     home_named(rdi p: *Prog, rsi nm: reads *u8)
         returns rax found: *Prog
         changes rcx, rdx, rsi, rdi, r11
@@ -1858,17 +1865,17 @@ functions
     var_op(rdi w: *UsesWalk, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     var_call(rdi w: *UsesWalk, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes edge_list, nedge, edge_room, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     var_block(rdi w: *UsesWalk, rsi b: *Block)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes edge_list, nedge, edge_room, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     check_ask_list(rdi p: *Prog, rsi d: *Decl, rdx in_asm: i64)
         changes rax, rcx, rdx, rsi, rdi, r11
     ask_for(rdi w: *UsesWalk, rsi nm: reads *u8, rdx line: i64)
@@ -1945,11 +1952,12 @@ functions
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
     changed_text(rdi b: *StrBuf, rsi said: *StrBuf, rdx src: *u8, rcx n: i64, r8 path: *u8)
         returns rax i64
-        uses    nchanged, changes_list
+        uses    nchanged, changes_list, instrs
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
     word_of(rdi src: *u8, rsi end: i64)
         returns rax reads *u8
         changes rcx, rdx, rsi, rdi, r8, r9, r10
+        uses    instrs
     said_change(rdi b: *StrBuf, rsi path: *u8, rdx line: i64, rcx name: reads *u8, r8 word: reads *u8, r9 stays: i64)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     pipe_text(rdi fd: i32, rsi p: *u8, rdx n: i64)
@@ -1992,7 +2000,8 @@ functions
     checks_of(rdi p: *Prog)
         returns rax i64
         changes gasb, gas_on, hit_lib, low_now, rcx, rdx, rsi, rdi, r8, r9, r10, r11, working
-        uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, hold_on
+        uses    word_names, word_kinds, rel_jumps, reach_list, nreach, check_on, test_on, hold_on
+        uses    instrs, jumps, left_out, foreign_jumps
     asks_report(rdi path: *u8)
         returns never
     zeroed(rdi n: i64)
@@ -2057,7 +2066,7 @@ functions
         changes edge_list, nedge, edge_room
         uses    hold_on
         changes working
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, instrs, jumps, left_out, foreign_jumps
     add_note(rdi p: *Prog, rsi line: i64, rdx kind: i64, rcx nth: i64, r8 name: reads *u8, r9 by: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, nnotes, note_room, note_list
     mark_read(rdi p: *Prog, rsi nm: reads *u8)
@@ -2102,22 +2111,26 @@ functions
     name_used(rdi nm: reads *u8, rsi line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names, name_mode, lib_hits
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits, word_kinds, instrs, jumps, left_out
+        uses    foreign_jumps
     name_missing(rdi nm: reads *u8, rsi line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, seen_list, nseen, seen_room
         uses    name_prog
     names_in_expr(rdi e: *Expr, rsi line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names, name_mode, lib_hits
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits, word_kinds, instrs, jumps, left_out
+        uses    foreign_jumps
     names_in_type(rdi ty: *Type, rsi line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names, name_mode, lib_hits
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits, word_kinds, instrs, jumps, left_out
+        uses    foreign_jumps
     names_in_arg(rdi a: *Arg, rsi line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names, name_mode, lib_hits
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits, word_kinds, instrs, jumps, left_out
+        uses    foreign_jumps
     pub_row(rdi base: *u8, rsi n: i64, rdx wide: i64, rcx pub: i64, r8 nm: reads *u8, r9 line: reads *u8)
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2130,52 +2143,61 @@ functions
     names_in_call(rdi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names, name_mode, lib_hits
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits, word_kinds, instrs, jumps, left_out
+        uses    foreign_jumps
     names_in_cond(rdi c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names, name_mode, lib_hits
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits, word_kinds, instrs, jumps, left_out
+        uses    foreign_jumps
     name_returned(rdi ad: *Decl)
         changes rax, rcx, rdx, rsi, r11
         uses    name_fn
     names_in_block(rdi b: *Block)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names, name_mode, lib_hits
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits, word_kinds, instrs, jumps, left_out
+        uses    foreign_jumps
     walk_consts(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names, name_mode, lib_hits
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits, word_kinds, instrs, jumps, left_out
+        uses    foreign_jumps
     walk_shapes(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names, name_mode, lib_hits
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits, word_kinds, instrs, jumps, left_out
+        uses    foreign_jumps
     names_in_start(rdi v: *Value)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names, name_mode, lib_hits
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits, word_kinds, instrs, jumps, left_out
+        uses    foreign_jumps
     walk_vars(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names, name_mode, lib_hits
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits, word_kinds, instrs, jumps, left_out
+        uses    foreign_jumps
     walk_bufs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names, name_mode, lib_hits
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits, word_kinds, instrs, jumps, left_out
+        uses    foreign_jumps
     walk_decls(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names, name_mode, lib_hits
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits, word_kinds, instrs, jumps, left_out
+        uses    foreign_jumps
     walk_funcs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes name_fn
         changes seen_list, nseen, seen_room
-        uses    name_prog, word_names, name_mode, lib_hits
+        uses    name_prog, word_names, name_mode, lib_hits, word_kinds, instrs, jumps, left_out, foreign_jumps
     names_report(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes name_prog, name_fn
         changes seen_list, nseen, seen_room
-        uses    word_names, name_mode, lib_hits
+        uses    word_names, name_mode, lib_hits, word_kinds, instrs, jumps, left_out, foreign_jumps
     arg_text(rdi n: i64)
         returns rax s: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2215,7 +2237,7 @@ functions
     public_report(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     fresh_state()
         returns rax st: *State
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2258,43 +2280,42 @@ functions
     note_state(rdi w: *RegWalk, rsi line: i64, rdx st: *State)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes noted, nnoted
-        uses    word_names, word_kinds, regs_line, regs_top
-    note_jump(rdi w: *RegWalk, rsi line: i64, rdx st: *State, rcx jump: reads *u8, r8 where: reads *u8)
+        uses    word_names, word_kinds, regs_line, regs_top, jumps
+    note_jump(rdi w: *RegWalk, rsi line: i64, rdx st: *State, rcx jump: i64, r8 where: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    regs_line, regs_top, nnoted, noted, stdin_path
+        uses    regs_line, regs_top, nnoted, noted, stdin_path, instrs, jumps
     note_never(rdi w: *RegWalk, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes noted, nnoted
-        uses    word_names, word_kinds, regs_line, regs_top
+        uses    word_names, word_kinds, regs_line, regs_top, jumps
     is_ucomi(rdi s: *Stmt)
-        returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r11
+        returns rax i64
+        changes rdi, r11
+        uses    instrs
     writes_only(rdi s: *Stmt)
-        returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r11
-    keeps_flags(rdi s: *Stmt)
-        returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r11
+        returns rax i64
+        changes rdi, r11
+        uses    instrs
     arg_at(rdi base: *Arg, rsi i: i64)
         returns rax out: *Arg
-    jump_bit(rdi jump: reads *u8)
-        returns rax bit: i64
-        changes rcx, rdx, rsi, rdi
-    other_kind(rdi jump: reads *u8)
+    # The name of the same jump for the other sign.
+    other_kind(rdi id: i64)
         returns rax twin: reads *u8
-        changes rcx, rdx, rsi, rdi
+        changes r11
+        uses    jumps
     no_flags(rdi out: *RegFlags, rsi line: i64, rdx by: reads *u8)
     set_by(rdi out: *RegFlags, rsi s: *Stmt, rdx allowed: i64, rcx sig: i64)
     resolve_op(rdi w: *RegWalk, rsi s: *Stmt, rdx i: i64, rcx out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     flags_after_op(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *RegFlags, rcx out: *RegFlags)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
-    check_jump(rdi w: *RegWalk, rsi jump: reads *u8, rdx line: i64, rcx st: *State)
-        changes rax, rcx, rdx, rsi, rdi, r11
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
+    check_jump(rdi w: *RegWalk, rsi jump: i64, rdx line: i64, rcx st: *State)
+        changes rax, rcx, r11
+        uses    instrs, jumps
     stack_slot(rdi w: *RegWalk, rsi pl: *Place)
         returns rax slot: i64
     read_address(rdi w: *RegWalk, rsi st: *State, rdx pl: *Place, rcx line: i64)
@@ -2337,13 +2358,13 @@ functions
     resolve_at(rdi w: *RegWalk, rsi s: *Stmt, rdx i: i64, rcx from: i64, r8 out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     pick_pair(rdi vreg: i64, rsi need: i64, rdx sc: *Scratch)
     div_need(rdi w: *RegWalk, rsi s: *Stmt)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     type_bits(rdi ty: *Type)
         returns rax n: i64
     type_ro(rdi ty: *Type)
@@ -2352,65 +2373,70 @@ functions
         returns rax ch: i64
     decimal_own(rdi s: *Stmt, rsi a: *Place, rdx b: *Place, rcx gsp: *i64, r8 xsp: *i64)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r9, r11
+        changes rsi, rdi, r9, r11
+        uses    instrs
     fill_scratch(rdi w: *RegWalk, rsi s: *Stmt, rdx sc: *Scratch)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     lose_scratch(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     place_odd(rdi p: *Place)
         returns rax yes: i64
     stmt_odd(rdi w: *RegWalk, rsi s: *Stmt)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     walk_lea(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, keep_order, hold_on
+        uses    word_names, word_kinds, keep_order, hold_on, instrs, jumps, left_out, foreign_jumps
     walk_div(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, keep_order, hold_on
+        uses    word_names, word_kinds, keep_order, hold_on, instrs, jumps, left_out, foreign_jumps
     walk_op(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, keep_order, hold_on
+        uses    word_names, word_kinds, keep_order, hold_on, instrs, jumps, left_out, foreign_jumps
     walk_asm(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names, word_kinds
     walk_test_call(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf, noted, nnoted, working
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, instrs, jumps
+        uses    left_out, foreign_jumps
     lose_if_scratch(rdi w: *RegWalk, rsi st: *State, rdx bits: i64, rcx line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r10
     walk_test(rdi w: *RegWalk, rsi st: *State, rdx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf, noted, nnoted, working
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, instrs, jumps
+        uses    left_out, foreign_jumps
     val_at(rdi base: *Val, rsi i: i64)
         returns rax out: *Val
     walk_call(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, keep_order, hold_on
+        uses    word_names, word_kinds, keep_order, hold_on, instrs, jumps, left_out, foreign_jumps
     loop_at(rdi base: *LoopState, rsi i: i64)
         returns rax out: *LoopState
-    jump_sides(rdi w: *RegWalk, rsi jump: reads *u8, rdx in: *State, rcx taken: *State, r8 fall: *State)
-        changes rax, rcx, rdx, rsi, rdi, r11
+    jump_sides(rdi w: *RegWalk, rsi jump: i64, rdx in: *State, rcx taken: *State, r8 fall: *State)
+        changes rax, rdx, rsi, rdi, r11
+        uses    instrs
     find_loop(rdi w: *RegWalk, rsi s: *Stmt)
         returns rax found: *LoopState
         changes rcx, rdx, rsi, rdi, r11
-    if_scratch(rdi w: *RegWalk, rsi c: *Cond)
+    # 1: the tests need r11; 2: xmm15
+    if_scratch(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     state_copy(rdi src: *State)
         returns rax st: *State
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2425,22 +2451,24 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted, working
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, instrs, jumps
+        uses    left_out, foreign_jumps
     walk_leave(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names, word_kinds, regs_line, regs_top, nnoted, noted, stdin_path
+        uses    word_names, word_kinds, regs_line, regs_top, nnoted, noted, stdin_path, instrs, jumps
     walk_if(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted, working
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, instrs, jumps
+        uses    left_out, foreign_jumps
     walk_return(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, keep_order, hold_on
+        uses    word_names, word_kinds, keep_order, hold_on, instrs, jumps, left_out, foreign_jumps
     walk_plain(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
         changes rax, rdx, rsi, rdi, r8-r11
     walk_pblock(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
@@ -2448,13 +2476,15 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted, working
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, instrs, jumps
+        uses    left_out, foreign_jumps
     walk_preserve(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted, working
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, instrs, jumps
+        uses    left_out, foreign_jumps
     equal_text(rdi a: reads *u8, rsi b: reads *u8)
         returns rax yes: i64
         changes rcx, rdx
@@ -2479,32 +2509,35 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted, working
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, instrs, jumps
+        uses    left_out, foreign_jumps
     walk_stmt(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted, working
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, instrs, jumps
+        uses    left_out, foreign_jumps
     walk_block(rdi w: *RegWalk, rsi b: *Block, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted, working
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, instrs, jumps
+        uses    left_out, foreign_jumps
     walk_body(rdi w: *RegWalk, rsi b: *Block, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted, working
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, instrs, jumps
+        uses    left_out, foreign_jumps
     regcheck_function(rdi prog: *Prog, rsi fn: *FuncDef, rdx d: *Decl, rcx m: *Member)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted, working
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
-    jump_name(rdi i: i64)
-        returns rax nm: reads *u8
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, instrs, jumps
+        uses    left_out, foreign_jumps
     noted_at(rdi base: *Noted, rsi i: i64)
         returns rax out: *Noted
     slot_hidden(rdi ent: *BufEntry)
@@ -2522,14 +2555,15 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     append_flags(rdi w: *RegWalk, rsi flags: *RegFlags, rdx buf: *StrBuf)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    jumps
     state_text(rdi w: *RegWalk, rsi st: *State)
         returns rax s: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, jumps
     note_keep(rdi w: *RegWalk, rsi line: i64, rdx st: *State)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes noted, nnoted
-        uses    word_names, word_kinds, regs_line, regs_top
+        uses    word_names, word_kinds, regs_line, regs_top, jumps
     report_line(rdi prog: *Prog, rsi line: i64)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2547,9 +2581,6 @@ functions
     say_num(rdi pre: reads *u8, rsi n: i64, rdx post: reads *u8)
         returns rax s: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
-    jump_is(rdi jump: reads *u8, rsi a: reads *u8, rdx b: reads *u8)
-        returns rax yes: i64
-        changes rcx, rdx, rsi, rdi
     take_span(rdi base: *u8, rsi from: i64, rdx to: i64)
         returns rax s: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2571,10 +2602,10 @@ functions
     written_ops(rdi p: *Prog, rsi line: i64, rdx ao: **u8, rcx bo: **u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    stdin_path
-    jump_condition(rdi p: *Prog, rsi setter: *Stmt, rdx jump: reads *u8)
+    jump_condition(rdi p: *Prog, rsi setter: *Stmt, rdx jump: i64)
         returns rax s: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
-        uses    stdin_path
+        uses    stdin_path, instrs
     lines_text(rdi from: i64, rsi to: i64)
         returns rax s: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2610,17 +2641,17 @@ functions
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     cond_slots_n(rdi p: *Prog, rsi c: *Cond, rdx d: *Decl, rcx f: *FuncDef)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     out_slots_n(rdi p: *Prog, rsi b: *Block, rdx d: *Decl, rcx f: *FuncDef)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     one_value(rdi ty: *Type)
         returns rax yes: i64
     lay_slots(rdi p: *Prog, rsi f: *FuncDef, rdx outb: *i64)
@@ -2629,11 +2660,11 @@ functions
     stack_limit(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    reach_list, nreach, word_names, word_kinds, test_on, hold_on
+        uses    reach_list, nreach, word_names, word_kinds, test_on, hold_on, instrs, jumps, left_out, foreign_jumps
     libs_limit(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    reach_list, nreach, word_names, word_kinds, test_on, hold_on
+        uses    reach_list, nreach, word_names, word_kinds, test_on, hold_on, instrs, jumps, left_out, foreign_jumps
     listed_has(rdi base: *Listed, rsi n: i64, rdx nm: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r11
@@ -2642,7 +2673,7 @@ functions
     regs_places(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8, r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     lib_path(rdi top: *Prog, rsi child: *Prog)
         returns rax s: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2727,7 +2758,7 @@ functions
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     emit_main(rdi d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2735,7 +2766,7 @@ functions
     stack_args(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 cal: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, low_now, hold_on
+        uses    gas_on, word_names, word_kinds, low_now, hold_on, instrs, jumps, left_out, foreign_jumps
     check_links(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    work_check, page, alone, refused, at_start
@@ -2791,7 +2822,8 @@ functions
         changes ask_line
         changes link_lines
         changes test_on
-        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path
+        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path, left_out, instrs, jumps
+        uses    foreign_jumps, type_names
     swap_child(rdi p: *Prog, rsi old: *Prog, rdx neu: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
@@ -2824,7 +2856,7 @@ functions
         returns rax used: i64            # 1 when it went through r11
         changes rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, low_now, hold_on
+        uses    gas_on, word_names, word_kinds, low_now, hold_on, instrs, jumps, left_out, foreign_jumps
     emit_open(rdi p: *Prog, rsi fd: *FuncDef, rdx name: reads *u8)
         returns rax frame: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2839,7 +2871,7 @@ functions
     emit_return(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, low_now, hold_on
+        uses    gas_on, word_names, word_kinds, low_now, hold_on, instrs, jumps, left_out, foreign_jumps
     arg_of(rdi st: *Stmt, rsi cal: *Decl, rdx mode: i64, rcx index: i64)
         returns rax ap: *Arg
         changes rdx, r11
@@ -2878,11 +2910,11 @@ functions
     emit_args(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt, rcx cal: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, low_now, hold_on
+        uses    gas_on, word_names, word_kinds, low_now, hold_on, instrs, jumps, left_out, foreign_jumps
     emit_call(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, low_now, hold_on
+        uses    gas_on, word_names, word_kinds, low_now, hold_on, instrs, jumps, left_out, foreign_jumps
     put_floats(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2915,7 +2947,8 @@ functions
         uses    gas_on, word_names, word_kinds
     dec_kind(rdi s: *Stmt, rsi a: *Place, rdx b: *Place)
         returns rax i64
-        changes rcx, rdx, rsi, rdi, r11
+        changes rsi, rdi, r11
+        uses    instrs
     dec_scratch(rdi kind: i64, rsi a: *Place, rdx b: *Place)
         returns rax i64
         changes r11
@@ -2924,7 +2957,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes gasb
         changes hit_lib, working
-        uses    gas_on, word_names, word_kinds, low_now, hold_on
+        uses    gas_on, word_names, word_kinds, low_now, hold_on, instrs, jumps, left_out, foreign_jumps
     emit_cvtsi(rdi op: reads *u8, rsi suffix: reads *u8, rdx a: *Place, rcx b: *Place, r8 bits: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2932,7 +2965,7 @@ functions
     operand(rdi lo: *Low, rsi s: *Stmt, rdx which: i64, rcx out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
-        uses    word_names, word_kinds, hold_on
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     xmm_place(rdi s: *Stmt, rsi pl: *Place, rdx out: *Place)
         changes rax, rsi, rdi
     emit_fit_decimal(rdi lo: *Low, rsi s: *Stmt, rdx a: *Place, rcx b: *Place, r8 r: i64)
@@ -3049,7 +3082,7 @@ functions
         changes r10
         changes r11
         uses    low_now, gas_on, word_names, word_kinds
-    check_count(rdi op: reads *u8, rsi a: *Place, rdx bty: *Type)
+    check_count(rdi s: *Stmt, rsi a: *Place, rdx bty: *Type)
         changes gasb
         changes rax
         changes rcx
@@ -3073,7 +3106,7 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    signed_ops, word_names, word_kinds, low_now, gas_on, hold_on
+        uses    word_names, word_kinds, low_now, gas_on, hold_on, instrs, jumps, left_out, foreign_jumps
     check_division(rdi d: *Place, rsi size: i64, rdx bits: i64, rcx konst: i64, r8 sig: i64)
         changes gasb
         changes rax
@@ -3134,7 +3167,7 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    low_now, gas_on, word_names, word_kinds, hold_on
+        uses    low_now, gas_on, word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     junk_div(rdi s: *Stmt, rsi q: *Place, rdx r: *Place)
         changes gasb
         changes rax
@@ -3152,7 +3185,7 @@ functions
         changes rsi
         changes rdi
         uses    low_now
-    test_step(rdi op: reads *u8, rsi reg: i64, rdx slot: i64, rcx back: i64)
+    test_step(rdi op: i64, rsi reg: i64, rdx slot: i64, rcx back: i64)
         changes gasb
         changes rax
         changes rcx
@@ -3163,7 +3196,7 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    low_now, gas_on, word_names, word_kinds
+        uses    low_now, gas_on, word_names, word_kinds, instrs
     call_keeps(rdi d: *Decl, rsi r: i64)
         returns rax yes: i64
         changes r11
@@ -3178,7 +3211,7 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    low_now, gas_on, word_names, word_kinds
+        uses    low_now, gas_on, word_names, word_kinds, instrs
     test_same(rsi reg: i64)
         changes gasb
         changes rax
@@ -3190,7 +3223,7 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    low_now, gas_on, word_names, word_kinds
+        uses    low_now, gas_on, word_names, word_kinds, instrs
     test_jump()
         changes gasb
         changes rax
@@ -3256,7 +3289,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
         changes hit_lib, working
-        uses    gas_on, word_names, word_kinds, low_now, signed_ops, hold_on
+        uses    gas_on, word_names, word_kinds, low_now, hold_on, instrs, jumps, left_out, foreign_jumps
     emit_place(rdi pl: *Place, rsi bits: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -3276,7 +3309,7 @@ functions
     emit_mov(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, low_now, hold_on
+        uses    gas_on, word_names, word_kinds, low_now, hold_on, instrs, jumps, left_out, foreign_jumps
     emit_two(rdi op: reads *u8, rsi bits: i64, rdx a: *Place, rcx b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -3290,11 +3323,11 @@ functions
     emit_imul(rdi st: *Stmt, rsi a: *Place, rdx b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, word_names, word_kinds, low_now
+        uses    gas_on, word_names, word_kinds, low_now, instrs
     emit_fit(rdi lo: *Low, rsi st: *Stmt, rdx a: *Place, rcx b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, word_names, word_kinds, low_now
+        uses    gas_on, word_names, word_kinds, low_now, instrs
     div_address(rdi s: *Stmt, rsi pl: *Place, rdx at: i64)
         returns rax next: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -3307,14 +3340,15 @@ functions
     emit_div(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, low_now, hold_on
+        uses    gas_on, word_names, word_kinds, low_now, hold_on, instrs, jumps, left_out, foreign_jumps
     emit_op(rdi lo: *Low, rsi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, low_now, hold_on
+        uses    gas_on, word_names, word_kinds, low_now, hold_on, instrs, jumps, left_out, foreign_jumps
     scratch_pick(rdi st: *Stmt, rsi a: *Place, rdx b: *Place, rcx which: i64)
         returns rax id: i64
-        changes rcx, rdx, rsi, rdi, r11
+        changes rdx, rsi, rdi, r11
+        uses    instrs
     emit_compare(rdi op: reads *u8, rsi a: *Place, rdx b: *Place, rcx reg: i64)
         returns rax used: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -3323,7 +3357,7 @@ functions
     prepare_ops(rdi st: *Stmt, rsi a: *Place, rdx b: *Place, rcx own: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, word_names, word_kinds, low_now
+        uses    gas_on, word_names, word_kinds, low_now, instrs
     prepare_mem(rdi pl: *Place, rsi reg: i64, rdx second: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -3331,11 +3365,11 @@ functions
     emit_lea(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, low_now, hold_on
+        uses    gas_on, word_names, word_kinds, low_now, hold_on, instrs, jumps, left_out, foreign_jumps
     emit_shift(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, low_now, hold_on
+        uses    gas_on, word_names, word_kinds, low_now, hold_on, instrs, jumps, left_out, foreign_jumps
     # The steps of a function, in the order they run.  Each is marked with
     # its line, so the listing can put it under that line.
     push_num(rdi l: *Lines, rsi v: i64)
@@ -3370,8 +3404,8 @@ functions
         uses    gas_on
     rel_jump(rdi rel: reads *u8, rsi sig: i64, rdx flip: i64, rcx swap: i64)
         returns rax j: reads *u8
-        changes r8
-        uses    rel_jumps
+        changes r8, r11
+        uses    rel_jumps, jumps
     leaves(rdi p: *Prog, rsi b: *Block)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r11
@@ -3379,19 +3413,23 @@ functions
     lower_test(rdi lo: *Low, rsi at: *IfAt, rdx c: *Cond, rcx t: *Lab, r8 f: *Lab)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, rel_jumps, low_now, jump_pairs, signed_ops, hold_on
+        uses    gas_on, word_names, word_kinds, rel_jumps, low_now, hold_on
+        uses    instrs, jumps, left_out, foreign_jumps
     lower_cond(rdi lo: *Low, rsi at: *IfAt, rdx c: *Cond, rcx t: *Lab, r8 f: *Lab)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, rel_jumps, low_now, jump_pairs, signed_ops, hold_on
+        uses    gas_on, word_names, word_kinds, rel_jumps, low_now, hold_on
+        uses    instrs, jumps, left_out, foreign_jumps
     lower_branch(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, hold_on
+        uses    gas_on, word_names, word_kinds, rel_jumps, low_now, hold_on
+        uses    instrs, jumps, left_out, foreign_jumps
     lower_loop(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, hold_on
+        uses    gas_on, word_names, word_kinds, rel_jumps, low_now, hold_on
+        uses    instrs, jumps, left_out, foreign_jumps
     move_saved(rdi lo: *Low, rsi s: *Stmt, rdx line: i64, rcx only: i64, r8 back: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
@@ -3400,22 +3438,24 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
         uses    gas_on, word_names, word_kinds, low_now
-    opposite(rdi jcc: reads *u8)
+    # The name of the jump taken when this one is not.
+    opposite(rdi id: i64)
         returns rax reads *u8
-        changes rcx, rdx, rsi, rdi
-        uses    jump_pairs
+        changes rdi, r11
+        uses    jumps
     lower_preserve(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, hold_on
+        uses    gas_on, word_names, word_kinds, rel_jumps, low_now, hold_on
+        uses    instrs, jumps, left_out, foreign_jumps
     lower_leave(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, jump_pairs, low_now
+        uses    gas_on, word_names, word_kinds, low_now, jumps
     lower_return(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, low_now, hold_on
+        uses    gas_on, word_names, word_kinds, low_now, hold_on, instrs, jumps, left_out, foreign_jumps
     lower_asm(rdi lo: *Low, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -3436,14 +3476,16 @@ functions
     lower_block(rdi lo: *Low, rsi b: *Block, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, hold_on
+        uses    gas_on, word_names, word_kinds, rel_jumps, low_now, hold_on
+        uses    instrs, jumps, left_out, foreign_jumps
     drop_jump(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r10
         changes gasb
     lower_func(rdi lo: *Low, rsi fd: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, hold_on
+        uses    gas_on, word_names, word_kinds, rel_jumps, low_now, hold_on
+        uses    instrs, jumps, left_out, foreign_jumps
     put_rodata()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -3463,7 +3505,7 @@ functions
     put_item(rdi p: *Prog, rsi a: *Arg, rdx size: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, working
-        uses    gas_on, word_names, hold_on
+        uses    gas_on, word_names, hold_on, instrs, jumps, left_out, foreign_jumps, word_kinds
     put_number(rdi size: i64, rsi minus: i64, rdx val: u64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -3473,15 +3515,15 @@ functions
     start_walk(rdi lo: *Low, rsi v: *Value, rdx ty: *Type, rcx what: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, working
-        uses    gas_on, word_names, hold_on
+        uses    gas_on, word_names, hold_on, instrs, jumps, left_out, foreign_jumps, word_kinds
     count_starts(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, working
-        uses    gas_on, word_names, hold_on
+        uses    gas_on, word_names, hold_on, instrs, jumps, left_out, foreign_jumps, word_kinds
     put_data(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, working
-        uses    gas_on, word_names, hold_on
+        uses    gas_on, word_names, hold_on, instrs, jumps, left_out, foreign_jumps, word_kinds
     put_bufs(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -3489,7 +3531,7 @@ functions
     put_texts(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, working
-        uses    gas_on, word_names, hold_on
+        uses    gas_on, word_names, hold_on, instrs, jumps, left_out, foreign_jumps, word_kinds
     mark_line(rdi d: *Decl, rsi line: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, all_read, edge_list, nedge, edge_room
         uses    nnotefiles, note_files
@@ -3499,7 +3541,7 @@ functions
     mark_file(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib, edge_list, nedge, edge_room, all_read
         changes working
-        uses    word_names, word_kinds, nnotefiles, note_files, hold_on
+        uses    word_names, word_kinds, nnotefiles, note_files, hold_on, instrs, jumps, left_out, foreign_jumps
     list_files(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, nnotefiles, file_room, note_files
     mark_called(rdi p: *Prog)
@@ -3512,10 +3554,10 @@ functions
         uses    all_read
     note_names(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, name_mode, name_prog, hit_lib, name_fn, seen_list, nseen, seen_room, nnotes, note_room, note_list
-        uses    word_names, lib_hits
+        uses    word_names, lib_hits, instrs, jumps, left_out, foreign_jumps, word_kinds
     note_libs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, lib_hits, name_mode, name_prog, name_fn, seen_list, nseen, seen_room, nnotes, note_room, note_list
-        uses    word_names, ngot, got_list
+        uses    word_names, ngot, got_list, instrs, jumps, left_out, foreign_jumps, word_kinds
     note_after(rdi a: *Note, rsi b: *Note)
         returns rax d: i64
     lib_wanted(rdi name: reads *u8)
@@ -3529,11 +3571,12 @@ functions
     take_notes(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, nnotefiles, file_room, note_files, hit_lib, edge_list, nedge, edge_room, all_read, nnotes, note_room, note_list, name_mode, name_prog, name_fn, seen_list, nseen, seen_room, lib_hits
         changes working
-        uses    word_names, word_kinds, ngot, got_list, reach_list, nreach, hold_on
+        uses    word_names, word_kinds, ngot, got_list, reach_list, nreach, hold_on, instrs, jumps, left_out, foreign_jumps
     notes_report(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, nnotefiles, file_room, note_files, hit_lib, edge_list, nedge, edge_room, all_read, nnotes, note_room, note_list, name_mode, name_prog, name_fn, seen_list, nseen, seen_room, lib_hits
         changes working
         uses    word_names, word_kinds, ngot, got_list, reach_list, nreach, note_kinds, hold_on
+        uses    instrs, jumps, left_out, foreign_jumps
     goes_out(rdi p: *Prog, rsi fd: *FuncDef)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r11
@@ -3546,16 +3589,19 @@ functions
     each_file(rdi lo: *Low, rsi part: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, low_now, signed_ops, hold_on
+        uses    gas_on, word_names, word_kinds, rel_jumps, reach_list, nreach, low_now, hold_on
+        uses    instrs, jumps, left_out, foreign_jumps
     lower_funcs(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, low_now, signed_ops, hold_on
+        uses    gas_on, word_names, word_kinds, rel_jumps, reach_list, nreach, low_now, hold_on
+        uses    instrs, jumps, left_out, foreign_jumps
     lower_all(rdi lo: *Low, rsi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
         changes low_now, working
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, hold_on
+        uses    gas_on, word_names, word_kinds, rel_jumps, reach_list, nreach, check_on, test_on, hold_on
+        uses    instrs, jumps, left_out, foreign_jumps
     line_start(rdi n: i64)
         returns rax at: i64
         changes rcx, rdi
@@ -3591,13 +3637,34 @@ functions
     gas_build(rdi p: *Prog, rsi base: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, work_s, work_o, work_check, gasb, gas_on, hit_lib, low_now
         changes working, passed_over
-        uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, check_code, hold_on
-        uses    removable, refused, page, alone, at_start
+        uses    word_names, word_kinds, rel_jumps, reach_list, nreach, check_on, test_on, check_code, hold_on
+        uses    removable, refused, page, alone, at_start, instrs, jumps, left_out, foreign_jumps
         asks    close, fork, getpid, mkdir, openat, poll, rename, rt_sigaction
         asks    rt_sigprocmask, unlink, unlinkat, wait4, getppid, setpgid, fstat, getdents64, getuid, read
         asks    execve
     usage()
         returns never
+    # jp10 instructions: the format is in docs/papers/instructions.md.
+    # The jumps in a sum: the letters of their groups, or their names when only a
+    # part of a group is in it.  sets is 1 when the instruction sets the flags.
+    print_sum(rdi sum: i64, rsi sets: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    group_sums, group_names, jumps
+    print_instr(rdi p: reads *Instr)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    kind_words, second_words, sign_words, flag_words, group_sums, group_names, jumps
+    print_jump(rdi p: reads *Jump)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    jumps, group_sums, group_names
+    print_word(rdi first: reads *u8, rsi word: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    # One of the lines with only a word: first has the tab.
+    print_one(rdi first: reads *u8, rsi word: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    print_words()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, output_done
+        uses    instrs, kind_words, second_words, sign_words, flag_words, group_sums, group_names, jumps
+        uses    left_out, foreign_jumps, word_kinds, word_names, type_names
     # What this JP10 does not do yet.
     not_yet(rdi name: reads *u8)
         returns never
@@ -3620,8 +3687,8 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, gas_on, hit_lib
         changes low_now, working
-        uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, check_code
-        uses    stdin_path, hold_on
+        uses    word_names, word_kinds, rel_jumps, reach_list, nreach, check_on, test_on, check_code
+        uses    stdin_path, hold_on, instrs, jumps, left_out, foreign_jumps
     start(r14 argc: i64, r15 argv: **u8)
 
     # jp10 says last how many asm blocks the program and its own libraries have, and where.
@@ -11521,6 +11588,9 @@ function zero_stmt {
         mov s, s0
         mov s0 as *u8, raw
         call zero_bytes(raw, sizeof(Stmt))
+        mov -1, s0.instr
+        mov -1, s0.jump_id
+        mov -1, s0.bottom_id
         mov REG_NONE, s0.via_reg
         mov REG_NONE, s0.x_scratch
     }
@@ -11896,6 +11966,7 @@ function check_print {
                         mov line0, stmt0.line
                         lea t_movw, nm
                         mov nm, stmt0.op
+                        mov I_MOV, stmt0.instr
                         mov 2, stmt0.nops
                         mov sizeof(Arg), bytes
                         imul 2, bytes
@@ -12163,7 +12234,7 @@ function copy_c_decl {
     }
 }
 
-# The length left_out would record.  The field is [0].len, not the text-length operator.
+# The length leave_out would record.  The field is [0].len, not the text-length operator.
 function string_len {
     regs rbx prog : *Prog
           r12 a0 : *Arg
@@ -13566,6 +13637,49 @@ function check_loop_name {
 }
 
 # fit is followed by je or jne.  jz and jnz name the other spelling.
+# fit from a whole number into a decimal.  Until 2.0 it was taken, and copied the bits:
+# 7 gave 3.5e-323.  jp10 upgrade cannot know what was meant, so it says so for every such
+# line of its file, and ends later.
+function fit_into_decimal {
+    regs rbx a0 : *Place
+          r12 b0 : *Place
+          r13 way : reads *u8
+          r14 path0 : *u8
+          r15 line0 : i64
+          rax ty : *Type
+          rax up : *Prog
+    stack bn : reads *u8
+          spell : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov path, path0
+        mov line, line0
+        mov a, a0
+        mov b, b0
+        mov b0.ty, ty
+        mov instrs[I_CVTSI2SD].name, way
+        if ty.bits != 64 { mov instrs[I_CVTSI2SS].name, way }
+        mov name_of(b0), bn
+        mov type_text(b0.ty), spell
+        call eprint(path0, ":", line0, ": error: fit gives a whole number, and ", bn, " is ", spell)
+        mov a0.ty, ty
+        if ty.letter = 'u' && ty.bits = 64 {
+            call eprint("\n    A u64 cannot be turned into a decimal directly.  If the value fits an i64, fit it into one first, then use ", way, ".\n")
+        } else {
+            call eprint("\n    To turn a whole number into a decimal, use ", way, ".\n")
+        }
+        mov growing, up
+        if up != 0 {
+            # (a library has a path of its own, so this is the file that is upgraded)
+            if path0 = up.path {
+                inc fits_to_judge
+                return
+            }
+        }
+        call leave(1)
+    }
+}
+
 function check_fit {
     regs rbx prog : *Prog
           r12 base : **Stmt
@@ -13577,6 +13691,7 @@ function check_fit {
           line0 : i64
           nline : i64
           jump0 : reads *u8
+          id0 : i64
           nxt : *Stmt
 
     preserve rbx, r12-r15 {
@@ -13586,31 +13701,31 @@ function check_fit {
         mov i, i0
         mov s, s0
         mov prog.path, path0
-        mov is_op(s0, t_fitw), y
+        mov is_op(s0, I_FIT), y
         if y = 0 { return }
         mov 0, nxt
         mov i0, y
         inc y
         if y < n0 { mov base[y], nxt via rax }
         lea t_empty, jump0
-        if nxt != 0 { mov nxt.jump, jump0 via rax }
+        mov -1, id0
+        if nxt != 0 {
+            mov nxt.jump, jump0 via rax
+            mov nxt.jump_id, id0 via rax
+        }
         if jump0 = 0 { lea t_empty, jump0 }
-        mov eq(jump0, t_jz), y
-        if y = 1 {
+        if id0 = JMP_JZ {
             mov nxt.line, nline via rax
             call eprint(path0, ":", nline, ": error: fit must be followed by je or jne, not ", jump0, "\n    Write je.\n")
             call leave(1)
         }
-        mov eq(jump0, t_jnz), y
-        if y = 1 {
+        if id0 = JMP_JNZ {
             mov nxt.line, nline via rax
             call eprint(path0, ":", nline, ": error: fit must be followed by je or jne, not ", jump0, "\n    Write jne.\n")
             call leave(1)
         }
-        mov eq(jump0, t_je), y
-        if y = 1 { return }
-        mov eq(jump0, t_jne), y
-        if y = 1 { return }
+        if id0 = JMP_JE { return }
+        if id0 = JMP_JNE { return }
         mov s0.line, line0
         call eprint(path0, ":", line0, ": error: fit must be followed by je or jne\n    The jump decides what happens when the value does not fit, as in: je { call exit(1) }\n")
         call leave(1)
@@ -13874,7 +13989,7 @@ function place_call {
             if skip != 0 {
                 mov y, pack
                 mov froms[pack], argp via rax
-                call left_out(prog, s0, cal, i, argp)
+                call leave_out(prog, s0, cal, i, argp)
                 mov vals, v11
                 lea v11[i], v11 via rax
                 mov V_NUMBER, v11.kind
@@ -13964,39 +14079,15 @@ function indent_pair {
 
 # 64 for an sd instruction, 32 for an ss one, 0 for anything else.
 function sse_size {
-    regs rbx w : reads *u8
-          r12 ans : i64
-          r13 y : i64
+    regs rax row  : reads *Instr
+         rdi size : i64
 
-    preserve rbx, r12, r13 {
-        mov nm, w
-        mov 0, ans
-        mov eq(w, "addsd"), y
-        if y != 0 { mov 64, ans }
-        mov eq(w, "subsd"), y
-        if y != 0 { mov 64, ans }
-        mov eq(w, "mulsd"), y
-        if y != 0 { mov 64, ans }
-        mov eq(w, "divsd"), y
-        if y != 0 { mov 64, ans }
-        mov eq(w, "sqrtsd"), y
-        if y != 0 { mov 64, ans }
-        mov eq(w, "ucomisd"), y
-        if y != 0 { mov 64, ans }
-        mov eq(w, "addss"), y
-        if y != 0 { mov 32, ans }
-        mov eq(w, "subss"), y
-        if y != 0 { mov 32, ans }
-        mov eq(w, "mulss"), y
-        if y != 0 { mov 32, ans }
-        mov eq(w, "divss"), y
-        if y != 0 { mov 32, ans }
-        mov eq(w, "sqrtss"), y
-        if y != 0 { mov 32, ans }
-        mov eq(w, "ucomiss"), y
-        if y != 0 { mov 32, ans }
-        mov ans, n
+    mov row_of(s), row
+    if row != 0 && row.kind = IK_DECIMAL {
+        mov row.from, size
+        return size
     }
+    return 0
 }
 
 # A decimal constant, or a place whose type is f32 or f64.
@@ -14108,86 +14199,41 @@ function round_constant {
 
 # The decimal instruction to use instead of a whole-number one.
 function decimal_hint {
-    regs rbx op0 : reads *u8
+    regs rbx row : reads *Instr
           r12 bits0 : i64
           r13 raw : reads *u8
-          r14 y : i64
           r15 mut : *u8
     stack sfx : reads *u8
           b : StrBuf
           bp : *StrBuf
           st : i64
-          hit : i64
 
-    preserve rbx, r12-r15 {
-        mov nm, op0
+    preserve rbx, r12, r13, r15 {
         mov bits, bits0
+        mov row_of(s), row
         lea t_sd, sfx
         if bits0 = 32 { lea t_ss, sfx }
         lea b, bp
         mov strbuf_init(bp), st
         if st != 0 { call stop() }
-        mov 0, hit
-        mov eq(op0, "add"), y
-        if y != 0 { mov 1, hit }
-        mov eq(op0, "sub"), y
-        if y != 0 { mov 1, hit }
-        if hit != 0 {
+        if row.decimal != 0 {
             call buf_add(bp, "For decimals, use ")
-            call buf_add(bp, op0)
+            call buf_add(bp, row.decimal)
             call buf_add(bp, sfx)
+            if row.kind = IK_COMPARE { call buf_add(bp, ", then ja or jae (chapter 4)") }
             call buf_add(bp, ".")
             mov b.p, mut
             mov mut as reads *u8, raw
-            mov raw, s
+            mov raw, hint
             return
         }
-        mov eq(op0, "imul"), y
-        if y != 0 {
-            call buf_add(bp, "For decimals, use mul")
-            call buf_add(bp, sfx)
-            call buf_add(bp, ".")
-            mov b.p, mut
-            mov mut as reads *u8, raw
-            mov raw, s
-            return
-        }
-        mov 0, hit
-        mov eq(op0, "div"), y
-        if y != 0 { mov 1, hit }
-        mov eq(op0, "idiv"), y
-        if y != 0 { mov 1, hit }
-        if hit != 0 {
-            call buf_add(bp, "For decimals, use div")
-            call buf_add(bp, sfx)
-            call buf_add(bp, ".")
-            mov b.p, mut
-            mov mut as reads *u8, raw
-            mov raw, s
-            return
-        }
-        mov 0, hit
-        mov eq(op0, "cmp"), y
-        if y != 0 { mov 1, hit }
-        mov eq(op0, "test"), y
-        if y != 0 { mov 1, hit }
-        if hit != 0 {
-            call buf_add(bp, "For decimals, use ucomi")
-            call buf_add(bp, sfx)
-            call buf_add(bp, ", then ja or jae (chapter 4).")
-            mov b.p, mut
-            mov mut as reads *u8, raw
-            mov raw, s
-            return
-        }
-        mov eq(op0, "neg"), y
-        if y != 0 {
+        if row.id = I_NEG {
             call buf_add(bp, "To change a decimal's sign, write: mul")
             call buf_add(bp, sfx)
             call buf_add(bp, " -1.0, x")
             mov b.p, mut
             mov mut as reads *u8, raw
-            mov raw, s
+            mov raw, hint
             return
         }
         call buf_add(bp, "Decimals take add")
@@ -14205,28 +14251,16 @@ function decimal_hint {
         call buf_add(bp, ", mov and fit.")
         mov b.p, mut
         mov mut as reads *u8, raw
-        mov raw, s
+        mov raw, hint
     }
 }
 
 function is_cvt_op {
-    regs rbx w : reads *u8
-          r12 ans : i64
-          r13 y : i64
+    regs rax row : reads *Instr
 
-    preserve rbx, r12, r13 {
-        mov nm, w
-        mov 0, ans
-        mov eq(w, "cvtsi2sd"), y
-        if y != 0 { mov 1, ans }
-        mov eq(w, "cvtsi2ss"), y
-        if y != 0 { mov 1, ans }
-        mov eq(w, "cvtss2sd"), y
-        if y != 0 { mov 1, ans }
-        mov eq(w, "cvtsd2ss"), y
-        if y != 0 { mov 1, ans }
-        mov ans, yes
-    }
+    mov row_of(s), row
+    if row != 0 && row.kind = IK_CONVERT { return 1 }
+    return 0
 }
 
 function is_signed {
@@ -14497,50 +14531,28 @@ function constant_too_big {
 }
 
 function is_op {
-    regs rbx s0 : *Stmt
-          r12 w : reads *u8
-          r13 ans : i64
-    stack k : i64
-          onm : reads *u8
-          y : i64
+    mov 0, yes
+    if s = 0 { return }
+    if s.kind = S_OP && s.instr = want { mov 1, yes }
+}
 
-    preserve rbx, r12, r13 {
-        mov s, s0
-        mov nm, w
-        mov 0, ans
-        if s0 != 0 {
-            mov s0.kind, k
-            if k = S_OP {
-                mov s0.op, onm
-                if onm = 0 { lea t_empty, onm }
-                mov eq(onm, w), y
-                if y != 0 { mov 1, ans }
-            }
-        }
-        mov ans, yes
-    }
+function row_of {
+    regs rdi s_at : i64
+
+    mov 0, row
+    if s = 0 { return }
+    if s.kind != S_OP { return }
+    mov s.instr, s_at
+    if s_at < 0 { return }
+    lea instrs[s_at], row
 }
 
 function is_shift {
-    regs rbx s0 : *Stmt
-          r12 ans : i64
-          r13 y : i64
+    regs rax row : reads *Instr
 
-    preserve rbx, r12, r13 {
-        mov s, s0
-        mov 0, ans
-        mov is_op(s0, "shl"), y
-        if y != 0 { mov 1, ans }
-        mov is_op(s0, "shr"), y
-        if y != 0 { mov 1, ans }
-        mov is_op(s0, "sar"), y
-        if y != 0 { mov 1, ans }
-        mov is_op(s0, "rol"), y
-        if y != 0 { mov 1, ans }
-        mov is_op(s0, "ror"), y
-        if y != 0 { mov 1, ans }
-        mov ans, yes
-    }
+    mov row_of(s), row
+    if row != 0 && row.kind = IK_SHIFT { return 1 }
+    return 0
 }
 
 # Does any register this place reads equal r?
@@ -14605,19 +14617,20 @@ function dec_kind {
           r12 a0 : *Place
           r13 b0 : *Place
           rax y : i64
+          rax row : reads *Instr
 
     preserve rbx, r12, r13 {
         mov s, s0
         mov a, a0
         mov b, b0
         if s0.nops != 2 { return DEC_NO }
-        mov is_op(s0, "fit"), y
+        mov is_op(s0, I_FIT), y
         if y != 0 {
             mov is_decimal(a0.ty), y
             if y != 0 { return DEC_FIT }
             return DEC_NO
         }
-        mov is_op(s0, "mov"), y
+        mov is_op(s0, I_MOV), y
         if y != 0 {
             mov place_is_decimal(a0), y
             if y = 0 { mov place_is_decimal(b0), y }
@@ -14625,13 +14638,11 @@ function dec_kind {
             if y = 0 { mov in_xmm(b0), y }
             return y
         }
-        mov begins(s0.op, "cvtsi2s"), y
-        if y != 0 { return DEC_CVTSI }
-        mov begins(s0.op, "ucomi"), y
-        if y != 0 { return DEC_UCOMI }
-        mov sse_size(s0.op), y
-        if y = 0 { mov is_cvt_op(s0.op), y }
-        if y != 0 { return DEC_MATH }
+        mov row_of(s0), row
+        if row = 0 { return DEC_NO }
+        if row.kind = IK_CONVERT && row.from = 0 { return DEC_CVTSI }
+        if row.kind = IK_DECIMAL && row.second = S_READ { return DEC_UCOMI }
+        if row.kind = IK_CONVERT || row.kind = IK_DECIMAL { return DEC_MATH }
         return DEC_NO
     }
 }
@@ -14686,20 +14697,20 @@ function scratch_needed {
             mov ans, n
             return
         }
-        mov is_op(s0, "fit"), y
+        mov is_op(s0, I_FIT), y
         if y != 0 {
             mov 1, n
             return
         }
-        mov is_op(s0, "lea"), y
+        mov is_op(s0, I_LEA), y
         if y != 0 {
             mov b0.kind, k
             if k = P_MEM { mov 1, ans }
             mov ans, n
             return
         }
-        mov is_op(s0, "cmp"), y
-        mov is_op(s0, "test"), k
+        mov is_op(s0, I_CMP), y
+        mov is_op(s0, I_TEST), k
         if k != 0 { mov 1, y }
         if y != 0 {
             mov a0.kind, k
@@ -14733,7 +14744,7 @@ function scratch_needed {
         }
         mov b0.ty, ty
         mov ty.bits, bits
-        mov is_op(s0, "imul"), y
+        mov is_op(s0, I_IMUL), y
         if y != 0 {
             if bits = 8 {
                 mov 0, ans
@@ -14766,7 +14777,7 @@ function scratch_needed {
             mov ans, n
             return
         }
-        mov is_op(s0, "mov"), y
+        mov is_op(s0, I_MOV), y
         if y != 0 {
             mov a0.kind, k
             if k = P_CONST {
@@ -15029,6 +15040,7 @@ function check_pointer_op {
           rbp onm : reads *u8
           r8 toa : *Type
           r9 tob : *Type
+          rax row : reads *Instr
     stack line : i64
           y : i64
           k : i64
@@ -15058,20 +15070,12 @@ function check_pointer_op {
         mov s0.line, line
         mov s0.op, onm
         if onm = 0 { lea t_empty, onm }
-        mov 0, y
-        mov is_op(s0, "mov"), k
-        if k != 0 { mov 1, y }
-        mov is_op(s0, "cmp"), k
-        if k != 0 { mov 1, y }
-        mov is_op(s0, "add"), k
-        if k != 0 { mov 1, y }
-        mov is_op(s0, "sub"), k
-        if k != 0 { mov 1, y }
-        if y = 0 {
+        mov row_of(s0), row
+        if row.pointers = 0 {
             call eprint(path0, ":", line, ": error: ", onm, " does not work on pointers\n    A pointer can be moved, compared, stepped with add and sub, or made with lea.\n")
             call leave(1)
         }
-        mov is_op(s0, "cmp"), y
+        mov is_op(s0, I_CMP), y
         if y != 0 {
             mov a0.kind, k
             if k = P_CONST {
@@ -15115,8 +15119,8 @@ function check_pointer_op {
             call eprint(path0, ":", line, ": error: the second operand of ", onm, " must be a variable\n    The answer goes there, so it cannot be a constant.\n")
             call leave(1)
         }
-        mov is_op(s0, "add"), y
-        mov is_op(s0, "sub"), k
+        mov is_op(s0, I_ADD), y
+        mov is_op(s0, I_SUB), k
         if k != 0 { mov 1, y }
         if y != 0 {
             mov is_pointer(b0.ty), y
@@ -15131,7 +15135,7 @@ function check_pointer_op {
             if k != P_CONST {
                 mov is_pointer(a0.ty), y
                 if y != 0 {
-                    mov is_op(s0, "add"), y
+                    mov is_op(s0, I_ADD), y
                     if y != 0 {
                         call eprint(path0, ":", line, ": error: adding one pointer to another is refused for now\n    Keep a count in a number instead.\n")
                         call leave(1)
@@ -15231,6 +15235,7 @@ function check_op_types {
           r14 s0 : *Stmt
           r15 a0 : *Place
           rbp b0 : *Place
+          rax row : reads *Instr
     stack path0 : *u8
           line : i64
           nops : i64
@@ -15272,7 +15277,7 @@ function check_op_types {
         mov s0.op, onm
         if onm = 0 { lea t_empty, onm }
         mov s0.nops, nops
-        mov is_op(s0, "lea"), y
+        mov is_op(s0, I_LEA), y
         if y != 0 {
             call check_lea(prog, s0, a0, b0)
             return
@@ -15297,8 +15302,8 @@ function check_op_types {
             }
             inc i
         }
-        mov is_op(s0, "cmp"), y
-        mov is_op(s0, "test"), k
+        mov is_op(s0, I_CMP), y
+        mov is_op(s0, I_TEST), k
         mov 0, bad
         if y != 0 { mov 1, bad }
         if k != 0 { mov 1, bad }
@@ -15360,8 +15365,8 @@ function check_op_types {
             call check_pointer_op(prog, s0, a0, b0)
             return
         }
-        mov is_op(s0, "cmp"), y
-        mov is_op(s0, "test"), k
+        mov is_op(s0, I_CMP), y
+        mov is_op(s0, I_TEST), k
         if k != 0 { mov 1, y }
         if y != 0 {
             mov a0.kind, k
@@ -15430,8 +15435,8 @@ function check_op_types {
                     call leave(1)
                 }
             }
-            mov is_op(s0, "shr"), y
-            if y != 0 {
+            mov row_of(s0), row
+            if row.sign = ONLY_UNSIGNED {
                 mov is_signed(b0.ty), y
                 if y != 0 {
                     mov name_of(b0), bn
@@ -15440,8 +15445,8 @@ function check_op_types {
                     call leave(1)
                 }
             }
-            mov is_op(s0, "sar"), y
-            if y != 0 {
+            mov row_of(s0), row
+            if row.sign = ONLY_SIGNED {
                 mov is_signed(b0.ty), y
                 if y = 0 {
                     mov name_of(b0), bn
@@ -15452,7 +15457,7 @@ function check_op_types {
             }
             return
         }
-        mov is_op(s0, "fit"), y
+        mov is_op(s0, I_FIT), y
         if y != 0 {
             mov a0.kind, k
             if k = P_CONST {
@@ -15576,7 +15581,7 @@ function whole_only {
     regs rbx at : *Place
           r12 path0 : *u8
           r13 line0 : i64
-          r14 op0 : reads *u8
+          r14 s0 : *Stmt
           r15 nm : reads *u8
           rbp spell : reads *u8
           rax hint : reads *u8
@@ -15586,7 +15591,7 @@ function whole_only {
     mov pl, at
     mov path, path0
     mov line, line0
-    mov op, op0
+    mov s, s0
     mov shown(at), nm
     lea t_adec, spell
     mov 64, bits
@@ -15595,8 +15600,8 @@ function whole_only {
         mov ty.bits, bits via rax
         mov type_text(ty), spell
     }
-    mov decimal_hint(op0, bits), hint
-    call eprint(path0, ":", line0, ": error: ", op0, " works on whole numbers, and ", nm, " is ", spell, "\n    ", hint, "\n")
+    mov decimal_hint(s0, bits), hint
+    call eprint(path0, ":", line0, ": error: ", s0.op, " works on whole numbers, and ", nm, " is ", spell, "\n    ", hint, "\n")
     call leave(1)
 }
 
@@ -15609,6 +15614,7 @@ function check_div {
           rbp b0 : *Place
           r8 idx : i64
           r9 arg0 : *Arg
+          rax row : reads *Instr
     stack path0 : *u8
           line : i64
           i : i64
@@ -15668,7 +15674,9 @@ function check_div {
         mov s0.line, line
         mov s0.op, onm
         if onm = 0 { lea t_empty, onm }
-        mov eq(onm, "idiv"), signed0
+        mov row_of(s0), row
+        mov 0, signed0
+        if row.sign = ONLY_SIGNED { mov 1, signed0 }
         mov 0, i
         loop {
             cmp 2, i
@@ -15677,7 +15685,7 @@ function check_div {
             if i = 1 { mov b0, cur }
             call only_moves(path0, line, cur)
             mov place_is_decimal(cur), y
-            if y != 0 { call whole_only(path0, line, onm, cur) }
+            if y != 0 { call whole_only(path0, line, s0, cur) }
             inc i
         }
         mov 0, i
@@ -16163,6 +16171,7 @@ function check_decimal_op {
           r14 onm : reads *u8
           r15 buse : *Place
           rbp path0 : *u8
+          rax row : reads *Instr
     stack line : i64
           nops : i64
           i : i64
@@ -16223,7 +16232,7 @@ function check_decimal_op {
         mov 0, gs
         mov 0, xs
         mov REG_NONE, xscratch
-        mov is_op(s0, "lea"), y
+        mov is_op(s0, I_LEA), y
         if y != 0 {
             mov ans, yes
             return
@@ -16241,8 +16250,8 @@ function check_decimal_op {
             if y != 0 { mov 1, any }
             inc i
         }
-        mov sse_size(onm), size0
-        mov is_cvt_op(onm), cvt
+        mov sse_size(s0), size0
+        mov is_cvt_op(s0), cvt
         if size0 = 0 {
             if cvt = 0 {
                 if any = 0 {
@@ -16251,7 +16260,7 @@ function check_decimal_op {
                 }
             }
         }
-        mov is_op(s0, "mov"), ismov
+        mov is_op(s0, I_MOV), ismov
         if ismov = 0 {
             mov 0, i
             loop {
@@ -16266,12 +16275,12 @@ function check_decimal_op {
         if size0 = 0 {
             if cvt = 0 {
                 if ismov = 0 {
-                    mov is_op(s0, "fit"), y
+                    mov is_op(s0, I_FIT), y
                     if y = 0 {
                         mov place_is_decimal(a0), y
                         mov buse, dp
                         if y != 0 { mov a0, dp }
-                        call whole_only(path0, line, onm, dp)
+                        call whole_only(path0, line, s0, dp)
                     }
                 }
             }
@@ -16301,9 +16310,9 @@ function check_decimal_op {
             mov buse.reads_flag, ro
             if ro != 0 {
                 mov 0, bad
-                mov is_op(s0, "ucomisd"), y
+                mov is_op(s0, I_UCOMISD), y
                 if y != 0 { mov 1, bad }
-                mov is_op(s0, "ucomiss"), y
+                mov is_op(s0, I_UCOMISS), y
                 if y != 0 { mov 1, bad }
                 if bad = 0 {
                     mov name_of(buse), pn
@@ -16341,15 +16350,15 @@ function check_decimal_op {
         mov 0, arm
         if ismov != 0 { mov 1, arm }
         if arm = 0 {
-            mov is_op(s0, "fit"), y
+            mov is_op(s0, I_FIT), y
             if y != 0 { mov 2, arm }
         }
         if arm = 0 {
             if size0 != 0 { mov 3, arm }
         }
         if arm = 0 {
-            mov eq(onm, "cvtsi2sd"), y
-            if y = 0 { mov eq(onm, "cvtsi2ss"), y }
+            mov is_op(s0, I_CVTSI2SD), y
+            if y = 0 { mov is_op(s0, I_CVTSI2SS), y }
             if y != 0 { mov 4, arm }
         }
         if arm = 1 {
@@ -16464,12 +16473,19 @@ function check_decimal_op {
             mov 0, ad
             mov a0.ty, ty
             if ty != 0 { mov is_decimal(ty), ad }
+            mov buse.ty, tb
             if ad = 0 {
+                if ty != 0 {
+                    mov is_pointer(ty), y
+                    if y = 0 {
+                        mov is_decimal(tb), y
+                        if y != 0 { call fit_into_decimal(path0, line, a0, buse) }
+                    }
+                }
                 mov ans, yes
                 return
             }
             mov 0, bad
-            mov buse.ty, tb
             mov is_decimal(tb), y
             if y != 0 { mov 1, bad }
             mov 0, y
@@ -16545,9 +16561,9 @@ function check_decimal_op {
                 mov shown(buse), sn
                 mov shown(a0), sn2
                 mov 0, ad
-                mov eq(onm, "ucomisd"), y
+                mov is_op(s0, I_UCOMISD), y
                 if y != 0 { mov 1, ad }
-                mov eq(onm, "ucomiss"), y
+                mov is_op(s0, I_UCOMISS), y
                 if y != 0 { mov 1, ad }
                 lea t_written, how
                 lea t_dot, tail
@@ -16565,9 +16581,8 @@ function check_decimal_op {
             if k = P_MEM { mov 1, xs }
         }
         if arm = 4 {
-            mov 32, bits
-            mov eq(onm, "cvtsi2sd"), y
-            if y != 0 { mov 64, bits }
+            mov row_of(s0), row
+            mov row.to, bits via rcx
             mov a0.kind, k
             mov a0.is_decimal, y
             if k = P_CONST {
@@ -16650,7 +16665,7 @@ function check_decimal_op {
         if arm = 0 {
             mov 64, fromb
             mov 32, tob
-            mov eq(onm, "cvtss2sd"), y
+            mov is_op(s0, I_CVTSS2SD), y
             if y != 0 {
                 mov 32, fromb
                 mov 64, tob
@@ -17504,7 +17519,7 @@ function check_cond {
 }
 
 # A .len parameter left out, filled from the string passed for its pointer.
-function left_out {
+function leave_out {
     regs rbx prog : *Prog
           r12 s0 : *Stmt
           r13 cal : *Decl
@@ -18349,7 +18364,7 @@ function chain_block {
             mov 0, yes
             return
         }
-        mov eq(op.op, "mov"), y
+        mov is_op(op, I_MOV), y
         if y = 0 {
             mov 0, yes
             return
@@ -18525,7 +18540,7 @@ function place_stmt {
             if isdiv = 0 {
                 mov s0.op, onm
                 if onm = 0 { lea t_empty, onm }
-                mov eq(onm, "lea"), isle
+                mov is_op(s0, I_LEA), isle
                 mov s0.nops, n
                 mov 0, i
                 loop {
@@ -18557,6 +18572,10 @@ function place_stmt {
         if sk = S_IF {
             mov s0.cond, c0
             call check_cond(prog, d0, f0, c0)
+            # Here and not in the register walk, which skips a line that is never reached.
+            mov if_scratch(prog, d0, f0, c0), y
+            and 2, y
+            if y != 0 { mov XMM15, s0.x_scratch }
             mov s0.body.n, bn
             mov s0.body.stmts, stmts
             call place_block(prog, d0, f0, stmts, bn)
@@ -20410,6 +20429,7 @@ function var_op {
           r14 n : i64
           r15 line0 : i64
           rbp y : i64
+          rax row : reads *Instr
     stack prog : *Prog
           d0 : *Decl
           f0 : *FuncDef
@@ -20479,7 +20499,7 @@ function var_op {
             }
             return
         }
-        mov is_op(s0, "lea"), isle
+        mov is_op(s0, I_LEA), isle
         mov 0, i
         loop {
             cmp n, i
@@ -20515,20 +20535,12 @@ function var_op {
             return
         }
         call var_read_place(w0, pap, line0)
-        mov is_op(s0, "cmp"), y
-        if y = 0 { mov is_op(s0, "test"), y }
-        if y != 0 { mov 1, k }
-        mov is_op(s0, "mov"), y
-        if y != 0 { mov 0, k }
-        mov is_op(s0, "fit"), y
-        if y != 0 { mov 0, k }
+        mov row_of(s0), row
+        if row.kind = IK_COMPARE { mov 1, k }
+        if row.kind = IK_MOVE || row.kind = IK_FIT { mov 0, k }
         if k != 0 { call var_read_place(w0, pbp, line0) }
-        mov is_op(s0, "cmp"), y
-        mov 0, k
-        if y != 0 { mov 1, k }
-        mov is_op(s0, "test"), y
-        if y != 0 { mov 1, k }
-        if k = 0 { call var_write_place(w0, pbp, line0) }
+        mov row_of(s0), row
+        if row.kind != IK_COMPARE { call var_write_place(w0, pbp, line0) }
     }
 }
 
@@ -25642,96 +25654,6 @@ function read_name {
 }
 
 # The jump names, in the order of their bits.  t_jo is a different sentence.
-function jump_name {
-    regs rbx i0 : i64
-          r12 nm0 : reads *u8
-
-    preserve rbx, r12 {
-        mov i, i0
-        if i0 = 0 {
-            lea t_je, nm0
-            mov nm0, nm
-            return
-        }
-        if i0 = 1 {
-            lea t_jne, nm0
-            mov nm0, nm
-            return
-        }
-        if i0 = 2 {
-            lea t_jz, nm0
-            mov nm0, nm
-            return
-        }
-        if i0 = 3 {
-            lea t_jnz, nm0
-            mov nm0, nm
-            return
-        }
-        if i0 = 4 {
-            lea t_jl, nm0
-            mov nm0, nm
-            return
-        }
-        if i0 = 5 {
-            lea t_jle, nm0
-            mov nm0, nm
-            return
-        }
-        if i0 = 6 {
-            lea t_jg, nm0
-            mov nm0, nm
-            return
-        }
-        if i0 = 7 {
-            lea t_jge, nm0
-            mov nm0, nm
-            return
-        }
-        if i0 = 8 {
-            lea t_jb, nm0
-            mov nm0, nm
-            return
-        }
-        if i0 = 9 {
-            lea t_jbe, nm0
-            mov nm0, nm
-            return
-        }
-        if i0 = 10 {
-            lea t_ja, nm0
-            mov nm0, nm
-            return
-        }
-        if i0 = 11 {
-            lea t_jae, nm0
-            mov nm0, nm
-            return
-        }
-        if i0 = 12 {
-            lea t_jonm, nm0
-            mov nm0, nm
-            return
-        }
-        if i0 = 13 {
-            lea t_jno, nm0
-            mov nm0, nm
-            return
-        }
-        if i0 = 14 {
-            lea t_jp, nm0
-            mov nm0, nm
-            return
-        }
-        if i0 = 15 {
-            lea t_jnp, nm0
-            mov nm0, nm
-            return
-        }
-        lea t_empty, nm0
-        mov nm0, nm
-    }
-}
 
 # noted[i].  The stride is not a power of two.
 function noted_at {
@@ -26017,6 +25939,7 @@ function append_flags {
           r14 setter : *Stmt
           r15 mark : *Stmt
           rbp i : i64
+          rax jp0 : reads *Jump
     stack y : i64
           bit : i64
           allow : i64
@@ -26056,8 +25979,10 @@ function append_flags {
             loop {
                 cmp 16, i
                 jge break
-                mov jump_name(i), nm0
-                mov jump_bit(nm0), bit
+                lea jumps[i], jp0
+                mov jp0.name, nm0
+                mov 1, bit
+                shl i, bit
                 mov f0.allowed, allow via rax
                 mov allow, y via rax
                 and bit, y via rax
@@ -26460,30 +26385,6 @@ function say_num {
 }
 
 # jump is a, or b when b is not null.
-function jump_is {
-    regs rbx j0 : reads *u8
-          r12 a0 : reads *u8
-          r13 b0 : reads *u8
-          r14 y : i64
-
-    preserve rbx, r12-r14 {
-        mov jump, j0
-        mov a, a0
-        mov b, b0
-        mov eq(j0, a0), y
-        if y != 0 {
-            mov 1, yes
-            return
-        }
-        if b0 = 0 {
-            mov 0, yes
-            return
-        }
-        mov eq(j0, b0), y
-        mov 0, yes
-        if y != 0 { mov 1, yes }
-    }
-}
 
 # Bytes [from, to) of base, and a trailing 0.
 function take_span {
@@ -26907,9 +26808,8 @@ function note_state {
 function jump_condition {
     regs rbx p0 : *Prog
           r12 setter0 : *Stmt
-          r13 jump0 : reads *u8
+          r13 jump0 : i64
           r14 y : i64
-          r15 ch : u8
     stack a0 : *u8
           b0 : *u8
           ap : **u8
@@ -26933,198 +26833,151 @@ function jump_condition {
         if y = 0 { mov a0, subj }
         mov setter0.op, op0
         if op0 = 0 { lea t_empty, op0 }
-        mov jump_is(jump0, "jo", 0), y
-        if y = 0 { mov jump_is(jump0, "jno", 0), y }
-        if y != 0 {
+        if jump0 = JMP_JO || jump0 = JMP_JNO {
             mov say5("the ", op0, " on line ", 0, 0), spell
             mov say_num(spell, line0, " "), spell
-            mov jump0[1], ch
-            if ch = 'o' {
+            if jump0 = JMP_JO {
                 mov say5(spell, "overflowed", 0, 0, 0), s
                 return
             }
             mov say5(spell, "did not overflow", 0, 0, 0), s
             return
         }
-        mov eq(op0, "fit"), y
-        if y != 0 {
-            mov jump_is(jump0, "je", 0), y
-            if y != 0 {
+        if setter0.instr = I_FIT {
+            if jump0 = JMP_JE {
                 mov say5(a0, " fitted in ", b0, 0, 0), s
                 return
             }
             mov say5(a0, " did not fit in ", b0, 0, 0), s
             return
         }
-        mov jump_is(jump0, "jp", 0), y
-        if y = 0 { mov jump_is(jump0, "jnp", 0), y }
-        if y != 0 {
-            mov jump0[1], ch
+        if jump0 = JMP_JP || jump0 = JMP_JNP {
             mov eq(a0, b0), y
             if y != 0 {
-                if ch = 'p' {
+                if jump0 = JMP_JP {
                     mov say5(a0, " is not a number", 0, 0, 0), s
                     return
                 }
                 mov say5(a0, " is a number", 0, 0, 0), s
                 return
             }
-            if ch = 'p' {
+            if jump0 = JMP_JP {
                 mov say5(b0, " or ", a0, " is not a number", 0), s
                 return
             }
             mov say5(b0, " and ", a0, " are both numbers", 0), s
             return
         }
-        mov eq(op0, "cmp"), y
-        if y = 0 { mov eq(op0, "ucomisd"), y }
-        if y = 0 { mov eq(op0, "ucomiss"), y }
-        if y != 0 {
-            mov jump_is(jump0, "je", "jz"), y
-            if y != 0 {
+        mov is_ucomi(setter0), y
+        if y != 0 || setter0.instr = I_CMP {
+            if jump0 = JMP_JE || jump0 = JMP_JZ {
                 mov say5(b0, " is ", a0, 0, 0), s
                 return
             }
-            mov jump_is(jump0, "jne", "jnz"), y
-            if y != 0 {
+            if jump0 = JMP_JNE || jump0 = JMP_JNZ {
                 mov say5(b0, " is not ", a0, 0, 0), s
                 return
             }
-            mov jump_is(jump0, "jl", 0), y
-            if y != 0 {
+            if jump0 = JMP_JL {
                 mov say5(b0, " is less than ", a0, 0, 0), s
                 return
             }
-            mov jump_is(jump0, "jle", 0), y
-            if y != 0 {
+            if jump0 = JMP_JLE {
                 mov say5(b0, " is ", a0, " or less", 0), s
                 return
             }
-            mov jump_is(jump0, "jg", 0), y
-            if y != 0 {
+            if jump0 = JMP_JG {
                 mov say5(b0, " is more than ", a0, 0, 0), s
                 return
             }
-            mov jump_is(jump0, "jge", 0), y
-            if y != 0 {
+            if jump0 = JMP_JGE {
                 mov say5(b0, " is ", a0, " or more", 0), s
                 return
             }
-            mov jump_is(jump0, "jb", 0), y
-            if y != 0 {
+            if jump0 = JMP_JB {
                 mov say5(b0, " is below ", a0, 0, 0), s
                 return
             }
-            mov jump_is(jump0, "jbe", 0), y
-            if y != 0 {
+            if jump0 = JMP_JBE {
                 mov say5(b0, " is ", a0, " or below", 0), s
                 return
             }
-            mov jump_is(jump0, "ja", 0), y
-            if y != 0 {
+            if jump0 = JMP_JA {
                 mov say5(b0, " is above ", a0, 0, 0), s
                 return
             }
             mov say5(b0, " is ", a0, " or above", 0), s
             return
         }
-        mov eq(op0, "test"), y
-        if y != 0 {
-            mov jump_is(jump0, "je", "jz"), y
-            if y != 0 {
+        if setter0.instr = I_TEST {
+            if jump0 = JMP_JE || jump0 = JMP_JZ {
                 mov say5(b0, " has none of the bits of ", a0, 0, 0), s
                 return
             }
-            mov jump_is(jump0, "jne", "jnz"), y
-            if y != 0 {
+            if jump0 = JMP_JNE || jump0 = JMP_JNZ {
                 mov say5(b0, " has some of the bits of ", a0, 0, 0), s
                 return
             }
-            mov jump_is(jump0, "jl", 0), y
-            if y != 0 {
+            if jump0 = JMP_JL {
                 mov say5(b0, ", keeping only the bits of ", a0, ", is less than 0", 0), s
                 return
             }
-            mov jump_is(jump0, "jge", 0), y
-            if y != 0 {
+            if jump0 = JMP_JGE {
                 mov say5(b0, ", keeping only the bits of ", a0, ", is 0 or more", 0), s
                 return
             }
-            mov jump_is(jump0, "jg", 0), y
-            if y != 0 {
+            if jump0 = JMP_JG {
                 mov say5(b0, ", keeping only the bits of ", a0, ", is more than 0", 0), s
                 return
             }
-            mov jump_is(jump0, "jle", 0), y
-            if y != 0 {
+            if jump0 = JMP_JLE {
                 mov say5(b0, ", keeping only the bits of ", a0, ", is 0 or less", 0), s
                 return
             }
-            mov jump_is(jump0, "ja", 0), y
-            if y != 0 {
+            if jump0 = JMP_JA {
                 mov say5(b0, " has some of the bits of ", a0, 0, 0), s
                 return
             }
-            mov jump_is(jump0, "jbe", 0), y
-            if y != 0 {
+            if jump0 = JMP_JBE {
                 mov say5(b0, " has none of the bits of ", a0, 0, 0), s
                 return
             }
-            mov jump_is(jump0, "jae", 0), y
-            if y != 0 {
+            if jump0 = JMP_JAE {
                 mov say5("always", 0, 0, 0, 0), s
                 return
             }
             mov say5("never", 0, 0, 0, 0), s
             return
         }
-        mov eq(op0, "sub"), y
-        if y != 0 {
-            mov 0, y
-            mov jump_is(jump0, "jb", 0), y
-            if y = 0 { mov jump_is(jump0, "jae", 0), y }
-            if y = 0 { mov jump_is(jump0, "ja", 0), y }
-            if y = 0 { mov jump_is(jump0, "jbe", 0), y }
-            if y != 0 {
-                lea t_empty, rel
-                mov jump_is(jump0, "jb", 0), y
-                if y != 0 { mov say5("below", 0, 0, 0, 0), rel }
-                if y = 0 {
-                    mov jump_is(jump0, "jae", 0), y
-                    if y != 0 { mov say5("the same or above", 0, 0, 0, 0), rel }
+        if setter0.instr = I_SUB {
+            if jump0 = JMP_JB || jump0 = JMP_JAE || jump0 = JMP_JA || jump0 = JMP_JBE {
+                if jump0 = JMP_JB {
+                    mov say5("below", 0, 0, 0, 0), rel
+                } else if jump0 = JMP_JAE {
+                    mov say5("the same or above", 0, 0, 0, 0), rel
+                } else if jump0 = JMP_JA {
+                    mov say5("above", 0, 0, 0, 0), rel
+                } else {
+                    mov say5("the same or below", 0, 0, 0, 0), rel
                 }
-                if y = 0 {
-                    mov jump_is(jump0, "ja", 0), y
-                    if y != 0 { mov say5("above", 0, 0, 0, 0), rel }
-                }
-                if y = 0 { mov say5("the same or below", 0, 0, 0, 0), rel }
                 mov say5(b0, " was ", rel, " ", a0), spell
                 mov say_num(" before line ", line0, " took it away"), rel
                 mov say5(spell, rel, 0, 0, 0), s
                 return
             }
         }
-        mov eq(op0, "add"), y
-        if y != 0 {
-            mov 0, y
-            mov jump_is(jump0, "jb", 0), y
-            if y = 0 { mov jump_is(jump0, "jae", 0), y }
-            if y = 0 { mov jump_is(jump0, "ja", 0), y }
-            if y = 0 { mov jump_is(jump0, "jbe", 0), y }
-            if y != 0 {
+        if setter0.instr = I_ADD {
+            if jump0 = JMP_JB || jump0 = JMP_JAE || jump0 = JMP_JA || jump0 = JMP_JBE {
                 mov say_num("the add on line ", line0, " "), spell
-                mov jump_is(jump0, "jb", 0), y
-                if y != 0 {
+                if jump0 = JMP_JB {
                     mov say5(spell, "went past the top and wrapped round", 0, 0, 0), s
                     return
                 }
-                mov jump_is(jump0, "jae", 0), y
-                if y != 0 {
+                if jump0 = JMP_JAE {
                     mov say5(spell, "did not go past the top", 0, 0, 0), s
                     return
                 }
-                mov jump_is(jump0, "ja", 0), y
-                if y != 0 {
+                if jump0 = JMP_JA {
                     mov say5(spell, "did not wrap round, and gave more than 0", 0, 0, 0), s
                     return
                 }
@@ -27132,17 +26985,9 @@ function jump_condition {
                 return
             }
         }
-        mov 0, y
-        mov eq(op0, "and"), y
-        if y = 0 { mov eq(op0, "or"), y }
-        if y = 0 { mov eq(op0, "xor"), y }
-        if y != 0 {
-            mov 0, y
-            mov jump_is(jump0, "jb", 0), y
-            if y = 0 { mov jump_is(jump0, "jae", 0), y }
-            if y != 0 {
-                mov jump_is(jump0, "jae", 0), y
-                if y != 0 {
+        if setter0.instr = I_AND || setter0.instr = I_OR || setter0.instr = I_XOR {
+            if jump0 = JMP_JB || jump0 = JMP_JAE {
+                if jump0 = JMP_JAE {
                     mov say5("always", 0, 0, 0, 0), s
                     return
                 }
@@ -27150,38 +26995,31 @@ function jump_condition {
                 return
             }
         }
-        mov jump_is(jump0, "je", "jz"), y
-        if y != 0 {
+        if jump0 = JMP_JE || jump0 = JMP_JZ {
             mov say5(subj, " is 0", 0, 0, 0), s
             return
         }
-        mov jump_is(jump0, "jne", "jnz"), y
-        if y != 0 {
+        if jump0 = JMP_JNE || jump0 = JMP_JNZ {
             mov say5(subj, " is not 0", 0, 0, 0), s
             return
         }
-        mov jump_is(jump0, "jl", 0), y
-        if y != 0 {
+        if jump0 = JMP_JL {
             mov say5(subj, " is less than 0", 0, 0, 0), s
             return
         }
-        mov jump_is(jump0, "jle", 0), y
-        if y != 0 {
+        if jump0 = JMP_JLE {
             mov say5(subj, " is 0 or less", 0, 0, 0), s
             return
         }
-        mov jump_is(jump0, "jg", 0), y
-        if y != 0 {
+        if jump0 = JMP_JG {
             mov say5(subj, " is more than 0", 0, 0, 0), s
             return
         }
-        mov jump_is(jump0, "jge", 0), y
-        if y != 0 {
+        if jump0 = JMP_JGE {
             mov say5(subj, " is 0 or more", 0, 0, 0), s
             return
         }
-        mov jump_is(jump0, "ja", 0), y
-        if y != 0 {
+        if jump0 = JMP_JA {
             mov say5(subj, " is not 0", 0, 0, 0), s
             return
         }
@@ -27410,9 +27248,10 @@ function note_jump {
     regs rbx w0 : *RegWalk
           r12 line0 : i64
           r13 st0 : *State
-          r14 jump0 : reads *u8
+          r14 jump0 : i64
           r15 where0 : reads *u8
           rbp i : i64
+          rax jp0 : reads *Jump
     stack y : i64
           quiet : i64
           top : *Prog
@@ -27470,7 +27309,8 @@ function note_jump {
                     if status != 0 { call stop() }
                     call buf_add(bp, spell)
                     call buf_add(bp, "jump\t")
-                    call buf_add(bp, jump0)
+                    lea jumps[jump0], jp0
+                    call buf_add(bp, jp0.name)
                     call buf_add(bp, ": ")
                     if where0 = 0 { lea t_empty, where0 }
                     call buf_add(bp, where0)
@@ -27542,76 +27382,22 @@ function note_never {
 }
 
 function is_ucomi {
-    regs rbx s0 : *Stmt
-          r12 ans : i64
-          r13 y : i64
+    regs rax row : reads *Instr
 
-    preserve rbx, r12, r13 {
-        mov s, s0
-        mov 0, ans
-        mov is_op(s0, "ucomisd"), y
-        if y != 0 { mov 1, ans }
-        mov is_op(s0, "ucomiss"), y
-        if y != 0 { mov 1, ans }
-        mov ans, yes
-    }
+    mov row_of(s), row
+    if row != 0 && row.kind = IK_DECIMAL && row.second = S_READ { return 1 }
+    return 0
 }
 
 function writes_only {
-    regs rbx s0 : *Stmt
-          r12 ans : i64
-          r13 y : i64
+    regs rax row : reads *Instr
 
-    preserve rbx, r12, r13 {
-        mov s, s0
-        mov 0, ans
-        mov is_op(s0, "sqrtsd"), y
-        if y != 0 { mov 1, ans }
-        mov is_op(s0, "sqrtss"), y
-        if y != 0 { mov 1, ans }
-        mov is_op(s0, "cvtsi2sd"), y
-        if y != 0 { mov 1, ans }
-        mov is_op(s0, "cvtsi2ss"), y
-        if y != 0 { mov 1, ans }
-        mov is_op(s0, "cvtss2sd"), y
-        if y != 0 { mov 1, ans }
-        mov is_op(s0, "cvtsd2ss"), y
-        if y != 0 { mov 1, ans }
-        mov ans, yes
-    }
+    mov row_of(s), row
+    if row = 0 { return 0 }
+    if row.second = S_WRITE && (row.kind = IK_DECIMAL || row.kind = IK_CONVERT) { return 1 }
+    return 0
 }
 
-function keeps_flags {
-    regs rbx s0 : *Stmt
-          r12 ans : i64
-          r13 y : i64
-
-    preserve rbx, r12, r13 {
-        mov s, s0
-        mov writes_only(s0), ans
-        if ans != 0 {
-            mov ans, yes
-            return
-        }
-        mov is_op(s0, "addsd"), y
-        if y != 0 { mov 1, ans }
-        mov is_op(s0, "subsd"), y
-        if y != 0 { mov 1, ans }
-        mov is_op(s0, "mulsd"), y
-        if y != 0 { mov 1, ans }
-        mov is_op(s0, "divsd"), y
-        if y != 0 { mov 1, ans }
-        mov is_op(s0, "addss"), y
-        if y != 0 { mov 1, ans }
-        mov is_op(s0, "subss"), y
-        if y != 0 { mov 1, ans }
-        mov is_op(s0, "mulss"), y
-        if y != 0 { mov 1, ans }
-        mov is_op(s0, "divss"), y
-        if y != 0 { mov 1, ans }
-        mov ans, yes
-    }
-}
 
 # ops[i].  The stride is not a power of two.
 function arg_at {
@@ -27634,157 +27420,21 @@ function arg_at {
 }
 
 # One bit per jump name.  A variable shift is refused, so each bit is a literal.
-function jump_bit {
-    regs rbx j0 : reads *u8
-          r12 y : i64
-
-    preserve rbx, r12 {
-        mov jump, j0
-        if j0 = 0 { lea t_empty, j0 }
-        mov eq(j0, "je"), y
-        if y != 0 {
-            mov 1, bit
-            return
-        }
-        mov eq(j0, "jne"), y
-        if y != 0 {
-            mov 2, bit
-            return
-        }
-        mov eq(j0, "jz"), y
-        if y != 0 {
-            mov 4, bit
-            return
-        }
-        mov eq(j0, "jnz"), y
-        if y != 0 {
-            mov 8, bit
-            return
-        }
-        mov eq(j0, "jl"), y
-        if y != 0 {
-            mov 16, bit
-            return
-        }
-        mov eq(j0, "jle"), y
-        if y != 0 {
-            mov 32, bit
-            return
-        }
-        mov eq(j0, "jg"), y
-        if y != 0 {
-            mov 64, bit
-            return
-        }
-        mov eq(j0, "jge"), y
-        if y != 0 {
-            mov 128, bit
-            return
-        }
-        mov eq(j0, "jb"), y
-        if y != 0 {
-            mov 256, bit
-            return
-        }
-        mov eq(j0, "jbe"), y
-        if y != 0 {
-            mov 512, bit
-            return
-        }
-        mov eq(j0, "ja"), y
-        if y != 0 {
-            mov 1024, bit
-            return
-        }
-        mov eq(j0, "jae"), y
-        if y != 0 {
-            mov 2048, bit
-            return
-        }
-        mov eq(j0, "jo"), y
-        if y != 0 {
-            mov 4096, bit
-            return
-        }
-        mov eq(j0, "jno"), y
-        if y != 0 {
-            mov 8192, bit
-            return
-        }
-        mov eq(j0, "jp"), y
-        if y != 0 {
-            mov 16384, bit
-            return
-        }
-        mov eq(j0, "jnp"), y
-        if y != 0 {
-            mov 32768, bit
-            return
-        }
-        call eprint("jp10: error: internal error: the register check does not know the jump ", j0, "\n    This is a bug in jp10.\n")
-        call leave(1)
-    }
-}
 
 # jl with jb, jle with jbe, jg with ja, jge with jae.
 function other_kind {
-    regs rbx j0 : reads *u8
-          r12 y : i64
-          r13 twin0 : reads *u8
+    regs rbx p : reads *Jump
+          rax k : i64
 
-    preserve rbx, r12, r13 {
-        mov jump, j0
-        if j0 = 0 { lea t_empty, j0 }
-        mov eq(j0, "jl"), y
-        if y != 0 {
-            lea t_jb, twin0
-            mov twin0, twin
-            return
+    preserve rbx {
+        lea jumps[id], p
+        mov p.other, k
+        if k = NO_JUMP {
+            call eprint("jp10: error: internal error: no signed or unsigned twin for ", p.name, "\n    This is a bug in jp10.\n")
+            call leave(1)
         }
-        mov eq(j0, "jb"), y
-        if y != 0 {
-            lea t_jl, twin0
-            mov twin0, twin
-            return
-        }
-        mov eq(j0, "jle"), y
-        if y != 0 {
-            lea t_jbe, twin0
-            mov twin0, twin
-            return
-        }
-        mov eq(j0, "jbe"), y
-        if y != 0 {
-            lea t_jle, twin0
-            mov twin0, twin
-            return
-        }
-        mov eq(j0, "jg"), y
-        if y != 0 {
-            lea t_ja, twin0
-            mov twin0, twin
-            return
-        }
-        mov eq(j0, "ja"), y
-        if y != 0 {
-            lea t_jg, twin0
-            mov twin0, twin
-            return
-        }
-        mov eq(j0, "jge"), y
-        if y != 0 {
-            lea t_jae, twin0
-            mov twin0, twin
-            return
-        }
-        mov eq(j0, "jae"), y
-        if y != 0 {
-            lea t_jge, twin0
-            mov twin0, twin
-            return
-        }
-        call eprint("jp10: error: internal error: no signed or unsigned twin for ", j0, "\n    This is a bug in jp10.\n")
-        call leave(1)
+        lea jumps[k], p
+        mov p.name, twin
     }
 }
 
@@ -27858,190 +27508,82 @@ function resolve_op {
 function flags_after_op {
     regs rbx w0 : *RegWalk
           r12 s0 : *Stmt
-          r13 in0 : *RegFlags
-          r14 out0 : *RegFlags
+          r13 out0 : *RegFlags
+          r14 row : reads *Instr
           r15 y : i64
-          rbp kindk : i64
+          rcx ta : *Type
     stack op0 : reads *u8
           sig : i64
-          bits : i64
-          took : i64
-          allow : i64
           ln : i64
           a : Place
           b : Place
           pa : *Place
           pb : *Place
-          ta : *Type
-          tb : *Type
 
-    preserve rbx, rbp, r12-r15 {
+    preserve rbx, r12-r15 {
         mov w, w0
         mov s, s0
-        mov in, in0
         mov out, out0
-        call copy_flags(out0, in0)
-        mov keeps_flags(s0), y
-        if y != 0 { return }
-        mov is_op(s0, "mov"), y
-        if y != 0 { return }
-        mov is_op(s0, "not"), y
-        if y != 0 { return }
-        mov is_op(s0, "lea"), y
-        if y != 0 { return }
-        mov is_ucomi(s0), y
-        if y != 0 {
-            mov J_ABOVE, y
-            or J_PARITY, y
-            call set_by(out0, s0, y, 0)
-            return
+        call copy_flags(out, in)
+        mov s0.op, op0 via rax
+        mov s0.line, ln via rax
+        mov row_of(s0), row
+        if row = 0 {
+            call eprint("jp10: error: internal error: no flags known after ", op0, " on line ", ln, "\n    This is a bug in jp10.\n")
+            call leave(1)
         }
-        mov is_shift(s0), y
-        if y != 0 {
-            mov s0.op, op0
-            if op0 = 0 { lea t_empty, op0 }
-            mov s0.line, ln
+        if row.flags = F_KEEP { return }
+        if row.flags = F_LOSE {
             call no_flags(out0, ln, op0)
             return
         }
-        mov is_op(s0, "fit"), y
-        if y != 0 {
-            call set_by(out0, s0, J_FIT, 0)
+        mov 0, sig
+        if row.kind = IK_FIT || row.kind = IK_DECIMAL {
+            mov row.if_not, y
+            call set_by(out0, s0, y, 0)
             return
         }
-        mov 0, kindk
-        mov is_op(s0, "cmp"), y
-        if y != 0 { mov 1, kindk }
-        mov is_op(s0, "test"), y
-        if y != 0 { mov 1, kindk }
-        if kindk != 0 {
+        # The type that decides is that of the last operand.  A compare goes by
+        # the one that holds the other.
+        lea b, pb
+        mov s0.nops, y
+        dec y
+        call resolve_op(w0, s0, y, pb)
+        mov is_signed(b.ty), sig
+        if row.kind = IK_COMPARE {
             lea a, pa
-            lea b, pb
             call resolve_op(w0, s0, 0, pa)
-            call resolve_op(w0, s0, 1, pb)
-            mov 0, took
-            mov 0, sig
-            mov pa.kind, y
-            if y = P_CONST {
-                mov pb.ty, ta via rax
-                mov is_signed(ta), sig
-                mov 1, took
+            if a.kind != P_CONST {
+                mov holds(a.ty, b.ty), y
+                if y = 0 { mov is_signed(a.ty), sig }
             }
-            if took = 0 {
-                mov pa.ty, ta via rax
-                mov pb.ty, tb via rax
-                mov holds(ta, tb), y
-                if y != 0 { mov is_signed(tb), sig }
-                if y = 0 { mov is_signed(ta), sig }
-            }
-            mov J_EQUAL, allow
-            if sig != 0 { or J_SIGNED, allow }
-            if sig = 0 { or J_UNSIGNED, allow }
-            call set_by(out0, s0, allow, sig)
+        }
+        mov row.if_not, y
+        if sig != 0 { mov row.if_signed, y }
+        # An imul of 8 bits is done in 32, so its flags are not those of the answer.
+        if row.id = I_IMUL {
+            mov b.ty, ta
+            if ta.bits = 8 { mov 0, y }
+        }
+        if y = 0 {
+            call no_flags(out0, ln, op0)
             return
         }
-        mov is_op(s0, "imul"), y
-        if y != 0 {
-            lea b, pb
-            mov s0.nops, y
-            sub 1, y
-            call resolve_op(w0, s0, y, pb)
-            mov pb.ty, ta via rax
-            mov ta.bits, bits via rax
-            mov is_signed(ta), sig
-            mov 0, took
-            if sig = 0 { mov 1, took }
-            if bits = 8 { mov 1, took }
-            if took != 0 {
-                mov s0.op, op0
-                if op0 = 0 { lea t_empty, op0 }
-                mov s0.line, ln
-                call no_flags(out0, ln, op0)
-                return
-            }
-            call set_by(out0, s0, J_OVERFLOW, 1)
-            return
-        }
-        mov 0, kindk
-        mov is_op(s0, "inc"), y
-        if y != 0 { mov 1, kindk }
-        mov is_op(s0, "dec"), y
-        if y != 0 { mov 1, kindk }
-        if kindk != 0 {
-            lea b, pb
-            mov s0.nops, y
-            sub 1, y
-            call resolve_op(w0, s0, y, pb)
-            mov pb.ty, ta via rax
-            mov is_signed(ta), sig
-            mov J_EQUAL, allow
-            if sig != 0 {
-                mov J_EQUAL, allow
-                or J_SIGNED, allow
-                or J_OVERFLOW, allow
-            }
-            call set_by(out0, s0, allow, sig)
-            return
-        }
-        mov 0, kindk
-        mov is_op(s0, "add"), y
-        if y != 0 { mov 1, kindk }
-        mov is_op(s0, "sub"), y
-        if y != 0 { mov 1, kindk }
-        mov is_op(s0, "neg"), y
-        if y != 0 { mov 1, kindk }
-        if kindk != 0 {
-            lea b, pb
-            mov s0.nops, y
-            sub 1, y
-            call resolve_op(w0, s0, y, pb)
-            mov pb.ty, ta via rax
-            mov is_signed(ta), sig
-            mov J_EQUAL, allow
-            if sig != 0 {
-                or J_SIGNED, allow
-                or J_OVERFLOW, allow
-            }
-            if sig = 0 { or J_UNSIGNED, allow }
-            call set_by(out0, s0, allow, sig)
-            return
-        }
-        mov 0, kindk
-        mov is_op(s0, "and"), y
-        if y != 0 { mov 1, kindk }
-        mov is_op(s0, "or"), y
-        if y != 0 { mov 1, kindk }
-        mov is_op(s0, "xor"), y
-        if y != 0 { mov 1, kindk }
-        if kindk != 0 {
-            lea b, pb
-            mov s0.nops, y
-            sub 1, y
-            call resolve_op(w0, s0, y, pb)
-            mov pb.ty, ta via rax
-            mov is_signed(ta), sig
-            mov J_EQUAL, allow
-            if sig != 0 { or J_SIGNED, allow }
-            if sig = 0 { or J_UNSIGNED, allow }
-            call set_by(out0, s0, allow, sig)
-            return
-        }
-        mov s0.op, op0
-        if op0 = 0 { lea t_empty, op0 }
-        mov s0.line, ln
-        call eprint("jp10: error: internal error: no flags known after ", op0, " on line ", ln, "\n    This is a bug in jp10.\n")
-        call leave(1)
+        call set_by(out0, s0, y, sig)
     }
 }
 
 # A jump may use only the flags the last instruction set.  The first error wins.
 function check_jump {
     regs rbx w0 : *RegWalk
-          r12 jump0 : reads *u8
+          r12 id0 : i64
           r13 line0 : i64
           r14 st0 : *State
           r15 f0 : *RegFlags
           rbp setter : *Stmt
+          rax jp0 : reads *Jump
+          rax row : reads *Instr
+          rcx cnt : i64
     stack bitn : i64
           op0 : reads *u8
           sln : i64
@@ -28053,14 +27595,20 @@ function check_jump {
           arith : i64
           cmpw : i64
           twin0 : reads *u8
+          jump0 : reads *u8
 
     preserve rbx, rbp, r12-r15 {
         mov w, w0
-        mov jump, jump0
+        mov jump, id0
         mov line, line0
         mov st, st0
         lea st0.flags, f0
-        mov jump_bit(jump0), bitn
+        lea jumps[id0], jp0
+        mov jp0.name, jump0 via rcx
+        mov 1, y
+        mov id0, cnt
+        shl cnt, y
+        mov y, bitn via rax
         mov w0.quiet, y
         if y > 0 { return }
         mov st0.reachable, y
@@ -28102,22 +27650,15 @@ function check_jump {
             mov bitn, y
             and J_ORDERED, y
             if y != 0 {
-                mov 0, which
-                mov eq(jump0, "jne"), y
-                if y != 0 { mov 1, which }
-                mov eq(jump0, "jnz"), y
-                if y != 0 { mov 1, which }
-                if which != 0 {
+                if id0 = JMP_JNE || id0 = JMP_JNZ {
                     call eprint(path0, ":", line0, ": error: ", jump0, " after ", op0, " needs a jp first\n    When one of the values is not a number, ", jump0, " jumps as if they were different.  Put it inside jp { ... }, or swap the two values and use ja or jae.\n")
                     call leave(1)
                 }
-                mov eq(jump0, "jb"), y
-                if y != 0 {
+                if id0 = JMP_JB {
                     call eprint(path0, ":", line0, ": error: ", jump0, " after ", op0, " needs a jp first\n    When one of the values is not a number, ", jump0, " jumps as if it were below.  Put it inside jp { ... }, or swap the two values and use ja or jae.\n")
                     call leave(1)
                 }
-                mov eq(jump0, "jbe"), y
-                if y != 0 {
+                if id0 = JMP_JBE {
                     call eprint(path0, ":", line0, ": error: ", jump0, " after ", op0, " needs a jp first\n    When one of the values is not a number, ", jump0, " jumps as if it were below or the same.  Put it inside jp { ... }, or swap the two values and use ja or jae.\n")
                     call leave(1)
                 }
@@ -28134,13 +27675,13 @@ function check_jump {
             call eprint(path0, ":", line0, ": error: ", jump0, " can only follow ucomisd or ucomiss\n    It says whether one of two decimals was not a number.\n")
             call leave(1)
         }
-        mov is_op(setter, "fit"), y
+        mov is_op(setter, I_FIT), y
         if y != 0 {
             mov w0.path, path0
             call eprint(path0, ":", line0, ": error: only je or jne can follow fit\n    je is taken when the value fitted, jne when it did not.\n")
             call leave(1)
         }
-        mov is_op(setter, "imul"), y
+        mov is_op(setter, I_IMUL), y
         if y != 0 {
             mov w0.path, path0
             call eprint(path0, ":", line0, ": error: only jo or jno can follow imul\n    imul sets the flags for overflow only.  Use cmp for other tests.\n")
@@ -28149,17 +27690,11 @@ function check_jump {
         mov bitn, y
         and J_OVERFLOW, y
         if y != 0 {
+            # arithmetic is what sets the flag for overflow, on a signed value
+            mov row_of(setter), row
             mov 0, arith
-            mov is_op(setter, "add"), y
-            if y != 0 { mov 1, arith }
-            mov is_op(setter, "sub"), y
-            if y != 0 { mov 1, arith }
-            mov is_op(setter, "neg"), y
-            if y != 0 { mov 1, arith }
-            mov is_op(setter, "inc"), y
-            if y != 0 { mov 1, arith }
-            mov is_op(setter, "dec"), y
-            if y != 0 { mov 1, arith }
+            test J_OVERFLOW, row.if_signed
+            je { mov 1, arith }
             mov f0.signed_set, y
             mov 0, which
             if arith != 0 {
@@ -28174,9 +27709,9 @@ function check_jump {
             call leave(1)
         }
         mov 0, arith
-        mov is_op(setter, "inc"), y
+        mov is_op(setter, I_INC), y
         if y != 0 { mov 1, arith }
-        mov is_op(setter, "dec"), y
+        mov is_op(setter, I_DEC), y
         if y != 0 { mov 1, arith }
         mov bitn, y
         and J_UNSIGNED, y
@@ -28198,12 +27733,10 @@ function check_jump {
         mov bitn, y
         and J_UNSIGNED, y
         if y != 0 {
+            mov row_of(setter), row
             mov 0, cmpw
-            mov is_op(setter, "cmp"), y
-            if y != 0 { mov 1, cmpw }
-            mov is_op(setter, "test"), y
-            if y != 0 { mov 1, cmpw }
-            mov other_kind(jump0), twin0
+            if row.kind = IK_COMPARE { mov 1, cmpw }
+            mov other_kind(id0), twin0
             mov w0.path, path0
             if cmpw != 0 {
                 call eprint(path0, ":", line0, ": error: ", jump0, " after comparing signed values: use ", twin0, "\n    ", jump0, " is for unsigned values.  The flags come from the ", op0, " on line ", sln, ".\n")
@@ -28212,12 +27745,10 @@ function check_jump {
             call eprint(path0, ":", line0, ": error: ", jump0, " after working on signed values: use ", twin0, "\n    ", jump0, " is for unsigned values.  The flags come from the ", op0, " on line ", sln, ".\n")
             call leave(1)
         }
+        mov row_of(setter), row
         mov 0, cmpw
-        mov is_op(setter, "cmp"), y
-        if y != 0 { mov 1, cmpw }
-        mov is_op(setter, "test"), y
-        if y != 0 { mov 1, cmpw }
-        mov other_kind(jump0), twin0
+        if row.kind = IK_COMPARE { mov 1, cmpw }
+        mov other_kind(id0), twin0
         mov w0.path, path0
         if cmpw != 0 {
             call eprint(path0, ":", line0, ": error: ", jump0, " after comparing unsigned values: use ", twin0, "\n    ", jump0, " is for signed values.  The flags come from the ", op0, " on line ", sln, ".\n")
@@ -29195,6 +28726,7 @@ function decimal_own {
           r15 xp : *i64
           rbp hit : i64
           r9 t0 : i64
+          rax row : reads *Instr
     stack nops : i64
           any : i64
           i : i64
@@ -29214,7 +28746,7 @@ function decimal_own {
         mov b, b0
         mov gsp, gp
         mov xsp, xp
-        mov is_op(s0, "lea"), t0
+        mov is_op(s0, I_LEA), t0
         if t0 != 0 {
             mov 0, yes
             return
@@ -29248,9 +28780,9 @@ function decimal_own {
             add 1, t0
             mov t0, i
         }
-        mov sse_size(op0), t0
+        mov sse_size(s0), t0
         mov t0, size0
-        mov is_cvt_op(op0), t0
+        mov is_cvt_op(s0), t0
         mov t0, cvt
         mov size0, t0
         if t0 = 0 {
@@ -29265,11 +28797,11 @@ function decimal_own {
         }
         mov 0, t0
         mov t0, arm
-        mov is_op(s0, "mov"), t0
+        mov is_op(s0, I_MOV), t0
         if t0 != 0 { mov 1, arm }
         mov arm, t0
         if t0 = 0 {
-            mov is_op(s0, "fit"), t0
+            mov is_op(s0, I_FIT), t0
             if t0 != 0 { mov 2, arm }
         }
         mov arm, t0
@@ -29279,9 +28811,8 @@ function decimal_own {
         }
         mov arm, t0
         if t0 = 0 {
-            mov eq(op0, "cvtsi2sd"), t0
-            if t0 = 0 { mov eq(op0, "cvtsi2ss"), t0 }
-            if t0 != 0 { mov 4, arm }
+            mov row_of(s0), row
+            if row != 0 && row.kind = IK_CONVERT && row.from = 0 { mov 4, arm }
         }
         mov arm, t0
         if t0 = 0 {
@@ -29433,7 +28964,7 @@ function fill_scratch {
         call zero_bytes(rawp, sizeof(Place))
         mov 0, t0
         mov t0, from0
-        mov is_op(s0, "lea"), t0
+        mov is_op(s0, I_LEA), t0
         if t0 != 0 { mov 1, from0 }
         mov from0, t0
         call resolve_at(w0, s0, 0, t0, a0)
@@ -29615,7 +29146,7 @@ function stmt_odd {
             jge break
             mov 0, from0
             if i = 0 {
-                mov is_op(s0, "lea"), t0
+                mov is_op(s0, I_LEA), t0
                 if t0 != 0 { mov 1, from0 }
             }
             lea pl, p0
@@ -29803,6 +29334,7 @@ function walk_op {
           r15 b0 : *Place
           rbp old : *State
           r8 t0 : i64
+          rax row : reads *Instr
     stack raw : *u8
           line0 : i64
           nops : i64
@@ -29837,7 +29369,7 @@ function walk_op {
         call zero_bytes(rawp, sizeof(Place))
         mov 0, t0
         mov t0, from0
-        mov is_op(s0, "lea"), t0
+        mov is_op(s0, I_LEA), t0
         if t0 != 0 { mov 1, from0 }
         mov from0, t0
         call resolve_at(w0, s0, 0, t0, a0)
@@ -29847,7 +29379,7 @@ function walk_op {
         mov t0, took
         mov took, t0
         if t0 = 0 {
-            mov is_op(s0, "lea"), t0
+            mov is_op(s0, I_LEA), t0
             if t0 != 0 {
                 call walk_lea(w0, st0, s0)
                 mov 1, took
@@ -29857,17 +29389,8 @@ function walk_op {
         if t0 = 0 {
             mov nops, t0
             if t0 = 1 {
-                mov 0, y
-                mov is_op(s0, "inc"), t0
-                if t0 != 0 { mov 1, y }
-                mov is_op(s0, "dec"), t0
-                if t0 != 0 { mov 1, y }
-                mov is_op(s0, "neg"), t0
-                if t0 != 0 { mov 1, y }
-                mov is_op(s0, "not"), t0
-                if t0 != 0 { mov 1, y }
-                mov y, t0
-                if t0 = 0 {
+                mov row_of(s0), row
+                if row = 0 || row.kind != IK_ONE {
                     mov s0.op, op0
                     if op0 = 0 { lea t_empty, op0 }
                     mov line0, t0
@@ -29882,7 +29405,7 @@ function walk_op {
         }
         mov took, t0
         if t0 = 0 {
-            mov is_op(s0, "mov"), t0
+            mov is_op(s0, I_MOV), t0
             if t0 != 0 {
                 call read_place(w0, st0, a0, line0)
                 mov 0, t0
@@ -29902,15 +29425,8 @@ function walk_op {
         }
         mov took, t0
         if t0 = 0 {
-            mov 0, y
-            mov is_op(s0, "cmp"), t0
-            if t0 != 0 { mov 1, y }
-            mov is_op(s0, "test"), t0
-            if t0 != 0 { mov 1, y }
-            mov is_ucomi(s0), t0
-            if t0 != 0 { mov 1, y }
-            mov y, t0
-            if t0 != 0 {
+            mov row_of(s0), row
+            if row != 0 && row.second = S_READ {
                 call read_place(w0, st0, a0, line0)
                 call read_place(w0, st0, b0, line0)
                 call lose_scratch(w0, st0, s0)
@@ -29953,7 +29469,7 @@ function walk_op {
         }
         mov took, t0
         if t0 = 0 {
-            mov is_op(s0, "fit"), t0
+            mov is_op(s0, I_FIT), t0
             if t0 != 0 {
                 call read_place(w0, st0, a0, line0)
                 call read_address(w0, st0, b0, line0)
@@ -29973,23 +29489,8 @@ function walk_op {
         }
         mov took, t0
         if t0 = 0 {
-            mov 0, y
-            mov is_op(s0, "add"), t0
-            if t0 != 0 { mov 1, y }
-            mov is_op(s0, "sub"), t0
-            if t0 != 0 { mov 1, y }
-            mov is_op(s0, "and"), t0
-            if t0 != 0 { mov 1, y }
-            mov is_op(s0, "or"), t0
-            if t0 != 0 { mov 1, y }
-            mov is_op(s0, "xor"), t0
-            if t0 != 0 { mov 1, y }
-            mov is_op(s0, "imul"), t0
-            if t0 != 0 { mov 1, y }
-            mov keeps_flags(s0), t0
-            if t0 != 0 { mov 1, y }
-            mov y, t0
-            if t0 = 0 {
+            mov row_of(s0), row
+            if row = 0 || row.second != S_BOTH {
                 mov s0.op, op0
                 if op0 = 0 { lea t_empty, op0 }
                 mov line0, t0
@@ -30001,7 +29502,7 @@ function walk_op {
             mov stack_addr_of(w0, st0, b0), t0
             mov t0, made
             call lose_scratch(w0, st0, s0)
-            mov is_op(s0, "imul"), t0
+            mov is_op(s0, I_IMUL), t0
             if t0 != 0 {
                 mov type_bits(b0.ty), t0
                 if t0 = 8 {
@@ -30223,7 +29724,7 @@ function walk_test {
         if c0.right.kind != A_CALL { call read_place(w0, st0, pbp, line0) }
         # A call further on may read what this test took for itself.
         if w0.if_calls != 0 {
-            mov if_scratch(w0, c0), bits
+            mov if_scratch(w0.prog, w0.decl, w0.func, c0), bits
             call lose_if_scratch(w0, st0, bits, line0)
         }
     }
@@ -30586,7 +30087,7 @@ function loop_at {
 # when the value fitted.
 function jump_sides {
     regs rbx w0 : *RegWalk
-          r12 jump0 : reads *u8
+          r12 jump0 : i64
           r13 in0 : *State
           r14 taken0 : *State
           r15 fall0 : *State
@@ -30608,14 +30109,12 @@ function jump_sides {
         if setter != 0 {
             mov is_ucomi(setter), t0
             if t0 != 0 {
-                mov eq(jump0, "jp"), t0
-                if t0 != 0 {
+                if jump0 = JMP_JP {
                     mov fall0.flags.allowed, t0
                     or J_ORDERED, t0
                     mov t0, fall0.flags.allowed
                 }
-                mov eq(jump0, "jnp"), t0
-                if t0 != 0 {
+                if jump0 = JMP_JNP {
                     mov taken0.flags.allowed, t0
                     or J_ORDERED, t0
                     mov t0, taken0.flags.allowed
@@ -30626,9 +30125,7 @@ function jump_sides {
         if t0 != 0 {
             mov 0, w0.fit_pending
             mov w0.fit_old, old
-            mov eq(jump0, "je"), t0
-            if t0 != 0 { call copy_state(fall0, old) }
-            if t0 = 0 { call copy_state(taken0, old) }
+            if jump0 = JMP_JE { call copy_state(fall0, old) } else { call copy_state(taken0, old) }
             lea in0.flags, inf
             lea fall0.flags, side
             call copy_flags(side, inf)
@@ -30690,13 +30187,16 @@ function find_loop {
 # Whether an if needs r11, and whether it needs xmm15.  Bit 0 is r11.
 # Bit 1 is xmm15.  The checker's own test prints, so this only counts.
 function if_scratch {
-    regs rbx w0 : *RegWalk
+    regs rbx p0 : *Prog
+          r14 d0 : *Decl
+          r15 f0 : *FuncDef
           r12 c0 : *Cond
           r13 pap : *Place
-          r14 pbp : *Place
-          r15 i : i64
-          rbp acc : i64
-    stack kids : **Cond
+          rbp pbp : *Place
+          r8 k : i64
+    stack i : i64
+          acc : i64
+          kids : **Cond
           kid : *Cond
           nkid : i64
           y : i64
@@ -30724,7 +30224,9 @@ function if_scratch {
           pb : Place
 
     preserve rbx, rbp, r12-r15 {
-        mov w, w0
+        mov p, p0
+        mov d, d0
+        mov f, f0
         mov c, c0
         mov 0, acc
         if c0 = 0 {
@@ -30739,8 +30241,9 @@ function if_scratch {
             loop {
                 cmp nkid, i
                 jge break
-                mov kids[i], kid via rax
-                mov if_scratch(w0, kid), y
+                mov i, k
+                mov kids[k], kid via rax
+                mov if_scratch(p0, d0, f0, kid), y
                 or y, acc
                 inc i
             }
@@ -30753,9 +30256,9 @@ function if_scratch {
         call clear_place(pap)
         call clear_place(pbp)
         lea c0.left, ap
-        call resolve(w0.prog, w0.decl, w0.func, ap, line0, 0, pap)
+        call resolve(p0, d0, f0, ap, line0, 0, pap)
         lea c0.right, ap
-        call resolve(w0.prog, w0.decl, w0.func, ap, line0, 0, pbp)
+        call resolve(p0, d0, f0, ap, line0, 0, pbp)
         mov place_is_decimal(pap), ldec
         mov place_is_decimal(pbp), rdec
         mov 0, y
@@ -30897,7 +30400,7 @@ function walk_jump {
           r14 taken : *State
           r15 fall : *State
           rbp bp : *Block
-    stack jump0 : reads *u8
+    stack jump0 : i64
           line0 : i64
           y : i64
           where0 : reads *u8
@@ -30911,8 +30414,7 @@ function walk_jump {
         mov fresh_state(), taken
         mov fresh_state(), fall
         mov s0.line, line0
-        mov s0.jump, jump0
-        if jump0 = 0 { lea t_empty, jump0 }
+        mov s0.jump_id, jump0
         mov jump_where(s0), where0
         call note_jump(w0, line0, in0, jump0, where0)
         call check_jump(w0, jump0, line0, in0)
@@ -30948,7 +30450,7 @@ function walk_leave {
           r15 taken : *State
           rbp k : i64
     stack fall : *State
-          jump0 : reads *u8
+          jump0 : i64
           line0 : i64
           y : i64
           nb : i64
@@ -30962,8 +30464,8 @@ function walk_leave {
         mov find_loop(w0, s0), ls
         mov unreachable(), fall
         mov state_copy(in0), taken
-        mov s0.jump, jump0
-        if jump0 != 0 {
+        mov s0.jump_id, jump0
+        if jump0 >= 0 {
             mov s0.line, line0
             mov leave_where(s0, ls), where0
             call note_jump(w0, line0, in0, jump0, where0)
@@ -31018,11 +30520,8 @@ function walk_if {
         mov cond.has_call, y via rax
         mov y, w0.if_calls
         call walk_test(w0, st0, cond)
-        mov if_scratch(w0, cond), bits
+        mov if_scratch(w0.prog, w0.decl, w0.func, cond), bits
         call lose_if_scratch(w0, st0, bits, line0)
-        mov bits, y
-        and 2, y
-        if y != 0 { mov XMM15, s0.x_scratch }
         lea st0.flags, fp
         call no_flags(fp, line0, t_the_if)
         # The other side runs first.  gcc evaluates merge's second
@@ -31583,7 +31082,7 @@ function walk_loop {
           r15 fall : *State
           rbp in0 : *State
     stack at : i64
-          jump0 : reads *u8
+          jump0 : i64
           line0 : i64
           taken : *State
           top : *State
@@ -31610,8 +31109,8 @@ function walk_loop {
         mov in, in0
         mov state_copy(in0), fall
         mov unreachable(), taken
-        mov s0.jump, jump0
-        if jump0 != 0 {
+        mov s0.jump_id, jump0
+        if jump0 >= 0 {
             mov s0.line, line0
             mov loop_top_where(s0), where0
             call note_jump(w0, line0, in0, jump0, where0)
@@ -31692,8 +31191,8 @@ function walk_loop {
             lea s0.body, bp
             mov walk_body(w0, bp, top), endst
         }
-        mov s0.bottom, jump0
-        if jump0 != 0 {
+        mov s0.bottom_id, jump0
+        if jump0 >= 0 {
             lea s0.body, bp
             mov bp.close_line, line0
             mov loop_bot_where(s0), where0
@@ -31704,8 +31203,8 @@ function walk_loop {
         mov loop_at(loops, at), cur
         mov cur.breaks, nxt
         mov merged(nxt, taken, w0), nxt
-        mov s0.bottom, jump0
-        if jump0 != 0 {
+        mov s0.bottom_id, jump0
+        if jump0 >= 0 {
             mov merged(nxt, endst, w0), nxt
         }
         mov w0.nloops, t0
@@ -31847,7 +31346,7 @@ function walk_block {
                 mov 0, y
                 mov s0.kind, k
                 if k = S_OP {
-                    mov is_op(s0, "fit"), y
+                    mov is_op(s0, I_FIT), y
                 }
                 if y = 0 { mov 0, w0.fit_pending }
             }
@@ -35462,7 +34961,7 @@ function emit_div {
             cmp 4, i
         } jl
         mov s0.div_bits, w
-        mov eq(s0.op, "idiv"), y
+        mov is_op(s0, I_IDIV), y
         mov y, sig
         lea four[0], pl
         mov div_address(s0, pl, s0.own), y
@@ -35571,7 +35070,7 @@ function emit_decimal {
     preserve rbx, rbp, r12-r15 {
         mov lo, lo0
         mov s, s0
-        mov eq(s0.op, "lea"), y
+        mov is_op(s0, I_LEA), y
         if y != 0 || s0.nops != 2 { return 0 }
         lea sa, pl
         call operand(lo0, s0, 0, pl)
@@ -35664,12 +35163,12 @@ function emit_decimal {
             lea x, b
             if from = 64 { call emit_cvtsi(s0.op, "q", a, b, from) } else { call emit_cvtsi(s0.op, "l", a, b, from) }
         } else {
-            mov sse_size(s0.op), y
+            mov sse_size(s0), y
             if y = 0 {
                 # A change of size reads the other one.
                 xor 96, from
             }
-            mov begins(s0.op, "sqrt"), y
+            mov writes_only(s0), y
             if y = 0 && from = size && sb.kind = P_MEM {
                 lea sb, a
                 lea x, b
@@ -35927,12 +35426,12 @@ function emit_op {
         mov emit_decimal(lo0, s0), y
         if y != 0 { return }
         mov s0.op, nm via rdx
-        mov eq(nm, "mov"), y
+        mov is_op(s0, I_MOV), y
         if y != 0 {
             call emit_mov(p0, f0, s0)
             return
         }
-        mov eq(nm, "lea"), y
+        mov is_op(s0, I_LEA), y
         if y != 0 {
             call emit_lea(p0, f0, s0)
             return
@@ -35975,18 +35474,18 @@ function emit_op {
         if ty != 0 { mov ty.bits, bits0 via rdx }
         mov scratch_needed(s0, pa, pb), own
         call prepare_ops(s0, pa, pb, own)
-        mov eq(nm, "imul"), y
+        mov is_op(s0, I_IMUL), y
         if y != 0 {
             call emit_imul(s0, pa, pb)
             return
         }
-        mov eq(nm, "fit"), y
+        mov is_op(s0, I_FIT), y
         if y != 0 {
             call emit_fit(lo0, s0, pa, pb)
             return
         }
-        mov eq(nm, "cmp"), y
-        if y = 0 { mov eq(nm, "test"), y }
+        mov is_op(s0, I_CMP), y
+        if y = 0 { mov is_op(s0, I_TEST), y }
         if y != 0 {
             mov scratch_pick(s0, pa, pb, 0), id
             call emit_compare(nm, pa, pb, id)
@@ -36386,7 +35885,7 @@ function emit_shift {
             call gout("\n")
             return
         }
-        call check_count(nm, pa, sb.ty)
+        call check_count(s0, pa, sb.ty)
         mov sa.kind, k via rdx
         mov 0, k2
         if k = P_REG {
@@ -36761,6 +36260,7 @@ function put_label {
 function rel_jump {
     regs r8 k : i64
           rax c : u8
+          rax p : reads *Jump
 
     mov 0, k
     mov rel[0], c
@@ -36776,7 +36276,9 @@ function rel_jump {
         # the opposite is the one beside it: je jne, jl jge, jg jle, ...
         xor 1, k
     }
-    mov rel_jumps[k], j
+    mov rel_jumps[k], k
+    lea jumps[k], p
+    mov p.name, j
 }
 
 # Does the block always leave by a break, a continue, a return or a call that
@@ -37262,7 +36764,7 @@ function lower_leave {
                 inc lo0.jumps
                 lea staya, to
                 call set_lab(to, "skip", lo0.jumps, "")
-                mov opposite(s0.jump), jcc
+                mov opposite(s0.jump_id), jcc
                 lea staya, to
                 call put_jump(lo0, s0.line, jcc, to)
             }
@@ -37284,23 +36786,13 @@ function lower_leave {
 
 # The jump taken exactly when this one is not.
 function opposite {
-    regs rbx jcc0 : reads *u8
-          r12 i : i64
-          rax y : i64
+    regs rax p : reads *Jump
+          rdi k : i64
 
-    preserve rbx, r12 {
-        mov jcc, jcc0
-        mov 0, i
-        loop {
-            mov eq(jump_pairs[i], jcc0), y
-            if y != 0 { break }
-            inc i
-            cmp 16, i
-        } jl
-        if i = 16 { call stop() }
-        xor 1, i
-        return jump_pairs[i]
-    }
+    lea jumps[id], p
+    mov p.opposite, k
+    lea jumps[k], p
+    return p.name
 }
 
 # Save the registers of a preserve in their slots, or put them back.  only
@@ -37955,9 +37447,8 @@ function check_count {
     preserve rbx, r12-r14 {
         mov bty, ty0
         mov a, c
-        mov begins(op, "ro"), y
         lea t_shift_count, what
-        if y != 0 { lea t_rotate_count, what }
+        if s.instr = I_ROL || s.instr = I_ROR { lea t_rotate_count, what }
         lea headb, b
         call begin_said(b, what)
         lea tailb, tail
@@ -37986,7 +37477,7 @@ function check_count {
 function check_overflow {
     regs rbx lo0 : *Low
           r12 s0 : *Stmt
-          r13 i : i64
+          rax row : reads *Instr
           rax y : i64
           rax ty : *Type
           rcx out : *Place
@@ -37994,17 +37485,13 @@ function check_overflow {
           w : i64
 
     if lo.check = 0 || s.overflow_used != 0 || s.is_div != 0 { return }
-    preserve rbx, r12, r13 {
+    preserve rbx, r12 {
         mov lo, lo0
         mov s, s0
-        mov 0, i
-        loop {
-            mov eq(s0.op, signed_ops[i]), y
-            if y != 0 { break }
-            inc i
-            cmp 6, i
-        } jl
-        if i = 6 { return }
+        # arithmetic, on a signed value
+        mov row_of(s0), row
+        test J_OVERFLOW, row.if_signed
+        jne { return }
         mov s0.nops, y
         dec y
         lea one, out
@@ -38014,7 +37501,7 @@ function check_overflow {
         mov one.ty, ty
         mov ty.bits, w via rcx
         # emit_imul has tested one of 8 bits.
-        if w = 8 && i = 0 { return }
+        if w = 8 && s0.instr = I_IMUL { return }
         call note_fail(s0.op, " overflows an i", w)
         call fail_jump("jo")
     }
@@ -38291,14 +37778,14 @@ function test_place {
 
 # op with a register and a slot, or with back, the slot and the register.
 function test_step {
-    regs rbx op0 : reads *u8
+    regs rbx op0 : i64
           r12 id : i64
           r13 back0 : i64
           rdi pl : *Place
           rsi a : *Place
           rdx b : *Place
           rcx c : *Place
-          rax y : i64
+          rax row : reads *Instr
     stack one : Place
           two : Place
 
@@ -38310,17 +37797,17 @@ function test_step {
         call test_place(pl, slot)
         lea one, pl
         call reg_place(pl, id)
-        mov eq(op0, "mov"), y
         lea one, a
         lea two, b
         if back0 != 0 {
             lea two, a
             lea one, b
         }
-        if y != 0 { call emit_move(64, a, b) } else {
+        if op0 = I_MOV { call emit_move(64, a, b) } else {
             mov b, c
             mov a, b
-            call emit_two(op0, 64, b, c)
+            lea instrs[op0], row
+            call emit_two(row.name, 64, b, c)
         }
     }
 }
@@ -38359,13 +37846,13 @@ function test_call {
             mov call_keeps(d0, i), y
             if y != 0 {
                 if after0 = 0 {
-                    call test_step("mov", i, i, 0)
+                    call test_step(I_MOV, i, i, 0)
                 } else {
                     if i < XMM0 {
                         call test_same(i)
                     } else {
                         # Its bits go through rax, which is put back.
-                        call test_step("mov", RAX, REG_N, 0)
+                        call test_step(I_MOV, RAX, REG_N, 0)
                         lea one, pl
                         call reg_place(pl, i)
                         lea two, pl
@@ -38373,8 +37860,8 @@ function test_call {
                         lea one, a
                         lea two, b
                         call emit_move(64, a, b)
-                        call test_step("cmp", RAX, i, 1)
-                        call test_step("mov", RAX, REG_N, 1)
+                        call test_step(I_CMP, RAX, i, 1)
+                        call test_step(I_MOV, RAX, REG_N, 1)
                         call test_jump()
                     }
                 }
@@ -38382,12 +37869,12 @@ function test_call {
             inc i
             cmp REG_N, i
         } jl
-        if after0 = 0 { call test_step("mov", RSP, RSP, 0) }
+        if after0 = 0 { call test_step(I_MOV, RSP, RSP, 0) }
     }
 }
 
 function test_same {
-    call test_step("cmp", reg, reg, 1)
+    call test_step(I_CMP, reg, reg, 1)
     call test_jump()
 }
 
@@ -39596,6 +39083,7 @@ function word_of {
           r12 end0 : i64
           rax y : i64
           rax w : reads *u8
+          rax row : reads *Instr
 
     preserve rbx, r12 {
         mov src, src0
@@ -39605,7 +39093,8 @@ function word_of {
             lea t_call_sp, w
             return w
         }
-        mov word_before(src0, end0, "mov"), y
+        lea instrs[I_MOV], row
+        mov word_before(src0, end0, row.name), y
         if y != 0 {
             lea t_mov_sp, w
             return w
@@ -39750,6 +39239,7 @@ function upgrade_report {
           rsi pidp : *i32
           rsi hp : **u8
           rdx np : *i64
+          r8 b3 : reads *u8
     stack pid : i32
           pipe : i32
           src : *u8
@@ -39796,6 +39286,12 @@ function upgrade_report {
         call place_libs(p0)
         call reach_from(p0)
         mov 0, growing
+        if fits_to_judge != 0 {
+            lea t_lines_are, b3
+            if fits_to_judge = 1 { lea t_line_is, b3 }
+            call eprint("jp10: error: ", path0, " was not changed: ", fits_to_judge, b3, " for you to change first\n    Then run jp10 upgrade ", path0, " again.\n")
+            call leave(1)
+        }
         call stack_limit(p0)
         call libs_limit(p0)
         mov 0, lines
@@ -42098,6 +41594,233 @@ function usage {
     call leave(2)
 }
 
+# What jp10 knows of its words, for programs to read.  A tab between the fields.
+function print_sum {
+    regs rbx left : i64
+         r12 i    : i64
+         r13 some : i64
+         rax part : i64
+         rax p    : reads *Jump
+
+    if sum = 0 {
+        if sets != 0 { call print_text("\tnone") } else { call print_text("\t-") }
+        return
+    }
+    preserve rbx, r12, r13 {
+        mov sum, left
+        # is there a group of which only a part is in it?
+        mov 0, some
+        mov 0, i
+        loop {
+            mov left, part
+            and group_sums[i], part
+            if part != 0 && part != group_sums[i] { mov 1, some }
+            inc i
+            cmp NGROUPS, i
+        } jl
+        call print_text("\t")
+        mov 0, i
+        if some = 0 {
+            loop {
+                mov left, part
+                and group_sums[i], part
+                if part != 0 {
+                    call print_text(group_names[i])
+                    xor group_sums[i], left
+                    if left != 0 { call print_text(",") }
+                }
+                inc i
+                cmp NGROUPS, i
+            } jl
+            return
+        }
+        loop {
+            mov left, part
+            and 1, part
+            sar 1, left
+            if part != 0 {
+                lea jumps[i], p
+                call print_text(p.name)
+                if left != 0 { call print_text(",") }
+            }
+            inc i
+            cmp NJUMPS, i
+        } jl
+    }
+}
+
+function print_instr {
+    regs rbx p0 : reads *Instr
+         r12 sets : i64
+         rax k : i64
+
+    preserve rbx, r12 {
+        mov p, p0
+        call print_word("instruction", p0.name)
+        mov p0.kind, k
+        call print_text(kind_words[k])
+        call print_text("\t")
+        call print_i64(p0.operands)
+        call print_text("\t")
+        mov p0.second, k
+        call print_text(second_words[k])
+        call print_text("\t")
+        mov p0.sign, k
+        call print_text(sign_words[k])
+        if p0.pointers != 0 { call print_text("\tpointer\t") } else { call print_text("\t-\t") }
+        call print_i64(p0.from)
+        call print_text("\t")
+        call print_i64(p0.to)
+        call print_text("\t")
+        mov p0.flags, k
+        call print_text(flag_words[k])
+        mov 0, sets
+        if p0.flags = F_SET { mov 1, sets }
+        call print_sum(p0.if_signed, sets)
+        call print_sum(p0.if_not, sets)
+        call print_text("\t")
+        call print_text(p0.does)
+        call print_text("\n")
+    }
+}
+
+function print_jump {
+    regs rbx p0 : reads *Jump
+         r12 i : i64
+         rcx p_id : u8
+         rax k : i64
+         rax q : reads *Jump
+
+    preserve rbx, r12 {
+        mov p, p0
+        call print_word("jump", p0.name)
+        mov p0.opposite, k
+        lea jumps[k], q
+        call print_text(q.name)
+        call print_text("\t")
+        mov p0.other, k
+        if k = NO_JUMP { call print_text("-") } else {
+            lea jumps[k], q
+            call print_text(q.name)
+        }
+        call print_text("\t")
+        mov p0.same, k
+        lea jumps[k], q
+        call print_text(q.name)
+        call print_text("\t")
+        mov p0.id, p_id
+        mov 0, i
+        loop {
+            mov group_sums[i], k
+            sar p_id, k
+            and 1, k
+            jne break
+            inc i
+        }
+        call print_text(group_names[i])
+        call print_text("\t")
+        call print_text(p0.does)
+        call print_text("\n")
+    }
+}
+
+function print_word {
+    regs rbx word0 : reads *u8
+
+    preserve rbx {
+        mov word, word0
+        call print_text(first)
+        call print_text("\t")
+        call print_text(word0)
+        call print_text("\t")
+    }
+}
+
+function print_words {
+    regs rbx i : i64
+         r12 k : i64
+         r13 p : reads *Instr
+         r14 j : reads *Jump
+         r15 w : reads *u8
+         rax lost : i64
+
+    preserve rbx, r12-r15 {
+        call print_text("jp10-instructions\t1\n")
+        mov 0, i
+        lea instrs, p
+        loop {
+            call print_instr(p)
+            add sizeof(Instr), p
+            inc i
+            cmp NINSTRS, i
+        } jl
+        mov 0, i
+        lea jumps, j
+        loop {
+            call print_jump(j)
+            add sizeof(Jump), j
+            inc i
+            cmp NJUMPS, i
+        } jl
+        mov 0, i
+        loop {
+            mov left_out[i].name, w via rax
+            call print_word("instead", w)
+            mov left_out[i].hint, w via rax
+            call print_text(w)
+            call print_text("\n")
+            inc i
+            cmp NLEFT_OUT, i
+        } jl
+        mov 0, i
+        loop {
+            call print_one("foreign\t", foreign_jumps[i])
+            inc i
+            cmp NFOREIGN, i
+        } jl
+        mov 0, i
+        loop {
+            mov word_kinds[i], k
+            if k = 1 { call print_one("keyword\t", word_names[i]) }
+            inc i
+            cmp NWORDS, i
+        } jl
+        call print_text("statement\task\nstatement\tasks\n")
+        mov 0, i
+        loop {
+            call print_one("type\t", type_names[i])
+            inc i
+            cmp NTYPES - 1, i
+        } jl
+        mov 0, i
+        loop {
+            mov word_kinds[i], k
+            if k >= 100 { call print_one("register\t", word_names[i]) }
+            inc i
+            cmp NWORDS, i
+        } jl
+        # It has a message of its own when it cannot be written.
+        call print_end()
+        mov print_failed(), lost
+        if lost != 0 {
+            mov 1, output_done
+            call eprint("jp10: error: cannot write the instructions\n    Check that the disk is not full.\n")
+            call leave(1)
+        }
+    }
+}
+
+function print_one {
+    regs rbx word0 : reads *u8
+
+    preserve rbx {
+        mov word, word0
+        call print_text(first)
+        call print_text(word0)
+        call print_text("\n")
+    }
+}
+
 function not_yet {
     call eprint("jp10: error: the JP10 translator has no ", name, " yet\n    Use the one written in C for it.\n")
     call leave(2)
@@ -42170,7 +41893,11 @@ function start {
     mov eq(cmd, "learn"), y
     if y != 0 { call not_yet(cmd) }
     mov eq(cmd, "instructions"), y
-    if y != 0 { call not_yet(cmd) }
+    if y != 0 {
+        if argc != 2 { call usage() }
+        call print_words()
+        call leave(0)
+    }
     mov eq(cmd, "header"), y
     if y != 0 {
         call declarations()

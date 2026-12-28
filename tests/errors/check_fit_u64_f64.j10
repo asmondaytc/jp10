@@ -1,0 +1,15 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : u64
+          xmm1 d : f64
+
+    mov 7, n
+    fit n, d
+    je { call exit(1) }
+    call exit(0)
+}

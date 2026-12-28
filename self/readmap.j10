@@ -317,29 +317,34 @@ function take_line {
 }
 
 function take_build {
-    regs  rdi want : reads *u8
+    regs  rdi line : reads *u8
 
+    # The line is compared whole.  next_word has passed its first 6 characters.
     mov 0, m.build
-    mov here, want
-    if str_compare(want, "plain") = 0 {
+    mov here, line
+    add -6, line
+    if str_compare(line, "build plain") = 0 {
         mov 0, r
         return
     }
     mov IS_CHECK, m.build
-    mov here, want
-    if str_compare(want, "check") = 0 {
+    mov here, line
+    add -6, line
+    if str_compare(line, "build check") = 0 {
         mov 0, r
         return
     }
     mov IS_TEST, m.build
-    mov here, want
-    if str_compare(want, "test") = 0 {
+    mov here, line
+    add -6, line
+    if str_compare(line, "build test") = 0 {
         mov 0, r
         return
     }
     mov IS_CHECK + IS_TEST, m.build
-    mov here, want
-    if str_compare(want, "check test") = 0 {
+    mov here, line
+    add -6, line
+    if str_compare(line, "build check test") = 0 {
         mov 0, r
         return
     }

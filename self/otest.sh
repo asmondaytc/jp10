@@ -46,6 +46,7 @@ use strings
 use print
 use scan
 use where
+use instr
 use ptree
 use drive
 use guard
