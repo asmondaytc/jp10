@@ -126,6 +126,17 @@ void error_at(const char *file, int line, const char *fmt, ...)
     exit(1);
 }
 
+/* An error that others may follow: whoever calls it ends jp10 later. */
+void error_goes_on(const char *file, int line, const char *fmt, ...)
+{
+    va_list ap;
+
+    fprintf(stderr, "%s:%d: error: ", file, line);
+    va_start(ap, fmt);
+    print_message(fmt, ap);
+    va_end(ap);
+}
+
 /* Warnings held back (stage 7): while this is set, warning_at adds its
  * text here instead of printing it. */
 static char **held_warnings;

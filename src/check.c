@@ -3272,6 +3272,32 @@ static void only_moves(Ctx *ctx, int line, const Place *p)
                  p->name, reg_names[p->reg], p->name);
 }
 
+/* jp10 upgrade reads the old form in the file it changes, and only there. */
+static Program *upgrading;
+
+/* fit from a whole number into a decimal.  Until 2.0 it was taken, and copied
+ * the bits: 7 gave 3.5e-323.  jp10 upgrade cannot know what was meant, so it
+ * says so for every such line of its file. */
+static int fits_to_judge;
+
+static void fit_into_decimal(Ctx *ctx, int line, const Place *a, const Place *b)
+{
+    void (*say)(const char *, int, const char *, ...) = error_at;
+    const char *use = b->type->bits == 64 ? "cvtsi2sd" : "cvtsi2ss";
+
+    if (ctx->prog == upgrading) {
+        fits_to_judge++;
+        say = error_goes_on;
+    }
+    if (a->type->letter == 'u' && a->type->bits == 64)
+        say(ctx->path, line, "fit gives a whole number, and %s is %s\n"
+            "A u64 cannot be turned into a decimal directly.  If the value fits an i64, "
+            "fit it into one first, then use %s.", b->name, type_name(b->type), use);
+    else
+        say(ctx->path, line, "fit gives a whole number, and %s is %s\n"
+            "To turn a whole number into a decimal, use %s.", b->name, type_name(b->type), use);
+}
+
 /*
  * An instruction that works on decimals, or one given a decimal (stage
  * 8).  Returns 0 if neither, so the whole-number checks go on.
@@ -3368,8 +3394,11 @@ static int check_decimal_op(Ctx *ctx, Stmt *s)
         if (a->kind == P_CONST)
             error_at(path, line, "fit needs a variable, not a constant\n"
                      "The translator already knows whether a constant fits: use mov.");
-        if (!is_decimal(a->type))
+        if (!is_decimal(a->type)) {
+            if (is_decimal(b->type) && !is_pointer(a->type))
+                fit_into_decimal(ctx, line, a, b);
             return 0;
+        }
         if (is_decimal(b->type) || is_pointer(b->type))
             error_at(path, line, "fit turns a decimal into a whole number, and %s is %s\n"
                      "To change a decimal's size, use cvtss2sd or cvtsd2ss.", b->name,
@@ -3519,9 +3548,6 @@ static int is_old_call(Program *prog, const Stmt *s)
     return !s->is_ask && find_func(prog, s->callee) == NULL
            && find_syscall(prog, s->callee) != NULL;
 }
-
-/* jp10 upgrade reads the old form in the file it changes, and only there. */
-static Program *upgrading;
 
 /* A system call without ask (docs/papers/ask.md).  IN_TEST: it stands in one. */
 static void refuse_old_call(Ctx *ctx, const Stmt *s, int in_test)
@@ -6311,8 +6337,9 @@ static void find_ask_exit(const Program *lib, const Block *b)
 }
 
 /* jp10 upgrade: check_program takes the old form in PROG, and then every asks
- * list has what it needs, at line 0 when it is not in the file. */
-void check_upgrade(Program *prog)
+ * list has what it needs, at line 0 when it is not in the file.  Gives how many
+ * lines only the programmer can change; each has its message. */
+int check_upgrade(Program *prog)
 {
     int i;
 
@@ -6332,6 +6359,7 @@ void check_upgrade(Program *prog)
         }
     } while (asks_grew);
     upgrading = NULL;
+    return fits_to_judge;
 }
 
 void check_program(Program *prog)

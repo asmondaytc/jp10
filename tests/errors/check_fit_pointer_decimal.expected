@@ -1,0 +1,2 @@
+tests/errors/check_fit_pointer_decimal.j10:12: error: fit does not work on pointers
+    A pointer can be moved, compared, stepped with add and sub, or made with lea.

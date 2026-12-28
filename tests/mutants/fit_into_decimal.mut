@@ -1,0 +1,7 @@
+# fit from a whole number into a decimal is taken, and copies the bits.
+file check.c
+old
+            if (is_decimal(b->type) && !is_pointer(a->type))
+new
+            if (0 && is_decimal(b->type) && !is_pointer(a->type))
+end

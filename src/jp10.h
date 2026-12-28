@@ -40,6 +40,7 @@
  * The translator never tries to carry on or to repair the code.
  */
 void error_at(const char *file, int line, const char *fmt, ...);
+void error_goes_on(const char *file, int line, const char *fmt, ...);  /* does not end jp10 */
 
 /*
  * Report a warning: "file:line: warning: message", with the same layout
@@ -853,7 +854,7 @@ int is_reserved_word(const char *word);
 
 /* check.c: names, types, sizes and contracts; then it runs regcheck. */
 void check_program(Program *prog);
-void check_upgrade(Program *prog);      /* for jp10 upgrade (asks.c) */
+int check_upgrade(Program *prog);       /* for jp10 upgrade (asks.c) */
 int has_syscall(const Stmt *s);         /* an asm block asks the kernel */
 
 /* regcheck.c: follow every path of a function for registers and flags.

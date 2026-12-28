@@ -20,9 +20,14 @@ t=$(mktemp -d "$TMPDIR/k.XXXXXX") || exit 2
 trap 'chmod -R u+w "$t"; rm -rf "$t"' EXIT
 n=0
 failed=0
-for part in lists old exit names runs results circles blocks same; do
+. self/skip.sh
+for part in lists old exit names runs newer counter results circles blocks same; do
     n=$((n + 1))
-    sh tests/askcheck.sh "$tr" "$t/$part" $part > "$t/said" 2>&1 && continue
+    if sh tests/askcheck.sh "$tr" "$t/$part" $part > "$t/said" 2>&1; then
+        # Linux may let this user have no counter: then it is a test that did not run.
+        ! grep -q '^not allowed$' "$t/said" || skip "ask: perf_event_open counts" "a user whom Linux allows a counter"
+        continue
+    fi
     failed=$((failed + 1))
     echo "FAIL tests/askcheck.sh $part"
     head -n 12 "$t/said"
@@ -81,5 +86,6 @@ if [ "$(cd "$t/two" && "$tr" notes p.j10 2>&1)" != "$(root=$PWD; cd "$t/two" && 
     echo "FAIL a library with a getpid"
 fi
 echo "ask-parts $n"
+echo "skipped $skipped"
 echo "ask-failed $failed"
 [ "$failed" -eq 0 ]

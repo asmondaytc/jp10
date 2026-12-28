@@ -12,6 +12,8 @@
 #             that JP10 1.4 wrote for call (tests/ask/every.expected)
 #   runs      tests/ask/ask.j10; ask in a test; ask and asks as names
 #   newer     tests/ask/newer.j10: the six system calls of 2.0, done and refused
+#   counter   tests/ask/counter.j10: perf_event_open, done and refused.  Prints "not
+#             allowed" when Linux lets this user have no counter
 #   names     a function for every name of a system call, but exit
 #   exit      call exit and ask exit, in a program that uses C and in one that does not
 #   old       a system call without ask is refused, wherever it stands
@@ -95,7 +97,7 @@ for mode in $modes; do
     is "every system call, $mode" "0" "$?$(grep ': error:' err)"
     machine out > got
     # The test build puts junk in every register a call may change.
-    [ ${mode%%:*} = 0 ] || { is "every system call, $mode" "1303435315 428114" "$(cksum < got)"; continue; }
+    [ ${mode%%:*} = 0 ] || { is "every system call, $mode" "1846429258 438122" "$(cksum < got)"; continue; }
     cmp -s got "$root/tests/ask/every.expected" || is "every system call, $mode" "the same instructions" "$(diff "$root/tests/ask/every.expected" got | head -4)"
 done
 ;;
@@ -164,6 +166,18 @@ for mode in $modes; do
     is "the newer system calls, $mode: builds" "0" "$?$(grep ': error:' err)"
     ./p > out 2>&1
     is "the newer system calls, $mode: the check that is wrong" 0 "$?$(cat out)"
+done
+;;
+
+counter)
+for mode in $modes; do
+    cp "$root/tests/ask/counter.j10" p.j10
+    JP10_TEST_BUILD=${mode%%:*} "$jp10" build ${mode#*:} p.j10 > out 2> err
+    is "perf_event_open, $mode: builds" "0" "$?$(grep ': error:' err)"
+    timeout 10 ./p > out 2>&1
+    status=$?
+    [ $status != 77 ] || { echo "not allowed"; break; }
+    is "perf_event_open, $mode: the check that is wrong" 0 "$status$(cat out)"
 done
 ;;
 
@@ -1204,6 +1218,74 @@ long.j10:9: new line: asks    clock_gettime, fchmod, fchown, fsync, getuid, ioct
 long.j10:10: new line: asks    newfstatat, open, poll, uname
 long.j10: 2 functions have a new asks line'
 again "a long list" long.j10
+
+# A fit from a whole number into a decimal, which 1.4 took and copied the bits: every
+# one is shown, and the file stays as it was, its system calls too.  In a library that
+# FILE uses, it is the library's line.
+two fits.j10 << 'END'
+program fits
+
+functions
+    start()
+    f(rdi n: i32)
+        changes rax, rcx, r11, xmm0
+
+code
+function f {
+    regs xmm0 d : f64
+         xmm0 s : f32
+    fit n, d
+    je { call exit(1) }
+    call getpid()
+    loop {
+        fit n, s
+        jne { return }
+    }
+}
+function start {
+    call f(1)
+    call exit(0)
+}
+END
+up "fit into a decimal" fits.j10 1 'fits.j10:12: error: fit gives a whole number, and d is f64
+    To turn a whole number into a decimal, use cvtsi2sd.
+fits.j10:16: error: fit gives a whole number, and s is f32
+    To turn a whole number into a decimal, use cvtsi2ss.
+jp10: error: fits.j10 was not changed: 2 lines are for you to change first
+    Then run jp10 upgrade fits.j10 again.'
+two fitlib.j10 << 'END'
+library fitlib
+
+functions
+    public half(rdi n: i32)
+        returns xmm0 d : f64
+        changes r11
+
+code
+function half {
+    fit n, d
+    je { trap }
+}
+END
+up "fit into a decimal in a library" fitlib.j10 1 'fitlib.j10:10: error: fit gives a whole number, and d is f64
+    To turn a whole number into a decimal, use cvtsi2sd.
+jp10: error: fitlib.j10 was not changed: 1 line is for you to change first
+    Then run jp10 upgrade fitlib.j10 again.'
+two usefit.j10 << 'END'
+program usefit
+use fitlib
+
+functions
+    start()
+
+code
+function start {
+    call getpid()
+    call exit(0)
+}
+END
+up "a library with a fit into a decimal" usefit.j10 1 'fitlib.j10:10: error: fit gives a whole number, and d is f64
+    To turn a whole number into a decimal, use cvtsi2sd.'
 
 # Lines that end in \r\n, and a file without an end of its last line
 two ends.j10 << 'END'

@@ -1,0 +1,2 @@
+tests/errors/check_fit_u64_f64.j10:12: error: fit gives a whole number, and d is f64
+    A u64 cannot be turned into a decimal directly.  If the value fits an i64, fit it into one first, then use cvtsi2sd.

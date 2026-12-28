@@ -1,0 +1,18 @@
+program bad
+
+struct  Point { x: f64, y: f64 }
+
+buffers here : Point
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i8
+
+    mov 7, n
+    fit n, here.y
+    je { call exit(1) }
+    call exit(0)
+}
