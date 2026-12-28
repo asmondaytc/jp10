@@ -143,7 +143,7 @@ All of them are source first. Either side may be in memory; when both are, `r11`
 
 Running a function or system call also destroys the flags. So does any line that uses a variable index into an item whose size is not 1, 2, 4 or 8.
 
-**Multiplying: use `imul`.** `shl 2, x` then `add` for times 5 is allowed, but `imul 5, x` is better: it says what it means, and on an `i16`, `i32` or `i64` the next line can test it with `jo`, while nothing can test a shift for overflow. Shifting to multiply is a trick from when multiplying was slow; today it saves a cycle at most, often nothing, so measure before using it. Shifts are the normal tool for working with bits: moving a field into place, building a mask, reading one bit, as `bits` does. Hashes turn their numbers with `rol`, as `lib/hash.j10` does.
+**Multiplying: use `imul`.** `shl 2, x` then `add` for times 5 is allowed, but `imul 5, x` is better: it says what it means, and on an `i16`, `i32` or `i64` the next line can test it with `jo`, while nothing can test a shift for overflow. Shifting to multiply is a trick from when multiplying was slow; today it saves a cycle at most, often nothing, so measure before using it. Shifts are the normal tool for working with bits: moving a field into place, building a mask, reading one bit, as `bits` does. Hashes turn their numbers with `rol`, as `lib/hash.j10` does. For the high half of a 64 by 64 bit product, use `wide` (section 27).
 
 **`lea` is for addresses.** `lea x + x*4, y` with `x` a number is refused: `lea` never sets the flags, so a result too big would be wrong with nothing to test. Use `imul`, then `jo`. `lea` on pointers works as above.
 
@@ -1119,3 +1119,58 @@ end 132
 - **A reader** passes over an entry whose first word it does not know. The version goes up only when an old reader would read something wrong.
 
 A file `sum.jplmap` that jp10 did not make stops the build before anything is written. A source that jp10 or `as` refuses leaves the old program and its map alone. The old two go together just before `ld` or `gcc` starts, so when it fails, or a signal stops it, neither is left. So a program always has its own map beside it. If the map cannot be written, the build fails, and leaves no program either.
+
+## 27. The high half of a multiply: use wide
+
+Two 64-bit numbers multiply to 128 bits. `imul` keeps the low 64 of them; these give the high 64, which the processor's `mul` and `imul` with one operand put in `rdx`.
+
+| Function | Gives |
+| --- | --- |
+| `mul_high_u64(a, b)` | `u64`: the high half of `a * b`, both unsigned |
+| `mul_high_i64(a, b)` | `i64`: the high half of `a * b`, both signed |
+
+Every pair of numbers has an answer. Both destroy `rcx` `rdx` `rsi` `rdi` and `r8`.
+
+**The low half** is a `mov` and an `imul`, the same for signed and unsigned:
+
+```
+mov a, low
+imul b, low                 # a, b and low are u64
+```
+
+For signed numbers read both as `u64`, as in the program below. An `i64` `imul` that overflows stops a program built with `--check`, and here it is meant to.
+
+**What it costs:** some ten cycles, where the one instruction takes four. To divide by a constant, use `div`: the high half and a shift do it in about eleven cycles instead of fifteen, seldom worth a line that says less (`bench/wide/RESULTS.md`).
+
+```
+program product
+use print
+use wide
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx big  : u64
+          rbp low  : u64
+          r12 n    : i64
+          r13 m    : i64
+          rax high : u64
+          rax top  : i64
+
+    mov 0xFFFFFFFFFFFFFFFF, big
+    mov big, low
+    imul 10, low
+    mov mul_high_u64(big, 10), high
+    call print(big, " * 10: high half ", high, ", low half ", low, "\n")
+
+    mov -5, n
+    mov 3, m
+    mov n as u64, low                  # the low half: read as u64
+    imul m as u64, low
+    mov mul_high_i64(n, m), top
+    call print(n, " * ", m, ": high half ", top, ", low half ", low as i64, "\n")
+    call exit(0)
+}
+```

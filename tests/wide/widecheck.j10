@@ -1,0 +1,57 @@
+# widecheck: the wide library against C's __int128 (tests/tools/wideagree)
+#
+#   widecheck DATA    DATA is pairs of 64-bit numbers, 16 bytes each.  For
+#                     each pair a line: a, b, and the high half of their
+#                     product, unsigned; then the high half, signed
+program widecheck
+use print
+use heap
+use files
+use wide
+
+struct  Pair { a: u64, b: u64 }
+
+functions
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function start {
+    stack bytes : *u8
+          size  : i64
+    regs  rbx p     : *Pair
+          r12 left  : i64
+          r13 high  : u64
+          rbp high2 : i64
+          rcx bp    : **u8
+          rdx sp    : *i64
+          rax s     : i64
+
+    if argc != 2 {
+        call eprint("usage: widecheck DATA\n")
+        call exit(2)
+    }
+    lea bytes, bp
+    lea size, sp
+    mov file_read_all(argv[1], bp, sp), s
+    if s < 0 { call exit(1) }
+    mov bytes as *Pair, p
+    mov size, left
+    loop {
+        cmp sizeof(Pair), left
+        jl break
+        mov mul_high_u64(p.a, p.b), high
+        mov mul_high_i64(p.a as i64, p.b as i64), high2
+        call print_u64(p.a)
+        call print_text(" ")
+        call print_u64(p.b)
+        call print_text(" ")
+        call print_u64(high)
+        call print_text(" ")
+        call print_i64(high2)
+        call print_text("\n")
+        add sizeof(Pair), p
+        sub sizeof(Pair), left
+    }
+    call print_end()
+    call exit(0)
+}

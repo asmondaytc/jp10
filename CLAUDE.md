@@ -44,9 +44,14 @@
   **Log every use** by appending one line to `~/.local/share/jp10/musashi.log` (outside the project, so make never wipes it and git never sees it):
 
   ```
-  DATE | AGENT | problem in a few words | best known way | clean / language finding | C / JP10 / shell
+  DATE | AGENT | part | seen | problem | best known way | clean / language finding | C / JP10 / shell
   ```
 
-  For example: `2026-12-25 | translator | test hit time limit counted as caught | a timeout is a failure | clean | shell`. Append with `>>`, never rewrite the file.
+  For example: `2026-12-26 | translator | tests | status 1 read as 0 | $? stood after a $(basename ...), whose status it gave | save $? on the very next line | clean | shell`. Append with `>>`, never rewrite the file: the older lines have no part and no seen, and stay as they are.
+
+  - **part:** where it showed: checker, guardian, print, tests, editor ...
+  - **seen:** what someone would meet: the exact message, status or behavior, such as `status 1 read as 0` or `"cannot write to standard output"`. Not the cause; that is the problem.
 
   The last field is the language the fix was written in. A “clean” in C or shell doesn’t test JP10: only a JP10 line can have a language finding.
+
+  **When something goes wrong, look first** in `~/.local/share/jp10/gouge.md`: the log by part and by what was seen, with the line that fixed it last time. It is made from the log and may be rewritten; the log is the record.

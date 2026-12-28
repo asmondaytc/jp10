@@ -1,0 +1,165 @@
+# widebench WHAT COUNT: COUNT rounds of one kind of work, for bench/wide/run.sh.
+# widebench.c does the same, where C has it, and prints the same number.
+#
+#   clock          8 rotates, each of the last one's result: 8 cycles a round
+#   loop           a chain's round with nothing in it
+#   high_u high_i  a chain: the high half of x * K, unsigned or signed, is
+#   div ten        turned and is the next x; for div and ten it is x / 10, by
+#                  div or by the high half and a shift
+#   4high_u ...    four of them a round that do not wait for each other
+program widebench
+use print
+use strings
+use wide
+
+const   K     = 0xC2B2AE3D27D4EB4F
+        KI    = -0x3D4D51C2D82B14B1     # the same bits, signed
+        TENTH = 0xCCCCCCCCCCCCCCCD      # 2^67 / 10, rounded up
+        MIX   = 0x9E3779B97F4A7C15
+
+functions
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function start {
+    stack count : i64
+    regs  rbx x   : u64
+          rbp mix : u64
+          r12 n   : i64
+          r13 sum : u64
+          rax h   : u64
+          rax hi  : i64
+          rax bad : i32
+          rsi np  : *i64
+          r14 what : reads *u8
+
+    if argc != 3 { call exit(2) }
+    mov argv[1], what
+    lea count, np
+    mov str_to_i64(argv[2], np), bad
+    if bad != 0 { call exit(2) }
+    mov count, n
+    if n < 1 { call exit(2) }
+    mov MIX, mix
+    mov MIX, x
+    mov 0, sum
+
+    if str_compare(what, "clock") = 0 {
+        loop {
+            rol 7, x
+            rol 7, x
+            rol 7, x
+            rol 7, x
+            rol 7, x
+            rol 7, x
+            rol 7, x
+            rol 7, x
+            dec n
+        } jne
+    } else if str_compare(what, "loop") = 0 {
+        loop {
+            xor mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "high_u") = 0 {
+        loop {
+            mov mul_high_u64(x, K), h
+            mov h, x
+            xor mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "high_i") = 0 {
+        loop {
+            mov mul_high_i64(x as i64, KI), hi
+            mov hi as u64, x
+            xor mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "div") = 0 {
+        loop {
+            div 10, x -> x, _
+            xor mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "ten") = 0 {
+        loop {
+            mov mul_high_u64(x, TENTH), h
+            shr 3, h
+            mov h, x
+            xor mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "4high_u") = 0 {
+        loop {
+            mov mul_high_u64(x, K), h
+            add h, sum
+            add mix, x
+            mov mul_high_u64(x, K), h
+            add h, sum
+            add mix, x
+            mov mul_high_u64(x, K), h
+            add h, sum
+            add mix, x
+            mov mul_high_u64(x, K), h
+            add h, sum
+            add mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "4high_i") = 0 {
+        loop {
+            mov mul_high_i64(x as i64, KI), hi
+            add hi as u64, sum
+            add mix, x
+            mov mul_high_i64(x as i64, KI), hi
+            add hi as u64, sum
+            add mix, x
+            mov mul_high_i64(x as i64, KI), hi
+            add hi as u64, sum
+            add mix, x
+            mov mul_high_i64(x as i64, KI), hi
+            add hi as u64, sum
+            add mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "4div") = 0 {
+        loop {
+            div 10, x -> h, _
+            add h, sum
+            add mix, x
+            div 10, x -> h, _
+            add h, sum
+            add mix, x
+            div 10, x -> h, _
+            add h, sum
+            add mix, x
+            div 10, x -> h, _
+            add h, sum
+            add mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "4ten") = 0 {
+        loop {
+            mov mul_high_u64(x, TENTH), h
+            shr 3, h
+            add h, sum
+            add mix, x
+            mov mul_high_u64(x, TENTH), h
+            shr 3, h
+            add h, sum
+            add mix, x
+            mov mul_high_u64(x, TENTH), h
+            shr 3, h
+            add h, sum
+            add mix, x
+            mov mul_high_u64(x, TENTH), h
+            shr 3, h
+            add h, sum
+            add mix, x
+            dec n
+        } jne
+    } else {
+        call exit(2)
+    }
+    call print(x, " ", sum, "\n")
+    call exit(0)
+}

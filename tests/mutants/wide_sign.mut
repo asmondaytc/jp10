@@ -1,0 +1,9 @@
+# The high half of a signed multiply takes the numbers' high halves without their sign: shr where sar belongs.
+file lib/wide.j10
+old
+    sar 32, a                          # a and b are their high halves now
+    sar 32, b
+new
+    shr 32, a as u64
+    shr 32, b as u64
+end
