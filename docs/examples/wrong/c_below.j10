@@ -1,0 +1,26 @@
+# refused: line 16 changes xmm0, which is not in the changes of pick
+program c_below
+use print
+use cstd
+
+functions
+    pick()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+    start()
+
+code
+function pick {
+    regs  rax x : i32
+
+    mov rand(), x
+    return x
+}
+
+function start {
+    regs  rax x : i32
+
+    mov pick(), x
+    if x < 0 { call print("no\n") }
+    call exit(0)
+}

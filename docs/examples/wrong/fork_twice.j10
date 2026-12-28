@@ -1,0 +1,18 @@
+# prints: ready ready 
+program fork_twice
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rax id : i32
+
+    call print_text("ready ")
+    mov ask fork(), id
+    if id < 0 { call exit(1) }
+    if id > 0 { mov ask wait4(id, 0, 0, 0), _ }
+    call print_end()                # both write what was held
+    call exit(0)
+}

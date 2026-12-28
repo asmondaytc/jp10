@@ -1,0 +1,42 @@
+# refused: even calls odd, which changes calls, but calls is not in the changes of even
+program circle
+use print
+
+data    calls : i64 = 0
+
+functions
+    even(rdi n: i64)
+        returns rax i64
+        changes rdi
+    odd(rdi n: i64)
+        returns rax i64
+        changes rdi, calls
+    start()
+
+code
+function even {
+    regs  rax x : i64
+
+    if n = 0 { return 1 }
+    dec n
+    mov odd(n), x
+    return x
+}
+
+function odd {
+    regs  rax x : i64
+
+    inc calls
+    if n = 0 { return 0 }
+    dec n
+    mov even(n), x
+    return x
+}
+
+function start {
+    regs  rax x : i64
+
+    mov even(5), x
+    call print(x, "\n")
+    call exit(0)
+}

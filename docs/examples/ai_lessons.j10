@@ -15,10 +15,15 @@ data    total : i64 = 0
             { sym = 'z', mods = 5, does = 3 } }
         worth : i64[10] = { 0, 1, 1, 2, 3, 5, 8, 13, 21, 34 }
 
+        calls : i64 = 0
+        some  : i64[4] = { 3, 0, 4, 5 }
+
 buffers page  : Page
         shape : Shape
 
 text    hello = "room 42\n"
+        t_one = " file\n"
+        t_many = " files\n"
 
 functions
     triple(rdi n: i64)
@@ -43,6 +48,32 @@ functions
         changes rsi
     first(rdi n: i64)
         returns rax i64
+    even(rdi n: i64)
+        returns rax i64
+        changes rdi, calls
+    odd(rdi n: i64)
+        returns rax i64
+        changes rdi, calls
+    same(rdi a: reads *Page, rsi b: reads *Page)
+        returns rax i64
+        changes rcx
+    whoami()
+        returns rax i32
+        changes rcx, r11
+        asks    getpid
+    is_small(rdi n: i64)
+        returns rax i64
+    both(rdi n: i64)
+        returns rax yes: i64
+    files(rdi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    add_some()
+        returns rax n: i64
+        uses    some
+        changes rcx, rdx
+    two_of_us()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        asks    fork, wait4
     start()
 
 code
@@ -115,6 +146,88 @@ function first {
     return n
 }
 
+function even {
+    regs  rax x : i64
+
+    if n = 0 { return 1 }
+    dec n
+    mov odd(n), x
+    return x
+}
+
+function odd {
+    regs  rax x : i64
+
+    inc calls
+    if n = 0 { return 0 }
+    dec n
+    mov even(n), x
+    return x
+}
+
+function same {
+    regs  rcx k : i64
+
+    mov a.rows, k
+    if k = b.rows { return 1 }
+    return 0
+}
+
+function whoami {
+    regs  rax id : i32
+
+    mov ask getpid(), id
+    return id
+}
+
+function is_small {
+    if n < 10 { return 1 }
+    return 0
+}
+
+function both {
+    if is_small(n) = 0 {
+        mov 0, yes
+        return
+    }
+    mov 1, yes
+}
+
+function files {
+    regs  rsi word : reads *u8
+
+    lea t_many, word
+    if n = 1 { lea t_one, word }
+    call print(n, word)
+}
+
+function add_some {
+    regs  rcx i : i64
+          rdx x : i64
+
+    mov 0, i
+    mov 0, n
+    loop {
+        cmp 4, i
+        jge break
+        mov some[i], x
+        inc i                       # here, and not at the end
+        if x = 0 { continue }
+        add x, n
+    }
+}
+
+function two_of_us {
+    regs  rax id : i32
+
+    call print_text("ready\n")
+    call print_end()                # before the fork: nothing is held
+    mov ask fork(), id
+    if id < 0 { call exit(1) }
+    if id = 0 { call exit(0) }
+    mov ask wait4(id, 0, 0, 0), _
+}
+
 function start {
     regs  rbx s     : *Page
           rdi spot  : *Page
@@ -180,5 +293,18 @@ function start {
 
     mov 4, shape.sides
     call print(shape.sides, "\n")
+
+    mov even(5), x
+    call print(x, " ", calls, "\n")
+    if whoami() > 0 { call print("some number\n") }
+    lea page, spot
+    if same(spot, spot) = 1 { call print("same\n") }
+    mov both(50), x
+    call print(x, "\n")
+    call files(1)
+    call files(2)
+    mov add_some(), x
+    call print(x, "\n")
+    call two_of_us()
     call exit(0)
 }

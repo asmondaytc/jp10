@@ -236,6 +236,115 @@ test 1, copy
 jz { call print("bit ", j, " is on\n") }
 ```
 
+## From writing the translator in JP10
+
+These come from a program of 60,000 lines, `self/check.j10` and its libraries, which translates JP10 and calls nothing of C.
+
+**15. Functions that call each other in a circle share their lists.** What one of them writes, all of them change. The checker names one function a run, so give a new name to the whole circle at once:
+
+```j10 wrong circle
+even(rdi n: i64)
+    returns rax i64
+    changes rdi
+odd(rdi n: i64)
+    returns rax i64
+    changes rdi, calls
+```
+
+The error is `even calls odd, which changes calls, but calls is not in the changes of even`. A walk over a tree is such a circle as soon as it has a function for statements and one for blocks.
+
+```j10
+even(rdi n: i64)
+    returns rax i64
+    changes rdi, calls
+```
+
+**16. Comparing two places in memory costs the callers `r11`.** It carries one side, so a helper that seemed to change nothing changes it:
+
+```j10 wrong hidden_r11
+if a.key = b.key { return 1 }
+```
+
+The error is `line 17 changes r11, which is not in the changes of same`. In a helper called from everywhere, load one side into a register you list anyway:
+
+```j10
+mov a.rows, k
+if k = b.rows { return 1 }
+```
+
+**17. One call of C deep down is in every contract above it.** C destroys nine whole-number registers and all 16 `xmm` ones, and each caller lists them, up to `start`:
+
+```j10 wrong c_below
+mov rand(), x
+```
+
+The error is `line 16 changes xmm0, which is not in the changes of pick`, and `xmm1` is next. With C gone, 696 entries came out of the lists of the translator. Look for a system call or a JP10 library first. This one destroys two registers besides its answer:
+
+```j10
+whoami()
+    returns rax i32
+    changes rcx, r11
+    asks    getpid
+```
+
+**18. Contracts make no code, so a change of them alone can be proved harmless.** `jp10 asm` is no help, as its comments give line numbers. Compare the machine code: `objcopy -O binary -j .text PROGRAM FILE` for both versions, and then `cmp`. If the program has the path of its own folder in it, as the translator does, build both with the same one.
+
+**19. Give a named result its value last.** C's habit is to start with `yes = 0`. In `rax` it is lost at the next call, whose answer comes there too:
+
+```j10 wrong early_default
+mov 0, yes
+mov is_small(n), y
+```
+
+The error is `yes was destroyed by y on line 22`. Set it on each way out:
+
+```j10
+if is_small(n) = 0 {
+    mov 0, yes
+    return
+}
+mov 1, yes
+```
+
+The default first is right for a register no call comes near, and is the short way to choose between two texts:
+
+```j10
+lea t_many, word
+if n = 1 { lea t_one, word }
+call print(n, word)
+```
+
+**20. What `print_text` holds is lost at `call exit`, and doubled by `fork`.** Nothing warns of either. This prints `begin` only:
+
+```j10 wrong held_lost
+call print("begin\n")
+call print_text("end\n")
+call exit(0)
+```
+
+And here both processes have the text, so it comes out twice:
+
+```j10 wrong fork_twice
+call print_text("ready ")
+mov ask fork(), id
+```
+
+End every way out with `print_end`, best in one function of your own that also looks at `print_failed()`, and call it before a `fork`:
+
+```j10
+call print_end()                # before the fork: nothing is held
+mov ask fork(), id
+```
+
+**21. Step the index right after reading the item.** `continue` goes to the top and skips what stands at the end, so with `inc i` there the first item passed over is read for ever. The checker cannot see it.
+
+```j10
+mov some[i], x
+inc i                       # here, and not at the end
+if x = 0 { continue }
+add x, n
+```
+
 ## Adding a lesson
 
 A trap that anyone meets on the first day belongs in `ai-start.md`. One that takes a longer program to meet belongs here, if the reference does not have it. The wrong program goes in `docs/examples/wrong/NAME.j10`, as for `ai-start.md`, and its first line may also be `# warns: ` and words from the warning. The right one goes in `docs/examples/ai_lessons.j10`. Then run `JP10_SECTIONS=18 make test`.

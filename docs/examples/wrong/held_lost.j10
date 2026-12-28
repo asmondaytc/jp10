@@ -1,0 +1,13 @@
+# prints: begin
+program held_lost
+use print
+
+functions
+    start()
+
+code
+function start {
+    call print("begin\n")
+    call print_text("end\n")
+    call exit(0)
+}
