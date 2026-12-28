@@ -179,9 +179,9 @@ One branch that is otherwise, and the whole chain gets no warning: another test,
 
 ## A long chain must not crash
 
-**`./jp10` crashes today when `if`s are nested 48 deep:** `Segmentation fault`, status 139, no message. 46 are taken. It is the same with plain `if`s inside each other, and with `else { if }`. The translator keeps a whole statement, and later the state of every register, on its own stack for each level. That takes about 170 KB a level, of the 8 MB Linux gives.
+**`./jp10` crashed when `if`s were nested 48 deep:** `Segmentation fault`, status 139, no message. 46 were taken. It was the same with plain `if`s inside each other, and with `else { if }`. The translator kept a whole statement, and later the state of every register, on its own stack for each level. That took about 170 KB a level, of the 8 MB Linux gives.
 
-Nobody nests 48 `if`s by hand. But each `else if` is one level, and a chain of 48 is ordinary. So this is mended first, as a fix of its own, before `else if`:
+Nobody nests 48 `if`s by hand. But each `else if` is one level, and a chain of 48 is ordinary. So this was mended first, as a fix of its own, before `else if`:
 
 - What is large goes from the stack to the heap, in the parser (`parse_statement`), and in the register check (`walk_stmt`), and wherever else the tests find it.
 - **5,000 is the limit, in both translators.** Blocks, parentheses, signs and the operators of a sum count together. Each `else if` counts as one level, as the `else { if }` it stands for. So a chain has 5,000 branches at most, and fewer inside other blocks. Up to there `check`, `asm`, `build` and `--check` give an ordinary answer.
@@ -193,7 +193,7 @@ Nobody nests 48 `if`s by hand. But each `else if` is one level, and a chain of 4
   ```
 - The answers are the same as before for every program that builds.
 
-The fix was being made in main as this was written. A trial of it took 5,000 nested `if`s, and a chain of 5,000 `else { if }`, and refused 5,001 of each. `self/check` took a chain of 5,000 in 0.3 s, and has no limit yet: it gets the same one, with the same message. At 40 the two give the same listing, to the byte.
+Both translators have the limit, with the same message: they take 5,000 nested `if`s, and a chain of 5,000 branches, and refuse 5,001 of each.
 
 ## The messages
 
