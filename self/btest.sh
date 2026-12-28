@@ -16,6 +16,7 @@ cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
 export TMPDIR="${TMPDIR:-self/scratch}"
 [ -f self/where.j10 ] || make -s self/where.j10 || exit 2
+. self/skip.sh
 d=$(mktemp -d) || exit 2
 trap 'rm -rf "$d"' EXIT
 cp self/*.j10 "$d/" || exit 2
@@ -48,9 +49,13 @@ none() {
     printf 'FAIL no C in self/check: %s\n%s\n' "$1" "$2"
     fail=$((fail + 1))
 }
-none "readelf shows a library" "$(readelf -dW "$d/1" 2>&1 | grep -v '^$' | grep -vx 'There is no dynamic section in this file\.')"
-none "readelf shows a program that starts it" "$(readelf -lW "$d/1" 2>&1 | grep -w INTERP)"
-none "nm shows an open name" "$(nm -u "$d/1" 2>&1)"
+if has readelf "self/check: it needs no library"; then
+    none "readelf shows a library" "$(readelf -dW "$d/1" 2>&1 | grep -v '^$' | grep -vx 'There is no dynamic section in this file\.')"
+    none "readelf shows a program that starts it" "$(readelf -lW "$d/1" 2>&1 | grep -w INTERP)"
+fi
+if has nm "self/check: it leaves no name open"; then
+    none "nm shows an open name" "$(nm -u "$d/1" 2>&1)"
+fi
 sed -n 's/^file [0-9]* [0-9]* [0-9a-f]* //p' "$d/1.map" > "$d/files"
 [ "$(wc -l < "$d/files")" -ge 15 ] || none "the map names its files" "$(cat "$d/files") "
 none "a file declares a function of C" "$(cd "$d" && while read -r f; do grep -HnE '^ *(public )?c [A-Za-z_0-9]+\(' "$f"; done < files)"
@@ -58,5 +63,6 @@ none "a file declares a function of C" "$(cd "$d" && while read -r f; do grep -H
 [ $? = 0 ] && grep -q '^write 1: ' "$d/asks" || none "jp10 asks" "$(tail -n 5 "$d/asks") "
 none "jp10 asks cannot see all" "$(grep 'not seen' "$d/asks")"
 echo "self-builds 3"
+echo "skipped $skipped"
 echo "self-fail $fail"
 [ $fail = 0 ]

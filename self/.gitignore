@@ -5,9 +5,9 @@ parse
 check
 where.j10
 check.s
-first
-first.o
-first.s
-second
-second.map
+first.tmp
+check.1
+check.1.jplmap
+check.2
+check.2.jplmap
 itable

@@ -20,6 +20,7 @@ if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
 fi
 unset JP10_TEST_BUILD
 
+. self/skip.sh
 t=$(mktemp -d "$TMPDIR/v.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
 n=0
@@ -84,6 +85,7 @@ is "the strings stand in that order, those of the library last" "first half in u
 
 # Random structs, against gcc.
 compared=0
+if has objcopy "vals: random structs, against gcc"; then
 for seed in $(seq 1 "${VTEST_SEEDS:-25}"); do
     awk -v seed="$seed" -v jp="$t/rnd.j10" -v c="$t/rnd.c" -f self/vals/random.awk
     assembly "$t/rnd.j10" "$t/rnd.s" > "$t/said"
@@ -94,6 +96,7 @@ for seed in $(seq 1 "${VTEST_SEEDS:-25}"); do
     compared=$((compared + $(tail -n 1 "$t/out" | cut -d ' ' -f 1)))
 done
 is "the random structs had values" yes "$([ "$compared" -ge $((${VTEST_SEEDS:-25} * 20)) ] && echo yes)"
+fi
 
 # program DATA: a program with that data, whose first line is line 21.
 program() {
@@ -379,5 +382,6 @@ is "more than 1 GiB" "w.j10:3: error: data and buffers come to more than 1 GiB w
 
 echo "vals $n"
 echo "vals-compared $compared"
+echo "skipped $skipped"
 echo "vals-failed $failed"
 [ "$failed" -eq 0 ]
