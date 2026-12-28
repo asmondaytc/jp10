@@ -400,7 +400,7 @@ Nothing in `src/` changes. The declaration goes into `lib/syscalls.j10` in main.
 6. **Ctrl+C** in a terminal of the tests: the program ends, and the report comes.
 7. **`--check` and the test build:** the line that says so. The counts for a line are of all its ranges.
 8. **What is refused:** `perf_event_open`, `mmap`, `fork`, `pipe2` and `execve` fail one at a time, made to by the tests' `stopat`. The message, the status, and no child left. The answers -13, -2 and -22 lead where the table says. The map of another program, half a map, and a map of version 2. When `execve` fails, nothing is written twice. `fork` is refused twice over: the guardian's, which stops at the first tool as `drop-c.md` says, and that of `jp10 time`.
-9. **`perf_event_paranoid`** at 2, 3 and 4: in the gate a file of the test stands in its place, in a namespace of its own, and `perf_event_open` is refused by `strace`. A real change of the setting needs `sudo`, so that is one short check by hand, with Ted, before the push.
+9. **`perf_event_paranoid`** at 2, 3 and 4: in the gate a file of the test stands in its place, in a namespace of its own, and `perf_event_open` is refused by `strace`. A real change of the setting needs `sudo`, so that was one short check by hand, by Ted, on December 28, 2026: at 2, a report without Linux's own time that says so; at 3 and 4, the message above with the number; and back at 1, the whole report. Done.
 10. **The acceptance example,** on the checkout of `eccec42`, as "The first target" says. It takes ten seconds, a quiet computer and a worktree, so it is not in the gate.
 11. **The one difference:** the usage text and the message about `--check`, as said above. A second line more, another word, or the line missing, and the gate fails: tried with a copy of each. No count of notes after `time`.
 12. **Its own cost:** `self/check` on `jpterm`, with and without, best of five: at most 5% more processor time. On `mdedit` none lost.
@@ -419,7 +419,7 @@ Where Linux does not allow samples, points 4, 6, 10 and 12 are skipped, and the 
 4. `samples.j10` with point 1. Done.
 5. The reading of the map with point 3, in `readmap.j10`. Done.
 6. The report with point 2, in `report.j10`. Done.
-7. The command under the guardian, with the rest, in `time.j10`, and with the build ID of the map compared with that of the program. Done, but for the check by hand of point 9.
+7. The command under the guardian, with the rest, in `time.j10`, and with the build ID of the map compared with that of the program. Done, and so is the check by hand of point 9.
 8. The acceptance example.
 
 Then the cure, which is step 2 of `audit.md`.
