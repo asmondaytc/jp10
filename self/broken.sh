@@ -68,6 +68,12 @@ rows() {
     row samples keep_mapped "add 16, s.room" ""
     row samples keep_mapped "add 16, s.room" "add 17, s.room"
     row samples keep_mapped "inc s.n_maps" ""
+    # No memory for it, and not said, at each step
+    row samples next_sample "mov keep_mapped(s, t, size), yes" "mov keep_mapped(s, t, size), yes ~~ mov 1, yes"
+    row samples next_sample "mov NO_MEMORY, what" "mov NO_MORE, what"
+    row samples keep_mapped "mov heap_alloc(want), p" "mov heap_alloc(want), p ~~ if p = 0 { ~~ mov 1, yes ~~ return ~~ }"
+    row samples keep_mapped "mov heap_resize(old, want), p" "mov heap_resize(old, want), p ~~ if p = 0 { mov s.maps as *u8, p }"
+    row samples keep_mapped "mov heap_alloc(need), p" "mov heap_alloc(need), p ~~ if p = 0 { ~~ mov 1, yes ~~ return ~~ }"
     row samples file_at "if at >= one.from && at < one.to { return }" "if at > one.from && at < one.to { return }"
     row samples file_at "if at >= one.from && at < one.to { return }" "if at >= one.from && at <= one.to { return }"
     row samples open_samples "if r = -EACCES || r = -EPERM {" "if r = -EACCES {"

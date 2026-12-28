@@ -271,6 +271,7 @@ function start {
           rax r   : i32
           rax m   : i64
           rax pid : i32
+          rcx one : *Mapped
 
     lea it, s
     if argc < 2 { call exit(2) }
@@ -352,6 +353,34 @@ function start {
         call where(0x64000)
         call exit(0)
     }
+    mov str_compare(arg, "memory"), c
+    if c = 0 {
+        # 40 files: the list grows twice.  When there is no memory for one, those before it
+        # are as they were, and reading can go on.
+        mov 0, k
+        loop {
+            mov k as u64, at
+            shl 12, at
+            call mapped(at, 0x1000, 0x656E6F, 0)   # one
+            inc k
+            cmp 40, k
+        } jl
+        call say()
+        mov it.n_maps, k
+        mov it.maps, one
+        mov 0, at
+        loop {                                     # each is whole, and in its order
+            if k = 0 { break }
+            if one.from != at { trap }
+            add 0x1000, at
+            if one.to != at { trap }
+            add sizeof(Mapped), one
+            dec k
+        }
+        call where(0)
+        call say()
+        call exit(0)
+    }
     mov str_compare(arg, "large"), c
     if c = 0 {
         call top(77, 0, 65528)
@@ -425,6 +454,35 @@ in two
 in one
 in one
 in none"
+hand memory "lost 0 maps 40 read all
+in one
+lost 0 maps 40 read all"
+# Each call for memory refused, one at a time, until the first line is written (call 1).
+# 9 is mmap, 25 mremap; to give some back is no call for it.  Not in the build with
+# --check: its heap gets by without the one that failed.
+make -s tests/tools/stopat || exit 2
+after=
+k=1
+while [ $k -le 50 ]; do
+    tests/tools/stopat fail $k 12 "$t/ring" memory > "$t/said" 2> "$t/stopped"
+    call=$(sed -n 's/^call \(-*[0-9]*\) of .*, status 0$/\1/p' "$t/stopped")
+    case $call in
+    1) break ;;
+    9 | 25)
+        maps=$(sed -n '2s/^lost 0 maps \([0-9]*\) read not all$/\1/p' "$t/said")
+        after="$after$maps "
+        is "no memory after ${maps:-?} files: said, those kept, and it goes on" "no memory
+lost 0 maps ${maps:-N} read not all
+in $([ "${maps:-0}" -gt 0 ] && echo one || echo none)
+lost 0 maps 39 read all" "$(cat "$t/said")"
+        ;;
+    11) ;;
+    *) is "call $k of the case memory" "a call for memory, and a good end" "$(cat "$t/stopped")" ;;
+    esac
+    k=$((k + 1))
+done
+# The list, the heap's own table, the name; and the list again each time it grows.
+is "no memory at each place that asks for some" "0 0 0 16 32 " "$after"
 hand large "at 401000 linux 0 tail 7
 lost 0 maps 0 read all"
 (ulimit -t 5; "$t/ring" nothing; exit $?) > "$t/said" 2>&1
