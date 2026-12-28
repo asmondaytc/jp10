@@ -1,0 +1,157 @@
+######################################################################
+##  bitops.j10: counting bits, and one bit by its number
+######################################################################
+# What the processor has an instruction for and JP10 does not, in plain
+# JP10: count_bits is popcnt, leading_zeros lzcnt, trailing_zeros tzcnt,
+# and bit_test, bit_set, bit_clear and bit_flip are bt, bts, btr and btc.
+#
+# bit_set, bit_clear and bit_flip give the new value, and change nothing:
+#
+#     mov bit_set(flags, j), flags
+#
+# When the number of the bit is known, no call is needed: test 8, flags
+# asks for bit 3, and or, and and xor set, clear and flip it.
+#
+# A bit's number is 0 to 63, 0 the lowest, and the rule for any other is
+# that of shl and shr: only its low 6 bits count, so 65 is bit 1, as in
+# the instructions.  Built with --check, the program stops there instead.
+# That message names the line in this file, not the line of the call.
+#
+# bit_test gives an i64, though 1 or 0 would fit in an i32: making it one
+# takes fit, which adds a compare and a jump, and destroys r11.  This way
+# the four for one bit destroy nothing but rax.
+#
+# How: count_bits adds the bits up in pairs, then in fours, then in bytes,
+# and a multiply adds the eight bytes ("counting 1-bits" in Hacker's
+# Delight, chapter 5).  The other two make a number with as many 1 bits as
+# there are zeros to count, and count those; so 0 has 64 of either.  What
+# each costs is in bench/bits/RESULTS.md.
+library bitops
+
+const   PAIRS = 0x5555555555555555     # the low bit of each pair
+        FOURS = 0x3333333333333333     # the low pair of each four
+        BYTES = 0x0F0F0F0F0F0F0F0F     # the low four of each byte
+        ONES  = 0x0101010101010101     # 1 in each byte
+
+functions
+    # How many bits of x are 1: 0 to 64.
+    public count_bits(rdi x: u64)
+        returns rax n: i64
+        changes rcx, rdi
+
+    # How many bits are 0 above the highest 1: 0 to 63, and 64 when x is 0.
+    public leading_zeros(rdi x: u64)
+        returns rax n: i64
+        changes rcx, rdi
+
+    # How many bits are 0 below the lowest 1, which is that one's number: 0 to
+    # 63, and 64 when x is 0.
+    public trailing_zeros(rdi x: u64)
+        returns rax n: i64
+        changes rcx, rdi
+
+    # 1 if that bit of x is 1, else 0.
+    public bit_test(rdi x: u64, rcx bit: i64)
+        returns rax on: i64
+
+    # x with that bit 1.
+    public bit_set(rdi x: u64, rcx bit: i64)
+        returns rax y: u64
+
+    # x with that bit 0.
+    public bit_clear(rdi x: u64, rcx bit: i64)
+        returns rax y: u64
+
+    # x with that bit the other way round.
+    public bit_flip(rdi x: u64, rcx bit: i64)
+        returns rax y: u64
+
+code
+function count_bits {
+    regs  rax sum  : u64
+          rcx mask : u64
+
+    mov x, sum
+    shr 1, sum
+    mov PAIRS, mask
+    and mask, sum
+    sub sum, x                         # each pair is its own count: 0 to 2
+    mov x, sum
+    shr 2, sum
+    mov FOURS, mask
+    and mask, sum
+    and mask, x
+    add x, sum                         # each four: 0 to 4
+    mov sum, x
+    shr 4, x
+    add x, sum
+    mov BYTES, mask
+    and mask, sum                      # each byte: 0 to 8
+    mov ONES, mask
+    imul mask, sum                     # the top byte is the sum of all eight
+    shr 56, sum
+    mov sum as i64, n
+}
+
+function leading_zeros {
+    regs  rax down : u64
+
+    mov x, down                        # every bit below the highest 1 becomes 1
+    shr 1, down
+    or down, x
+    mov x, down
+    shr 2, down
+    or down, x
+    mov x, down
+    shr 4, down
+    or down, x
+    mov x, down
+    shr 8, down
+    or down, x
+    mov x, down
+    shr 16, down
+    or down, x
+    mov x, down
+    shr 32, down
+    or down, x
+    not x                              # and now only those above it are
+    mov count_bits(x), n
+}
+
+function trailing_zeros {
+    regs  rax low : u64
+
+    mov x, low
+    neg low
+    and low, x                         # only the lowest 1 is left, or 0
+    sub 1, x                           # the bits below it; from 0, all 64
+    mov count_bits(x), n
+}
+
+function bit_test {
+    regs  rax r : u64
+
+    mov x, r
+    shr bit, r
+    and 1, r
+    mov r as i64, on
+}
+
+function bit_set {
+    mov 1, y
+    shl bit, y
+    or x, y
+}
+
+function bit_clear {
+    mov 1, y
+    shl bit, y
+    not y
+    and x, y
+}
+
+function bit_flip {
+    mov 1, y
+    shl bit, y
+    xor x, y
+}

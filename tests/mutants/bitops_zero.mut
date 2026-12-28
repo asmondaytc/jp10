@@ -1,0 +1,8 @@
+# leading_zeros says 63 for 0, as it does for 1.
+file lib/bitops.j10
+old
+    mov x, down                        # every bit below the highest 1 becomes 1
+new
+    or 1, x
+    mov x, down
+end

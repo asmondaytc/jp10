@@ -49,7 +49,7 @@ cases() {
 20 tools/xwdpng tools/ptyrun editor/run.sh editor/x11.sh
 21 tools/heapagree tools/ptyrun
 22 tools/statsc tools/hdrcheck
-23 tools/sortagree tools/strbufagree tools/hashagree tools/wideagree tools/globagree tools/dupesfolder tools/mutate
+23 tools/sortagree tools/strbufagree tools/hashagree tools/wideagree tools/bitopsagree tools/globagree tools/dupesfolder tools/mutate
 23 tools/proctell process/compare.sh tools/stopat tools/errwords files/replace.sh dupes-scripts/make-folder.sh dupes-scripts/answer.sh public-list.sh
 24 tools/learnagree tools/cgen
 25 tools/hdrcheck tools/mutate tools/wallcheck tools/wallsee

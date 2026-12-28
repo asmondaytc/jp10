@@ -200,6 +200,8 @@ call print(x, " ", places(n, 3), "\n")
 | `strbuf_init(b)`, `strbuf_add(b, s)`, `strbuf_free(b)` | `use strbuf`: text that grows; `b.p` is ready to print |
 | `hash_bytes(p, n)`, `hash_file(path, limit, out)` | `use hash`: XXH64 |
 | `mul_high_u64(a, b)`, `mul_high_i64(a, b)` | `use wide`: the high 64 bits of a multiply; `imul` gives the low 64 |
+| `count_bits(x)`, `leading_zeros(x)`, `trailing_zeros(x)` | `use bitops`: how many bits of a `u64` are 1, or 0 above or below all the 1s; 64 zeros in 0 |
+| `bit_test(x, bit)`, `bit_set(x, bit)`, `bit_clear(x, bit)`, `bit_flip(x, bit)` | `use bitops`: bit 0 to 63 of a `u64`; `bit_test` gives 1 or 0, the others the new value |
 | `run_wait(args)`, `run_capture(args, input, length, out, errors)`, `run_forget(args)`, `run_error_text(err)` | `use process`: another program; `args` ends in 0. Gives its exit status, below 0 if it never started; `run_error_text` says why. `run_exec(args, env)` puts it in this program’s place |
 
 ## Calling C

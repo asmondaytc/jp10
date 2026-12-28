@@ -97,6 +97,7 @@
 /tests/tools/strbufagree
 /tests/tools/hashagree
 /tests/tools/wideagree
+/tests/tools/bitopsagree
 # the hand-written assembly of the widening test
 !/tests/widen/whole.s
 /tests/files/walkprint
@@ -116,6 +117,7 @@
 /tests/tools/bothwait
 /tests/hash/hashcheck
 /tests/wide/widecheck
+/tests/bitops/bitopscheck
 /tests/dupes
 /bench/primes/primes
 /bench/primes/primes_c

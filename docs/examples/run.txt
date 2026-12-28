@@ -13,6 +13,7 @@ ages 0
 line 0
 hashes 0
 product 0
+flags 0
 box 0
 words 0
 typed 0

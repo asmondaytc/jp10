@@ -1,0 +1,228 @@
+# bitsbench WHAT COUNT: COUNT rounds of one kind of work, for bench/bits/run.sh.
+# bitsbench.c does the same with the processor's instruction, and prints the same
+# numbers.
+#
+#   clock        8 rotates, each of the last one's result: 8 cycles a round
+#   loop         a chain's round with nothing in it
+#   count lead trail test set clear flip
+#                a chain: what the function gives for x is turned, and is the next
+#                x; the number of the bit is that of the round
+#   4count ...   four of them a round that do not wait for each other
+program bitsbench
+use print
+use strings
+use bitops
+
+const   MIX = 0x9E3779B97F4A7C15
+
+functions
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function start {
+    stack count : i64
+    regs  rbx x   : u64
+          rbp mix : u64
+          r12 n   : i64
+          r13 sum : u64
+          rax got : i64
+          rax y   : u64
+          rax bad : i32
+          rsi np  : *i64
+          r14 what : reads *u8
+
+    if argc != 3 { call exit(2) }
+    mov argv[1], what
+    lea count, np
+    mov str_to_i64(argv[2], np), bad
+    if bad != 0 { call exit(2) }
+    mov count, n
+    if n < 1 { call exit(2) }
+    mov MIX, mix
+    mov MIX, x
+    mov 0, sum
+
+    if str_compare(what, "clock") = 0 {
+        loop {
+            rol 7, x
+            rol 7, x
+            rol 7, x
+            rol 7, x
+            rol 7, x
+            rol 7, x
+            rol 7, x
+            rol 7, x
+            dec n
+        } jne
+    } else if str_compare(what, "loop") = 0 {
+        loop {
+            xor mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "count") = 0 {
+        loop {
+            mov count_bits(x), got
+            mov got as u64, x
+            xor mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "lead") = 0 {
+        loop {
+            mov leading_zeros(x), got
+            mov got as u64, x
+            xor mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "trail") = 0 {
+        loop {
+            mov trailing_zeros(x), got
+            mov got as u64, x
+            xor mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "test") = 0 {
+        loop {
+            mov bit_test(x, n), got
+            mov got as u64, x
+            xor mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "set") = 0 {
+        loop {
+            mov bit_set(x, n), y
+            mov y, x
+            xor mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "clear") = 0 {
+        loop {
+            mov bit_clear(x, n), y
+            mov y, x
+            xor mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "flip") = 0 {
+        loop {
+            mov bit_flip(x, n), y
+            mov y, x
+            xor mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "4count") = 0 {
+        loop {
+            mov count_bits(x), got
+            add got as u64, sum
+            add mix, x
+            mov count_bits(x), got
+            add got as u64, sum
+            add mix, x
+            mov count_bits(x), got
+            add got as u64, sum
+            add mix, x
+            mov count_bits(x), got
+            add got as u64, sum
+            add mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "4lead") = 0 {
+        loop {
+            mov leading_zeros(x), got
+            add got as u64, sum
+            add mix, x
+            mov leading_zeros(x), got
+            add got as u64, sum
+            add mix, x
+            mov leading_zeros(x), got
+            add got as u64, sum
+            add mix, x
+            mov leading_zeros(x), got
+            add got as u64, sum
+            add mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "4trail") = 0 {
+        loop {
+            mov trailing_zeros(x), got
+            add got as u64, sum
+            add mix, x
+            mov trailing_zeros(x), got
+            add got as u64, sum
+            add mix, x
+            mov trailing_zeros(x), got
+            add got as u64, sum
+            add mix, x
+            mov trailing_zeros(x), got
+            add got as u64, sum
+            add mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "4test") = 0 {
+        loop {
+            mov bit_test(x, n), got
+            add got as u64, sum
+            add mix, x
+            mov bit_test(x, n), got
+            add got as u64, sum
+            add mix, x
+            mov bit_test(x, n), got
+            add got as u64, sum
+            add mix, x
+            mov bit_test(x, n), got
+            add got as u64, sum
+            add mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "4set") = 0 {
+        loop {
+            mov bit_set(x, n), y
+            add y, sum
+            add mix, x
+            mov bit_set(x, n), y
+            add y, sum
+            add mix, x
+            mov bit_set(x, n), y
+            add y, sum
+            add mix, x
+            mov bit_set(x, n), y
+            add y, sum
+            add mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "4clear") = 0 {
+        loop {
+            mov bit_clear(x, n), y
+            add y, sum
+            add mix, x
+            mov bit_clear(x, n), y
+            add y, sum
+            add mix, x
+            mov bit_clear(x, n), y
+            add y, sum
+            add mix, x
+            mov bit_clear(x, n), y
+            add y, sum
+            add mix, x
+            dec n
+        } jne
+    } else if str_compare(what, "4flip") = 0 {
+        loop {
+            mov bit_flip(x, n), y
+            add y, sum
+            add mix, x
+            mov bit_flip(x, n), y
+            add y, sum
+            add mix, x
+            mov bit_flip(x, n), y
+            add y, sum
+            add mix, x
+            mov bit_flip(x, n), y
+            add y, sum
+            add mix, x
+            dec n
+        } jne
+    } else {
+        call exit(2)
+    }
+    call print(x, " ", sum, "\n")
+    call exit(0)
+}

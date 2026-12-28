@@ -143,7 +143,7 @@ All of them are source first. Either side may be in memory; when both are, `r11`
 
 Running a function or system call also destroys the flags. So does any line that uses a variable index into an item whose size is not 1, 2, 4 or 8.
 
-**Multiplying: use `imul`.** `shl 2, x` then `add` for times 5 is allowed, but `imul 5, x` is better: it says what it means, and on an `i16`, `i32` or `i64` the next line can test it with `jo`, while nothing can test a shift for overflow. Shifting to multiply is a trick from when multiplying was slow; today it saves a cycle at most, often nothing, so measure before using it. Shifts are the normal tool for working with bits: moving a field into place, building a mask, reading one bit, as `bits` does. Hashes turn their numbers with `rol`, as `lib/hash.j10` does. For the high half of a 64 by 64 bit product, use `wide` (section 27).
+**Multiplying: use `imul`.** `shl 2, x` then `add` for times 5 is allowed, but `imul 5, x` is better: it says what it means, and on an `i16`, `i32` or `i64` the next line can test it with `jo`, while nothing can test a shift for overflow. Shifting to multiply is a trick from when multiplying was slow; today it saves a cycle at most, often nothing, so measure before using it. Shifts are the normal tool for working with bits: moving a field into place, building a mask, reading one bit, as `bits` does. To count bits, or for a bit whose number is a variable, use `bitops` (section 28). Hashes turn their numbers with `rol`, as `lib/hash.j10` does. For the high half of a 64 by 64 bit product, use `wide` (section 27).
 
 **`lea` is for addresses.** `lea x + x*4, y` with `x` a number is refused: `lea` never sets the flags, so a result too big would be wrong with nothing to test. Use `imul`, then `jo`. `lea` on pointers works as above.
 
@@ -1174,6 +1174,70 @@ function start {
     imul m as u64, low
     mov mul_high_i64(n, m), top
     call print(n, " * ", m, ": high half ", top, ", low half ", low as i64, "\n")
+    call exit(0)
+}
+```
+
+## 28. Bits: use bitops
+
+What the processor has an instruction for and JP10 does not. `x` is a `u64`, and `bit` an `i64`.
+
+| Function | Gives | The instruction |
+| --- | --- | --- |
+| `count_bits(x)` | `i64`: how many bits are 1 | `popcnt` |
+| `leading_zeros(x)` | `i64`: how many are 0 above the highest 1, and 64 when `x` is 0 | `lzcnt` |
+| `trailing_zeros(x)` | `i64`: how many are 0 below the lowest 1, and 64 when `x` is 0 | `tzcnt` |
+| `bit_test(x, bit)` | `i64`: 1 if that bit is 1, else 0 | `bt` |
+| `bit_set(x, bit)` | `u64`: `x` with that bit 1 | `bts` |
+| `bit_clear(x, bit)` | `u64`: `x` with that bit 0 | `btr` |
+| `bit_flip(x, bit)` | `u64`: `x` with that bit the other way round | `btc` |
+
+The first three destroy `rcx` and `rdi`, and the other four nothing but `rax`: `x` is in `rdi` and `bit` in `rcx`, and both are still there after the call.
+
+**When the bit's number is known, no call is needed:** `test 8, flags` asks for bit 3, and `or 8, flags` sets it.
+
+**A bit's number is 0 to 63,** 0 the lowest. For any other the rule is that of `shl` and `shr`: only its low 6 bits count, so 65 is bit 1, and -1 is bit 63. A program built with `--check` stops there. **The line it names is the library's, not that of the call:**
+
+```text
+lib/bitops.j10:142: check: shift count 65 is too large for a u64
+```
+
+To find the call, give gdb that line and a condition, `break bitops.j10:142 if (unsigned long)$rcx > 63`; after `run`, `bt` shows the line that called.
+
+**What it costs,** with the call: some 13 cycles for `count_bits`, 16 for `trailing_zeros` and 25 for `leading_zeros`, and 4 or 5 for the other four. The instructions take 1 or 2 (`bench/bits/RESULTS.md`).
+
+```
+program flags
+use print
+use bitops
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx flags : u64
+          rbp j     : i64
+          rax y     : u64
+          rax n     : i64
+
+    mov 0, flags
+    mov 3, j
+    mov bit_set(flags, j), y
+    mov y, flags
+    mov bit_set(flags, 40), y
+    mov y, flags
+    if bit_test(flags, j) = 1 { call print("bit ", j, " is on\n") }
+    mov count_bits(flags), n
+    call print(n, " bits are on\n")
+    mov trailing_zeros(flags), n
+    call print("the lowest is ", n, "\n")
+    mov 63, j                           # the highest is 63 less the zeros above it
+    mov leading_zeros(flags), n
+    sub n, j
+    call print("the highest is ", j, "\n")
+    mov bit_clear(flags, j), y
+    call print("without it: ", y, "\n")
     call exit(0)
 }
 ```
