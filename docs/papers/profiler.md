@@ -1,6 +1,6 @@
 # The profiler: jp10 time
 
-A design paper for 2.0, of December 24, 2026, brought up to date on December 27, after `ask` was built and C was out of `self/check`. Nothing in it is built. The last section has what Ted decided.
+A design paper for 2.0, of December 24, 2026, brought up to date on December 27, after `ask` was built and C was out of `self/check`. Steps 1 to 5 of "The order" are done; no command uses them yet. The last section has what Ted decided.
 
 Decided already: it takes samples with `perf_event_open`, without the `perf` program. It reads the `.jplmap`. It shows each `.j10` line with its share of the time, a library's lines under their own file, and loops with their names from the map. It is written in the 2.0 language and uses `ask`. Its first real target is `self/check` translating `mdedit`, many times slower than `./jp10`.
 
@@ -340,10 +340,15 @@ jp10: error: X.jplmap cannot be read as a line map, at line N
 jp10: error: could not run X
     Check that the file was built.
 ```
+```
+jp10: error: out of memory
+    Close other programs and try again.
+```
 
-- `TEXT` is what `error_text` of `lib/files` says of the number. The last message is that of `jp10 run`.
+- `TEXT` is what `error_text` of `lib/files` says of the number. The one that X could not be run is that of `jp10 run`.
 - **A report that cannot be written** has no message, as it goes to standard error itself: status 1.
-- **The program has not run** when any of these comes. It is built, and stays, with its map.
+- **Out of memory** is what `jp10` says everywhere. It can come when the map is read, and then the program has not run. It can also come while the program runs, as `jp10 time` notes each file that is mapped. Then the program runs to its end, no report is given, and the message comes in its place, with status 1 whatever the program ended with.
+- **The program has not run** when any other of these comes. It is built, and stays, with its map.
 - **A source file that changed while the program ran:** its checksum is not that of the map. Then its lines are shown with their numbers and shares, and in the place of the text stands `(changed since the build)`, once, beside the file's name.
 - **A program without one sample** gets the first line, `Only 0 samples: ...`, and no table.
 - **Wrong use** gives the usage text, status 2. **A library** gives the message of `jp10 build`.
@@ -384,7 +389,7 @@ Nothing in `src/` changes. The declaration goes into `lib/syscalls.j10` in main.
 
 1. **The records, exactly:** a program that fills the memory by hand and calls the reader: one of each kind, an unknown one, a record over the end, one that ends just there, an empty one, `data_head` past 4 GB, a sample in Linux with `rcx` equal and not equal, one without registers.
 2. **The report, exactly:** a program that sets the counts by hand for a small map and compares the text to the byte: the limits of 1% and 0.1% from both sides, `...` in the middle and none at an end, loops in loops, two ranges for a line, a tie in the order, rounding, `--all`, each line of "what to know", `jp10.check_fail`, `Linux, for no known line`, the path of a library of each sort, one and several more functions, a changed source, no samples.
-3. **The search:** for each address of the map of `self/check`, from the first to one after the last, the line, function and loops found by halves are those found one by one.
+3. **The search:** for each address of the map of `self/check`, from the first to one after the last, the line, function and loops found by halves are those of a picture made without a search: each range is painted over its own addresses, one after another, and a loop inside another over it. (This paper first said found one by one. For 461,969 addresses and 42,000 entries that is some ten thousand million steps, and painting is as independent of the search, in 0.06 s.)
 4. **Known truths, run for real:** `k.j10`, where the two functions and loops are within 5% of what a `clock_gettime` around each says; the program that reads bytes, 80% or more on its line and in Linux, and some in each quarter of the run under `Linux, for no known line`, which the report shows by that name; one that sleeps, with nearly no samples; one with a function in a library; one that uses C, with `libc.so.6` in the report. The limits are wide, as a busy computer moves them. A failure is run again alone before it counts.
 5. **The program is left alone:** its output, input and status are those of `jp10 run`, for `wc`, `tac`, one ended by a signal, and one that fails. Arguments with spaces, quotes, and none. INT, QUIT and PIPE ignored from the start are so in the program. A `term` program in a terminal of the tests.
 6. **Ctrl+C** in a terminal of the tests: the program ends, and the report comes.
@@ -404,11 +409,11 @@ Where Linux does not allow samples, points 4, 6, 10 and 12 are skipped, and the 
 
 1. The reference, with `perf`. Done.
 2. This paper.
-3. The declaration, in main, by jpterm.
-4. `samples.j10` with point 1.
-5. The reading of the map with point 3.
+3. The declaration, in main, by jpterm. Done.
+4. `samples.j10` with point 1. Done.
+5. The reading of the map with point 3, in `readmap.j10`. Done, but for the build ID.
 6. The report with point 2.
-7. The command under the guardian, with the rest. It waits until the instruction table is in `self/`, as both change `check.j10`. The steps before it are files of their own, and go on beside the table.
+7. The command under the guardian, with the rest, and with the build ID of the map compared with that of the program. It waits until the instruction table is in `self/`, as both change `check.j10`. The steps before it are files of their own, and go on beside the table.
 8. The acceptance example.
 
 Then the cure, which is step 2 of `audit.md`.
