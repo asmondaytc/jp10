@@ -473,6 +473,8 @@ text    t_nl = "the end of the line"
         t_asm_empty = "this asm block has no lines\n    Put the GAS lines between { and }.\n"
         t_rsp = "rsp cannot be preserved or restored\n    It holds the stack pointer, which every function gives back as it found it.\n"
         t_twice = " is listed twice\n    Remove one of them.\n"
+        t_js = " is not part of JP10\n    To test for a number below 0, write cmp 0, n and then jl, or if n < 0.\n"
+        t_jns = " is not part of JP10\n    To test for a number that is 0 or more, write cmp 0, n and then jge, or if n >= 0.\n"
         t_foreign = " is not part of JP10\n    To leave a loop use break, and to go back to its first line use continue.\n"
         t_top_move = " must come once, at the top of the function\n    Move it above the first statement.\n"
         t_regs_once = "regs must come once, at the top of the function\n    Put all its entries in one regs.\n"
@@ -7597,6 +7599,8 @@ function parse_statement {
             mov cur_wk(), wk
             if wk = K_FOREIGN {
                 mov cur_spell(), w
+                if str_compare(w, "js") = 0 { call error_name(ln, "", w, t_js) }
+                if str_compare(w, "jns") = 0 { call error_name(ln, "", w, t_jns) }
                 call error_name(ln, "", w, t_foreign)
             }
             mov cur_kind(), wk

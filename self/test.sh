@@ -31,6 +31,7 @@ TPARTS=6
 GPARTS=4
 JPARTS=21
 IPARTS=4
+YPARTS=5
 
 # Once, here: the parts read self/check while others run.
 echo "building the JP10 checker"
@@ -73,11 +74,15 @@ export parts
     echo "stest 0 1"
     echo "wtest 0 1"
     echo "otest 0 1"
-    echo "ytest 0 1"
     echo "ztest 0 1"
     echo "maptest 0 1"
     echo "reptest 0 1"
     echo "timetest 0 1"
+    k=0
+    while [ "$k" -lt "$YPARTS" ]; do
+        echo "ytest $k $YPARTS"
+        k=$((k + 1))
+    done
     k=0
     while [ "$k" -lt "$JPARTS" ]; do
         echo "jtest $k $JPARTS"
@@ -115,6 +120,7 @@ xargs -L 1 -P "$JOBS" sh -c '
 report() {
     script=$1
     n=$2
+    echo "$1 $2" >> "$parts/reported"
     bad=0
     k=0
     : > "$parts/all"
@@ -193,6 +199,8 @@ echo "the report of jp10 time"
 report reptest 1
 echo "jp10 time"
 report timetest 1
+echo "jp10 on a new computer"
+report ytest "$YPARTS"
 echo "the guardian"
 report jtest "$JPARTS"
 echo "self/check builds itself"
@@ -209,6 +217,12 @@ report ctest "$CPARTS"
 # Against ./jp10 asm, and the .s, the program and the line map of a build.
 echo "the assembly"
 report atest "$APARTS"
+# Whatever was started counts, also when nothing above reports it.
+while read -r script k n; do
+    [ "$(cat "$parts/$script.$k.status" 2> /dev/null)" = 0 ] && grep -qx "$script $n" "$parts/reported" && continue
+    grep -qx "$script $n" "$parts/reported" || echo "self/$script.sh, part $k of $n: self/test.sh does not report it"
+    rstatus=1
+done < "$parts/work"
 # A check that could not run is not a pass.
 cat "$parts"/*.log | grep '^skip ' > "$parts/skips"
 echo "skipped in all $(wc -l < "$parts/skips")"

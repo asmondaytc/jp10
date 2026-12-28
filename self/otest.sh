@@ -293,7 +293,7 @@ if has strace "names of new files that are there already, and every error jp10 u
     # Every error Linux has, for a file that jp10 users cannot open.
     mkdir "$t/u"
     cp "$t/w/greet.j10" "$t/u/shut.j10"
-    # Not 134: a new C library has words for it, and an older one has not.  Four at once.
+    # Not 134 here: a new C library has words for it, and an older one has not.  Four at once.
     cat > "$t/said1" << 'END'
 # TRANSLATOR NAME FOLDER ERROR
 timeout 10 strace -f -o /dev/null -P "$3/shut.j10" -e trace=open,openat \
@@ -307,6 +307,8 @@ END
     while read -r k; do
         is "jp10 users, and error $k" "$(cat "$t/c.$k")" "$(cat "$t/j.$k")"
     done < "$t/errors"
+    sh "$t/said1" "$tr" j "$t/u" 134
+    is "jp10 users, and error 134, whatever C library this is" "cannot read $t/u/shut.j10: Inappropriate file type or format" "$(cat "$t/j.134")"
     is "that is said at all" "cannot read $t/u/shut.j10: Unknown error 41" "$(cat "$t/j.41")"
 fi
 

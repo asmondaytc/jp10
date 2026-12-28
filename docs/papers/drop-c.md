@@ -335,10 +335,17 @@ This is what it is all for, so it is part of this piece:
 1. `sh self/first.sh write` on the project's own computer writes `self/check.s`, plain, with `./jp10` or with `self/check`: the same to the byte.
 2. `sh self/first.sh build` on the new one: `as -o first.o first.s`, `ld -e start -o first first.o`, where `first.s` is `check.s` with the folder below put in.
 3. That one builds `self/check.j10`, and the result builds it again. The two are the same, and the script fails if they are not.
+4. Only then does the result get the name `self/check`.
+
+**A `build` never takes away a `self/check` that works, and never leaves a doubtful one in its place.** It works in a folder of its own, `self/first.tmp`, and moves the map and the program to their names at the end, by a rename each. When anything fails before that, `self/check`, its map and `where.j10` are as they were. When the two builds differ, they stay as `self/check.1` and `self/check.2`, each with its map, and the message says so, and whether `self/check` is the one from before or there is none. The next good build removes them.
+
+**What is built there is what would be built in place, to the byte.** One thing would differ: `as` writes the folder it runs in into the debug information. So a stand-in before `as` goes to the project's folder first.
+
+**The environment does not get in.** `JP10_TEST_BUILD` makes a test build, and `JP10_SYSCALLS` names another list of system calls. `LDEMULATION`, `GNUTARGET` and `LD_RUN_PATH` are for `ld`, and `JP10_NO_GUARD` leaves the folder of a build that fails. The script clears all six, for `write` and for `build`, and says in one line which of them were set. `LC_ALL` is `C`. `jp10` reads only `PWD` and `TMPDIR` besides, and a test fails when it starts to read another.
 
 **How `check.s` is written:** a small stand-in is found before `as`, keeps the `.s` it is given, and then starts the real one. So it is exactly what `as` receives, and there is no second way to write it: `jp10` does not change. `jp10 asm` does not do for this: it gives a listing to read, which `as` cannot take.
 
-**What the new computer needs:** `as`, `ld` and `sh`, and `sed`, `cmp`, `mv`, `rm` and `dirname`: POSIX tools that any Linux has. No C, and no `make`. The script writes `where.j10` itself.
+**What the new computer needs:** `as`, `ld` and `sh`, and `sed`, `cmp`, `cp`, `mv`, `rm`, `mkdir`, `chmod` and `dirname`: POSIX tools that any Linux has. No C, and no `make`. The script writes `where.j10` itself.
 
 **`check.s` is not committed day to day.** It is 5.4 MB, 0.7 MB packed, and `write` makes it again at any time. **Each release includes it,** as decided: a new computer needs only `as` and `ld`, and no `jp10` from before.
 
@@ -497,12 +504,12 @@ Two things came out of the first one that are in the text above: a signal that i
 
    **What is there already is not touched:** a small program in `self/` uses a start value it knows. The first name is a folder with a file in it, and for the map a file with a text. The return of `mkdir`, and of `openat`, is delayed, and TERM comes: both are still there, whole. And without TERM the second name is taken. **All 100 names taken,** by folders with a file in each, and by files: `jp10` stops with its message, and afterwards all 100 are there, whole.
 13. **`JP10_NO_GUARD=1`:** the whole of `dtest.sh` but for what stops a build, with the same results. One process, by `strace -f`. After a good build nothing is left; after a refused `as`, a `kill` and a crash the folder is there. `0`, `2` and an empty value: a guardian.
-14. **The new computer:** the three steps above, the last two in another folder, whose name has a space, a `&`, a `,` and a `|`, with a `PATH` that has the eight tools only. The result is what `./jp10` builds there, it builds and runs a program, and by `strace` nobody looks in the old folder. **Refused, and nothing touched:** a `check.s` with one such line, or three, or none there, and a folder with a `"` or a `\`. `broken.sh` breaks the script too.
+14. **The new computer:** the steps above, all but the first in another folder, whose name has a space, a `&`, a `,` and a `|`, with a `PATH` that has the eleven tools only. Each of the six variables set, for `write` and for `build`: the same `check.s` and the same `self/check`. `as` that fails, the first, second and third time; `ld` that fails; no `as`; builds that differ: with a `self/check` there and with none. The result is what `./jp10` builds there, it builds and runs a program, and by `strace` nobody looks in the old folder. **Refused, and nothing touched:** a `check.s` with one such line, or three, or none there, and a folder with a `"` or a `\`. `broken.sh` breaks the script too.
 15. **The triple** of the audit's plan: `./jp10` builds the first, which builds the second, and that the third, all the same.
 16. **The benchmark:** no more than 1 ms for the `fork`, and the memory of the largest process as before.
 17. **What cannot be written, under a guardian:** `self/wtest.sh`, all of it, and the table under "The end" against `./jp10`. A build with a mistake and lost messages: 1, and nothing is run. A program that is ended by a signal after messages were lost: 1.
 18. **A closed 0, 1 or 2,** each alone and all three, for `build`, `run`, `header`, `users` and `users --check`, stopped by a signal too: the file of signals never has one of those numbers, by `strace`.
-19. **Nothing is left out in silence.** What needs `strace`, a terminal or a user other than root says so through `self/skip.sh`, and the gate skips nothing on the project's own computer.
+19. **Nothing is left out in silence.** What needs `strace`, a terminal or a user other than root says so through `self/skip.sh`, and the gate skips nothing on the project's own computer. A script that uses `strace`, `gdb`, `objcopy`, `objdump`, `readelf` or `nm` and does not ask for it is found by `ftest.sh`.
 20. **A page that is wrong is refused.** A small program in `self/`, with the guardian's own function, fills the page as a broken child would. Each time the message, and status 1 where it would have been 0:
     - the numbers 0, 101, -1 and the largest and smallest there are, for the folder and for the map's new file; the flags 2 and -1, `ready` among them, alone and together with an `output` that is right and one that is wrong. A whole `run` with `ready` as 2 and -1: the message, 1, and the program is not run;
     - at the right name: a file, and a symbolic link to a folder;

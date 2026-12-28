@@ -3,6 +3,7 @@
  * the table of register names.
  */
 #define _POSIX_C_SOURCE 200809L    /* fork, waitpid, sigprocmask: run_stoppable */
+#define _DEFAULT_SOURCE            /* syscall */
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -13,6 +14,7 @@
 #include <string.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -465,29 +467,59 @@ void catch_stops(void (*clean)(void))
 
 static char *folder_made;       /* by mkdtemp, or NULL: nothing to remove */
 
-/* What is in it is the command's business, so rm removes it; in a signal
- * handler too, where only calls such as these are allowed. */
+/* What getdents64 gives for each name in a folder. */
+struct entry {
+    unsigned long long inode;
+    long long next;
+    unsigned short length;
+    unsigned char type;
+    char name[];
+};
+
+/* Deletes the files in FOLDER; the commands make no folder in it.  Starts no
+ * process, as Linux may refuse one, and calls only what a signal handler may:
+ * so no opendir.  Until a pass deletes nothing, as a name may be passed over
+ * while others go. */
+static void remove_files(int folder)
+{
+    union { struct entry first; char bytes[4096]; } room;
+    long n, at;
+    int gone;
+
+    do {
+        gone = 0;
+        lseek(folder, 0, SEEK_SET);
+        while ((n = syscall(SYS_getdents64, folder, &room, sizeof room)) > 0)
+            for (at = 0; at < n; ) {
+                struct entry *e = (struct entry *)(void *)(room.bytes + at);
+
+                at += e->length;
+                if (unlinkat(folder, e->name, 0) == 0)
+                    gone = 1;
+            }
+    } while (gone);
+}
+
+/* In a signal handler too. */
 static void remove_own_folder(void)
 {
     char *dir = folder_made;
     sigset_t set, before;
-    pid_t pid;
-    int i;
+    int i, folder;
 
     if (dir == NULL)
         return;
-    sigemptyset(&set);              /* a signal now would stop rm halfway */
+    sigemptyset(&set);              /* a signal now would stop it halfway */
     for (i = 0; i < NSTOP_SIGNALS; i++)
         sigaddset(&set, stop_signals[i]);
     sigprocmask(SIG_BLOCK, &set, &before);
     folder_made = NULL;
-    pid = fork();
-    if (pid == 0) {
-        execl("/bin/rm", "rm", "-rf", "--", dir, (char *)NULL);
-        _exit(127);
+    folder = open(dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    if (folder >= 0) {
+        remove_files(folder);
+        close(folder);
     }
-    while (pid > 0 && waitpid(pid, NULL, 0) < 0 && errno == EINTR)
-        ;
+    rmdir(dir);
     sigprocmask(SIG_SETMASK, &before, NULL);
 }
 

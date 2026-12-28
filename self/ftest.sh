@@ -70,11 +70,11 @@ fi
 # makes of the copy's files (here a space keeps the test's own line out of it), and not a
 # file that check.j10 does not use.
 {
-    line first write_s 'cp "$d/check.s" self/check.s' 'if cp "$d/check.s" self/check.s'
+    line first:0 write_s 'cp "$d/check.s" self/check.s' 'if cp "$d/check.s" self/check.s'
     line guard:mistaken start 'mov 1, pg.ready' 'mov 1, pg.ready '
 } > "$work/none"
 sh self/broken.sh run "$work/none" > "$work/said" 2>&1
-got="$? $(grep -c '^NOT TESTED  first, write_s: .*: the copy is no shell script$' "$work/said") $(grep -c '^NOT TESTED  guard:mistaken, start: .*: a program of its test does not build$' "$work/said") $(tail -n 3 "$work/said" | tr '\n' ' ')"
+got="$? $(grep -c '^NOT TESTED  first:0, write_s: .*: the copy is no shell script$' "$work/said") $(grep -c '^NOT TESTED  guard:mistaken, start: .*: a program of its test does not build$' "$work/said") $(tail -n 3 "$work/said" | tr '\n' ' ')"
 line drive say 'inc bad' 'no such thing' > "$work/other"
 BROKEN_FILES=self/itable.j10 sh self/broken.sh run "$work/other" > "$work/said2" 2>&1
 got="$got $? $(grep -c '^NOT TESTED  drive, say: inc bad: check.j10 does not use self/itable.j10$' "$work/said2")"
@@ -105,10 +105,32 @@ if sh self/broken.sh run "$work/no" > "$work/said" 2>&1 || [ "$(cat "$work/said"
 fi
 
 # A check that is left out says so: only self/skip.sh may ask whether a tool is there, or
-# who runs this.
-if grep -nE 'command -v [^)]*> */dev/null|id -u|if (which|type) ' self/*.sh | grep -v '^self/skip.sh:\|^self/ftest.sh:' > "$work/said"; then
+# who runs this.  And a script that uses a tool which not every computer has asks for it:
+# one that does not would fail there, or test nothing.
+# own_way FILE...: the lines that ask in another way, and the tools nobody asked for
+own_way() {
+    grep -nE 'command -v [^)]*> */dev/null|id -u|if (which|type) ' /dev/null "$@"
+    for f; do
+        for tool in strace gdb objcopy objdump readelf nm; do
+            grep -vE '^ *(#|row )|has '"$tool"' ' "$f" | grep -qE '(^|[ (|;&`"])'"$tool"'([ )]|$)' || continue
+            grep -qE '(^|[ (|;&!])has '"$tool"' "' "$f" || echo "$f uses $tool, and does not ask for it"
+        done
+    done
+}
+if own_way $(ls self/*.sh | grep -vx 'self/skip\.sh\|self/ftest\.sh') > "$work/said"; [ -s "$work/said" ]; then
     echo "FAIL a script leaves checks out in a way of its own, and not by self/skip.sh:"
     cat "$work/said"
+    fail=1
+fi
+# What it has to find, and what it has to let through
+printf '%s\n' 'bare "$(command -v strace)" -f -o calls true' 'objcopy -O binary a b' 'command -v gdb > /dev/null || exit' > "$work/bad.sh"
+printf '%s\n' '# strace shows it' 'if has strace "a trace"; then strace true; fi' 'has objcopy "the text" || :' 'objcopy a b' > "$work/good.sh"
+got=$(own_way "$work/bad.sh" "$work/good.sh" | sed "s|$work/||")
+if [ "$got" != 'bad.sh:3:command -v gdb > /dev/null || exit
+bad.sh uses strace, and does not ask for it
+bad.sh uses gdb, and does not ask for it
+bad.sh uses objcopy, and does not ask for it' ]; then
+    echo "FAIL what is found of tools nobody asked for: $got"
     fail=1
 fi
 got=$(PATH=/nowhere; . self/skip.sh; failed=0; JP10_NO_SKIP=; has gdb a; echo "$? $skipped $failed"; JP10_NO_SKIP=1; has gdb b; echo "$? $skipped $failed")

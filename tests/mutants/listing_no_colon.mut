@@ -1,0 +1,7 @@
+# jp10 asm --check shows the labels of the check routine without their colon.
+file write.c
+old
+            list_line(f, l);
+new
+            fprintf(f, "                %-8s %s\n", l->op, l->args);
+end

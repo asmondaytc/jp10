@@ -1,0 +1,2 @@
+tests/errors/parse_jns.j10:19: error: jns is not part of JP10
+    To test for a number that is 0 or more, write cmp 0, n and then jge, or if n >= 0.

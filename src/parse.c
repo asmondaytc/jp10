@@ -2366,6 +2366,13 @@ static void parse_statement(Parser *p, Block *b)
     } else if (is_word(t, "regs") || is_word(t, "stack")) {
         error_at(p->path, t->line, "%s must come once, at the top of the function\n"
                  "Move it above the first statement.", t->text);
+    } else if (is_word(t, "js") || is_word(t, "jns")) {
+        int below = is_word(t, "js");
+
+        error_at(p->path, t->line, "%s is not part of JP10\n"
+                 "To test for a number %s, write cmp 0, n and then %s, or if n %s 0.", t->text,
+                 below ? "below 0" : "that is 0 or more", below ? "jl" : "jge",
+                 below ? "<" : ">=");
     } else if (t->kind == T_WORD && in_list(foreign_jumps, t->text)) {
         error_at(p->path, t->line, "%s is not part of JP10\n"
                  "To leave a loop use break, and to go back to its first line use continue.",

@@ -471,6 +471,10 @@ cat "$D/bf.bad"
 fail=$((fail + $(wc -l < "$D/bf.bad")))
 echo "build-files $(grep -c '^pass ' "$D/bf.out")"
 echo "not-yet $yet"
+# What it leaves out is left out here too.
+while read -r word tool what; do
+    [ "$word" != skip ] || skip "$what" "$tool"
+done < "$D/bf.out"
 
 echo "cases $cases"
 echo "skipped $skipped"

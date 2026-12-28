@@ -418,9 +418,9 @@ rows() {
     row wasc own_folder 'mkdir(one, 0x1C0)' 'mkdir(one, 0x1FF)'
     row wasc put_map 'cmp -EEXIST, fd' 'cmp -13, fd'
     row wasc put_map 'NEW_FILE, 0x1B6' '0x42, 0x1B6'
-    row wasc users_run 'if k < 1 || k > 133 || k = 41 || k = 58 {' 'if k < 1 || k > 133 || k = 58 {'
-    row wasc users_run 'if k < 1 || k > 133 || k = 41 || k = 58 {' 'if k < 1 || k > 133 || k = 41 {'
-    row wasc users_run 'if k < 1 || k > 133 || k = 41 || k = 58 {' 'if k < 1 || k = 41 || k = 58 {'
+    row wasc users_run 'if k < 1 || k > 134 || k = 41 || k = 58 {' 'if k < 1 || k > 134 || k = 58 {'
+    row wasc users_run 'if k < 1 || k > 134 || k = 41 || k = 58 {' 'if k < 1 || k > 134 || k = 41 {'
+    row wasc users_run 'if k < 1 || k > 134 || k = 41 || k = 58 {' 'if k < 1 || k = 41 || k = 58 {'
     row wasc users_run 'neg k                  # C has words for these' '# C has words for these'
     row loud leave 'mov print_failed(), lost' 'mov 0, lost'
     row loud leave 'mov eprint_failed(), lost' 'mov 0, lost'
@@ -1208,6 +1208,12 @@ rows() {
     row map gas_build 'call map_func(".Ljp10_check_fail", "jp10.check_fail", 0, 0, 0)' 'call map_func(".Ljp10_check_fail", "jp10.check_fail", 1, 0, 0)'
     row map gas_build 'gcc -no-pie -Wl,--build-id=sha1 -o' 'gcc -no-pie -Wl,--build-id=none -o'
     row map gas_build 'ld --build-id=sha1 -e' 'ld -e'
+    # js and jns, and the end of a --check listing
+    row nojs parse_statement 'if str_compare(w, "js") = 0 { call error_name(ln, "", w, t_js) }' ''
+    row nojns parse_statement 'if str_compare(w, "jns") = 0 { call error_name(ln, "", w, t_jns) }' ''
+    row check:checks put_check_code 'mov begins(op, ".L"), y' 'mov 0, y'
+    row check:checks put_check_code 'if rest[0] = 0 {' 'if rest[0] = 1 {'
+    row wasc users_run 'k > 134 ||' 'k > 133 ||'
     # fit from a whole number into a decimal
     row grid check_decimal_op 'if y != 0 { call fit_into_decimal(path0, line, a0, buse) }' ''
     row grid fit_into_decimal 'if ty.bits != 64 { mov instrs[I_CVTSI2SS].name, way }' ''
@@ -1235,17 +1241,32 @@ rows() {
     row grid check_pointer_op 'if row.pointers = 0 {' 'if row.pointers = 9 {'
     row grid var_op 'if row.kind = IK_COMPARE { mov 1, k }' 'mov 1, k'
     # The script for a new computer
-    row first write_s '*.s) cp "$a" "$KEPT" ;;' '*.s) head -n 9 "$a" > "$KEPT" ;;'
-    row first write_s 'cp "$d/check.s" self/check.s' 'cp "$d/check.s" check.s'
-    row first look_first '= 2 ] ||' '-ge 1 ] ||'
-    row first look_first '= 2 ] ||' '-ge 2 ] ||'
-    row first look_first 'case $root in' 'case x in'
-    row first look_first '[ -f self/check.s ] ||' '[ -d self ] ||'
-    row first first_one 's/[&|]/\\&/g' 's/[&]/\\&/g'
-    row first first_one '$to/lib/\\1' '/lib/\\1'
-    row first first_one 'ld -e start' 'ld -e 0'
-    row first write_where 'lib_dir  =' 'lib_dir ='
-    row first build_twice 'stop "what the first and the second build is not the same"' 'exit 0'
+    row first:0 write_s '*.s) cp "$a" "$KEPT" ;;' '*.s) head -n 9 "$a" > "$KEPT" ;;'
+    row first:0 write_s 'cp "$d/check.s" self/check.s' 'cp "$d/check.s" check.s'
+    row first:0 own_environment 'unset "$v"' ':'
+    row first:4 own_environment 'unset "$v"' ':'
+    row first:4 own_environment 'JP10_TEST_BUILD JP10_SYSCALLS' 'JP10_SYSCALLS'
+    row first:4 own_environment 'LDEMULATION GNUTARGET' 'GNUTARGET'
+    row first:0 own_environment '[ -z "$cleared" ] ||' ':'
+    row first:0 own_environment '+set}' ':-}'
+    row first:3 look_first '= 2 ] ||' '-ge 1 ] ||'
+    row first:3 look_first '= 2 ] ||' '-ge 2 ] ||'
+    row first:3 look_first 'case $root in' 'case x in'
+    row first:3 look_first '[ -f self/check.s ] ||' '[ -d self ] ||'
+    row first:1 make_room 'cd "$FIRST_ROOT" && ' ''
+    row first:2 make_room "trap 'rm -rf \"\$new\"' EXIT" ''
+    row first:1 first_one 's/[&|]/\\&/g' 's/[&]/\\&/g'
+    row first:1 first_one '$to/lib/\\1' '/lib/\\1'
+    row first:1 first_one 'ld -e start' 'ld -e 0'
+    row first:2 first_one 'as -o "$new/first.o" "$new/first.s" &&' 'rm -f self/check; as -o "$new/first.o" "$new/first.s" &&'
+    row first:1 write_where 'lib_dir  =' 'lib_dir ='
+    row first:2 write_where '> "$new/self/where.j10"' '> self/where.j10'
+    row first:3 build_twice '|| differ' '|| :'
+    row first:3 build_twice '|| differ' '|| { in_place; exit 1; }'
+    row first:2 build_twice 'by second ||' 'by second || rm -f self/check ||'
+    row first:3 differ '"$new/second.map" self/check.1.jplmap' '"$new/second.map" self/check.1.map'
+    row first:3 differ '[ ! -f self/check ] ||' ':'
+    row first:1 in_place 'mv -f "$new/self/check.jplmap" self/check.jplmap' ':'
 }
 
 # The .s that TRANSLATOR builds, or nothing.
@@ -1297,13 +1318,14 @@ agree() {
         pkill -KILL -f "^$PWD/$1 "
         return "$same"
     fi
-    if [ "$2" = first ]; then
+    case $2 in first:*)
         # The script is what is broken here, and the translator whole
         script=$3/first.sh
         [ -f "$script" ] || script=self/first.sh
-        DTEST_FIRST=1 timeout 90 sh self/ytest.sh "$1" "$script" > /dev/null 2>&1
+        DTEST_FIRST=1 JP10_PART="${2#first:} 5" timeout 90 sh self/ytest.sh "$1" "$script" > /dev/null 2>&1
         return $?
-    fi
+        ;;
+    esac
     case $2 in guard:*)
         JP10_BUILT=1 timeout 90 sh self/jtest.sh "$1" "${2#guard:}" > "$3/guard.said" 2>&1
         return $?
@@ -1361,11 +1383,12 @@ if [ "${1:-}" = fit ]; then
                 t = "self/asm/" name ".j10"
                 why = ""
                 if (func_of[i] == "send_signal") why = "no copy may have that one broken"
+                else if (test[i] ~ /^first:/) { if (name !~ /^[0-4]$/) why = "self/ytest.sh has no part " name }
                 else if (test[i] ~ /^(152:)?guard:/) { if (!(name in part)) why = "self/jtest.sh has no part " name }
-                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|grid|first|samples|readmap|report|time)$/ && (getline line < t) < 0) why = "there is no test " t
+                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|grid|samples|readmap|report|time)$/ && (getline line < t) < 0) why = "there is no test " t
                 if (why != "") ;
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
-                else if ((name == "first") != (func_of[i] in in_sh)) why = "the test first is for self/first.sh, and no other is"
+                else if ((test[i] ~ /^first:/) != (func_of[i] in in_sh)) why = "a test first:PART is for self/first.sh, and no other is"
                 else if (old[i] == new[i]) why = "it changes nothing"
                 else for (k = split(old[i], o, " @@ "); k >= 1; k--) {
                     if (hits[i, k] == 0) why = "its text is not in the function"
@@ -1408,15 +1431,15 @@ if [ "${1:-}" = one ]; then
         END { for (i = 1; i <= many; i++) if (hits[i] != 1) exit 1 }
     ' "$src" > "$here/${src#self/}" || { printf '%s\n' "BAD ROW  $test, $func: $old"; exit; }
     tr=$here/check
-    [ "$test" != first ] || tr=$top/whole/check
-    if [ "$test" != first ] && ! ./jp10 build "$here/check.j10" > "$here/built" 2>&1; then
+    case $test in first:*) tr=$top/whole/check ;; esac
+    if [ "${test#first:}" = "$test" ] && ! ./jp10 build "$here/check.j10" > "$here/built" 2>&1; then
         # In one piece: other jobs write to the same file.
         printf '%s\n' "NOT TESTED  $test, $func: $old: the copy does not build
 $(sed 's/^/    /' "$here/built" | head -n 4)"
-    elif [ "$test" = first ] && ! sh -n "$here/first.sh" 2> "$here/built"; then
+    elif [ "${test#first:}" != "$test" ] && ! sh -n "$here/first.sh" 2> "$here/built"; then
         printf '%s\n' "NOT TESTED  $test, $func: $old: the copy is no shell script
 $(sed 's/^/    /' "$here/built" | head -n 4)"
-    elif [ "$test" != first ] && ! grep -q "^file [0-9]* [0-9]* [0-9a-f]* ${src#self/}\$" "$here/check.jplmap"; then
+    elif [ "${test#first:}" = "$test" ] && ! grep -q "^file [0-9]* [0-9]* [0-9a-f]* ${src#self/}\$" "$here/check.jplmap"; then
         # What is not in the program was not built, so nobody knows whether it can be.
         printf '%s\n' "NOT TESTED  $test, $func: $old: check.j10 does not use $src"
     else

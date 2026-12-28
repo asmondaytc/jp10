@@ -60,7 +60,7 @@ A command that cannot write what it prints says so and ends with 1, as in `./jp1
 
 `self/check` has no C: it is static, no file of it declares a function of C, and `self/btest.sh` looks for that. One `public c` that is called brings back C's start of the program, and with it the `xmm` registers in every contract up to `start`.
 
-`self/first.sh` is for a computer without `jp10`: `write` makes `self/check.s` here, and `build` makes `self/check` from it there, with `as`, `ld`, `sh` and five small tools. `self/check.s` is not committed; each release has it. `self/ytest.sh` tests the script, and rows of `broken.sh` with the test `first` break it: their function is one of the script, and the translator stays whole.
+`self/first.sh` is for a computer without `jp10`: `write` makes `self/check.s` here, and `build` makes `self/check` from it there, with `as`, `ld`, `sh` and eight small tools. It works in `self/first.tmp`, clears what the environment would change, and gives the result the name `self/check` only when the second build is the same as the first; two that differ stay as `self/check.1` and `.2`. `self/check.s` is not committed; each release has it. `self/ytest.sh` tests the script, and rows of `broken.sh` with a test `first:PART` break it: their function is one of the script, and the translator stays whole.
 
 Only `send_signal` sends a signal, and it refuses 1 and less: `self/ftest.sh` finds any other `kill`, and `self/broken.sh` refuses a row that names it. Everything in `self/jtest.sh` that puts a wrong number in the page runs in a namespace of its own. Keep both so: a wrong number could stop every program of the user.
 

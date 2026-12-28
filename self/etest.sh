@@ -27,6 +27,8 @@ trap 'rm -rf "$t"' EXIT
 n=0
 failed=0
 . self/skip.sh
+dumps=
+! has objdump "else if: the lines of the debug information" || dumps=debug
 warned=0
 # is NAME WANT GOT
 is() {
@@ -69,10 +71,11 @@ both_ways() {
                 sed '/ branches here compare /,+1d' whole > said
                 # The size of the source and its checksum are its own.
                 grep -v '^file 1 ' p.jplmap > map
-                objdump --dwarf=decodedline p > debug 2>&1
+                : > debug
+                [ -z "$dumps" ] || objdump --dwarf=decodedline p > debug 2>&1
                 rm -f "../$d/p" && mv p p.s p.jplmap map whole said debug "../$d/")
         done
-        for f in p.s p p.jplmap whole debug; do
+        for f in p.s p p.jplmap whole $dumps; do
             n=$((n + 1))
             cmp -s "$t/c/$f" "$t/by/$f" && [ -s "$t/by/p" ] && continue
             failed=$((failed + 1))

@@ -185,8 +185,10 @@ done
 got=$(sh tests/mapcheck.sh "$tr" "$t/mc" "$PWD/self/asm/forms.j10" "$PWD/self/asm/cforms.j10" 2>&1)
 is "the line maps are right" "0 0" "$? $(printf '%s\n' "$got" | grep -c '^FAIL')"
 "$tr" build "$t/small.j10"
-is "a trap has a line of two bytes" 2 \
-    "$(awk '$1 == "line" && $5 == 14 { print $2, $3 }' "$t/small.jplmap" | { read -r a b; objdump -d --start-address="0x$a" --stop-address="0x$b" "$t/small" | grep -c 'ud2\|j[a-z]* '; })"
+if has objdump "trap: its line in the map has two bytes"; then
+    is "a trap has a line of two bytes" 2 \
+        "$(awk '$1 == "line" && $5 == 14 { print $2, $3 }' "$t/small.jplmap" | { read -r a b; objdump -d --start-address="0x$a" --stop-address="0x$b" "$t/small" | grep -c 'ud2\|j[a-z]* '; })"
+fi
 if has gdb "trap: gdb stops at its line"; then
     is "gdb stops at its line" "small.j10:14" \
         "$(cd "$t" && gdb -batch -nx -ex 'run 1' -ex 'info line *$pc' ./small 2>&1 | sed -n 's/^Line \([0-9]*\) of "\(.*\/\)*\([a-z.0-9]*\)".*/\3:\1/p')"
