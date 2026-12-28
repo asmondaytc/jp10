@@ -639,13 +639,8 @@ if has strace "the number of perf_event_paranoid" && own_mounts "the number of p
 fi
 
 # jp10 time does not come to its work while the program fills the ring: some are lost, and
-# the report says so.
-rm -f pid
-mkfifo go
-: > out
-sh -c 'echo $$ > pid; exec "$1" time fills.j10' sh "$J" < go > out 2> err &
-job=$!
-exec 8> go
+# the report says so.  Linux says it with the next record; so also when the program ends
+# before there is one; and by a Linux that cannot count them, that it is not known.
 until_true() {
     m=0
     until "$@"; do
@@ -654,16 +649,54 @@ until_true() {
         sleep 0.01
     done
 }
-it_runs() { [ -s pid ] && pgrep -x fills -P "$(cat pid)" > /dev/null; }
-until_true it_runs
-kill -STOP "$(cat pid)"
-echo >&8
-until_true grep -q full out
-kill -CONT "$(cat pid)"
-echo >&8
-exec 8>&-
-wait $job
-is "some are lost, and it is said" "0 1" "$? $(grep -c '^[0-9]* samples were lost: this computer was too busy to take them all\.$' err)"
+it_runs() { [ -s pid ] && id=$(pgrep -x fills -P "$(cat pid)"); }
+stopped() { grep -q '^State:.[Tt]' "/proc/$(cat pid)/status"; }
+ended() { grep -q '^State:.Z' "/proc/$id/status"; }
+# held_back WHEN COMMAND...: jp10 time, by COMMAND, is stopped from before the ring is filled
+# until it is full, or until the program has ended
+held_back() {
+    when=$1
+    shift
+    rm -f pid go
+    mkfifo go
+    : > out
+    "$@" sh -c 'echo $$ > pid; exec "$1" time fills.j10' sh "$J" < go > out 2> err &
+    job=$!
+    exec 8> go
+    until_true it_runs
+    kill -STOP "$(cat pid)"
+    until_true stopped                 # (kill comes back before it is)
+    echo >&8
+    until_true grep -q full out
+    [ "$when" = full ] || { echo >&8; until_true ended; }
+    kill -CONT "$(cat pid)"
+    [ "$when" != full ] || echo >&8
+    exec 8>&-
+    wait $job
+    echo $? > status
+}
+lost='^[1-9][0-9]* samples were lost: this computer was too busy to take them all\.$'
+maybe='^Samples may be lost at the end: this computer was too busy, and this Linux does not say how many\.$'
+said_lost() { echo "$(cat status) $(grep -c "$lost" err) $(grep -c "$maybe" err)"; }
+held_back full env
+is "some are lost, and it is said" "0 1 0" "$(said_lost)"
+held_back ended env
+is "some are lost at the end, and it is said" "0 1 0" "$(said_lost)"
+# (each piece that is mapped is a record of 104 bytes or more: 5,041 have room at most)
+is "all that are lost at the end are counted" yes "$([ "$(sed -n 's/ samples were lost: .*//p' err)" -ge 14959 ] && echo yes)"
+if has strace "samples lost on a Linux that does not count them"; then
+    held_back ended strace -o trace -e trace=perf_event_open -e inject=perf_event_open:error=EINVAL:when=1
+    is "an older Linux is asked again" "1 2" "$(grep -c INJECTED trace) $(grep -c '^perf_event_open' trace)"
+    # (The last room may be too small for a piece that is mapped, and do for a sample.  With
+    # that one Linux says what was lost until then, and more is lost after it.)
+    is "some are lost at the end, and it is not known how many" "0 1" "$(said_lost | cut -d' ' -f1,3)"
+    held_back full strace -o trace -e trace=perf_event_open -e inject=perf_event_open:error=EINVAL:when=1
+    is "an older Linux says it with the next record" "0 1 0" "$(said_lost)"
+    with "perf_event_open:error=EINVAL:when=1" k.j10
+    is "an older Linux, and none is lost" "0 0 0" "$(said_lost)"
+fi
+time_it k.j10
+is "none is lost, and nothing is said" "0 0 0" "$(said_lost)"
 
 # ---- what cannot be written ----
 "$J" time good.j10 > out 2> /dev/full

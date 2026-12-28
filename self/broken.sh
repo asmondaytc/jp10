@@ -94,6 +94,17 @@ rows() {
     row time time_program 'mov all, r.whole' ''
     row time time_program 'add 128, w' ''
     row time time_program 'sar 8, w' ''
+    # What is lost at the end, which no record says
+    row time time_program 'call count_lost(sam)' ''
+    row time time_program 'mov s.unsure, ns' 'mov 0, ns'
+    row time count_lost 'mov says[1], s.lost via rax' ''
+    row time count_lost 'mov 0, s.unsure' ''
+    row time count_lost 'if got != 16 { return }' ''
+    row samples open_samples '} else if r = -EINVAL {' '} else if r = -99 {'
+    row samples next_sample 'if size > 0 { mov 0, s.unsure }' ''
+    row samples next_sample 'if size > NEARLY { mov 1, s.unsure }' ''
+    row samples next_sample 'if size > NEARLY { mov 1, s.unsure }' 'if size >= NEARLY { mov 1, s.unsure }'
+    row report what_to_know 'if r.unsure != 0 {' 'if r.unsure = 99 {'
     # The command line, and the guardian
     row time start 'if whole = 0 {' 'if whole = 99 {'
     row time start 'if check_on != 0 { break }' ''
@@ -127,12 +138,12 @@ rows() {
     row report first_line 'if n = 0 { sub 4, long }' 'sub 4, long'
     row report first_line 'if long > 4 {' 'if long >= 4 {'
     row report first_line 'add n, name' ''
-    row report first_line 'if r.clock = 0 {' 'if 0 = 0 {'
+    row report first_line 'if r.clock = 0 {' 'if r.clock != 99 {'
     row report what_to_know 'and IS_CHECK, b' ''
     row report what_to_know 'and IS_TEST, b' ''
     row report what_to_know 'if r.total < TOO_FEW {' 'if r.total <= TOO_FEW {'
     row report what_to_know 'if r.lost != 0 {' 'if r.lost > 1 {'
-    row report write_report 'if r.hidden = 0 {' 'if 0 = 0 {'
+    row report write_report 'if r.hidden = 0 {' 'if r.hidden != 99 {'
     row report write_report 'if r.total > 0 {' 'if r.total >= 0 {'
     row report write_report 'call sum_loops(m)' ''
     row report add_all 'mov r.no_line, n' 'mov 0, n'
@@ -141,19 +152,19 @@ rows() {
     row report add_sample 'if c = 0 { break }' ''
     row report file_name 'add st, path' ''
     row report file_name 'mov strbuf_add_bytes(b, s, n), st' 'mov 0, st'
-    row report read_source 'if long = one.size {' 'if 0 = 0 {'
+    row report read_source 'if long = one.size {' 'if long != -99 {'
     row report read_source 'if h = one.sum { mov 0, r.changed }' 'mov 0, r.changed'
     row report fill_lines 'add x, line.all' 'mov x, line.all'
     row report fill_lines 'add x, line.linux' 'mov x, line.linux'
     row report fill_lines 'if line.a_loop < 0 { mov k, line.a_loop }' 'mov k, line.a_loop'
-    row report loops_from 'if one.first = line {' 'if 0 = 0 {'
+    row report loops_from 'if one.first = line {' 'if one.first != 99 {'
     row report loops_from 'mov is_part(r, x, LINE_PART), yes' 'mov 1, yes'
     row report loops_from 'if one.from >= to { break }' 'break'
     row report loops_from 'if s = 0 { mov one.name, s }' 'mov one.name, s'
     row report say_gap 'if before >= k { return }' ''
     row report say_gap 'if r.whole != 0 || before = 0 { return }' 'if r.whole != 0 { return }'
     row report say_gap 'if r.whole != 0 || before = 0 { return }' 'if before = 0 { return }'
-    row report say_gap 'mov 0, b0' ''
+    row report say_gap 'mov 0, b0' 'mov 1, b0'
     row report some_lines 'if k <= end { mov say_gap(r, before, k), before }' ''
     row report some_lines 'if k <= end { mov say_gap(r, before, k), before }' 'mov say_gap(r, before, k), before'
     row report has_line 'if r.whole != 0 && r.changed = 0 { return }' 'if r.whole != 0 { return }'
@@ -185,7 +196,7 @@ rows() {
     row readmap in_order "if from >= before.to { mov 1, yes }" "if from >= before.from { mov 1, yes }"
     row readmap in_order "if from >= before.to { mov 1, yes }" "if from > before.to { mov 1, yes }"
     row readmap in_order "if from < before.from {" "if from <= before.from {"
-    row readmap in_order "if from < before.from {" "if 1 = 0 {"
+    row readmap in_order "if from < before.from {" "if from = 99 {"
     row readmap in_order "if from < before.to { break }" "if from <= before.to { break }"
     row readmap in_order "mov k, one.up" ""
     row readmap in_order "if to <= before.to { mov 1, yes }" "mov 1, yes"

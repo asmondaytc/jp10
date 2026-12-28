@@ -527,8 +527,13 @@ function time_program {
         add used.system[1], ns
         imul 1000, ns
         mov ns, r.worked
+        lea s, sam
+        call count_lost(sam)
+        lea r, rep
         mov s.lost as i64, ns
         mov ns, r.lost
+        mov s.unsure, ns
+        mov ns, r.unsure
         mov s.clock, ns
         mov ns, r.clock
         mov s.hidden, ns

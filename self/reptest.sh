@@ -140,7 +140,9 @@ function start {
     mov n, r.paranoid
     mov number(9, argv), n
     mov n, r.whole
-    mov 10, k
+    mov number(10, argv), n
+    mov n, r.unsure
+    mov 11, k
     loop {
         if k >= argc { break }
         mov k, x
@@ -229,11 +231,11 @@ line 10c0 10d0 2 3
 line 10d0 10e0 3 2
 end 26
 END
-# report OPTIONS SAMPLES: OPTIONS are NAME=N of ran worked lost clock hidden paranoid all,
+# report OPTIONS SAMPLES: OPTIONS are NAME=N of ran worked lost unsure clock hidden paranoid all,
 # SAMPLES are ADDRESS:COUNT[:LINUX[:FILE]], the address in hex; 0 is for no line
 report() {
     set -f
-    ran=1234999999 worked=995000000 lost=0 clock=0 hidden=0 paranoid=1 all=0
+    ran=1234999999 worked=995000000 lost=0 clock=0 hidden=0 paranoid=1 all=0 unsure=0
     for o in $1; do eval "$o"; done
     set -- $2
     list=
@@ -246,7 +248,7 @@ report() {
         list="$list $((0x${s%%:*})) $c $l $file"
     done
     # A broken one may go round for ever, and its report grows.
-    (ulimit -t 5; ulimit -v 2000000; exec "$t/${prog:-rep}" "$t/${map:-map}" "$t/apps/main.j10" $ran $worked $lost $clock $hidden $paranoid $all $list) 2>&1 | sed "s,^\(.\{16\}\)$t/apps/,\1apps/,"
+    (ulimit -t 5; ulimit -v 2000000; exec "$t/${prog:-rep}" "$t/${map:-map}" "$t/apps/main.j10" $ran $worked $lost $clock $hidden $paranoid $all $unsure $list) 2>&1 | sed "s,^\(.\{16\}\)$t/apps/,\1apps/,"
 }
 sed 's/^build plain/build check/' "$t/map" > "$t/check"
 sed 's/^build plain/build test/' "$t/map" > "$t/test"
@@ -496,7 +498,7 @@ It is a test build: its own checks are in the times.
 100.0%                 3      main 3	tab, 100% \n
 status 0
 END
-try "all there is to know" both "hidden=1 paranoid=4 clock=1 lost=1234" "1000:2" << 'END'
+try "all there is to know" both "hidden=1 paranoid=4 clock=1 lost=1234 unsure=1" "1000:2" << 'END'
 main ran for 1.23 seconds and worked for 1.00: 2 samples, one for each 0.25 ms.
 It was built with --check: the tests are in the times.
 It is a test build: its own checks are in the times.
@@ -504,6 +506,7 @@ Time in Linux is not in it: /proc/sys/kernel/perf_event_paranoid is 4, and has t
 This computer lets no program count cycles, so a clock is used: the line after a system call gets some of its time.
 Only 2 samples: too few to say much.  Give the program more work.
 1234 samples were lost: this computer was too busy to take them all.
+Samples may be lost at the end: this computer was too busy, and this Linux does not say how many.
 
  share
 100.0%          apps/main.j10
@@ -551,10 +554,10 @@ END
 # named PATH NAME: the program's name in the first line, and its file
 named() {
     is "the names for $1" "$2 ran for
-100.0%          $1  (changed since the build)" "$(cd "$t/apps" && ../rep ../map "$1" 1 1 0 0 0 1 0 $((0x1000)) 2000 0 - 2>&1 | sed -n '1s/ for .*/ for/p;4p')"
+100.0%          $1  (changed since the build)" "$(cd "$t/apps" && ../rep ../map "$1" 1 1 0 0 0 1 0 0 $((0x1000)) 2000 0 - 2>&1 | sed -n '1s/ for .*/ for/p;4p')"
 }
-is "the program beside us" "100.0%          main.j10" "$(cd "$t/apps" && ../rep ../map main.j10 1 1 0 0 0 1 0 $((0x1000)) 2000 0 - 2>&1 | sed -n 4p)"
-is "a library beside it" "100.0%          ./side.j10" "$(cd "$t/apps" && ../rep ../map ./main.j10 1 1 0 0 0 1 0 $((0x10c0)) 2000 0 - 2>&1 | sed -n 4p)"
+is "the program beside us" "100.0%          main.j10" "$(cd "$t/apps" && ../rep ../map main.j10 1 1 0 0 0 1 0 0 $((0x1000)) 2000 0 - 2>&1 | sed -n 4p)"
+is "a library beside it" "100.0%          ./side.j10" "$(cd "$t/apps" && ../rep ../map ./main.j10 1 1 0 0 0 1 0 0 $((0x10c0)) 2000 0 - 2>&1 | sed -n 4p)"
 named none.j10 none
 named ./a.b/none.j10 none
 named none none
@@ -563,15 +566,15 @@ named program program
 named a.j1 a.j1
 
 # ---- it cannot be written ----
-is "a full disk" "status -28" "$("$t/rep" "$t/map" "$t/apps/main.j10" 1 1 0 0 0 1 1 4096 5 0 - 2> /dev/full)"
-is "standard error closed" "status -9" "$("$t/rep" "$t/map" "$t/apps/main.j10" 1 1 0 0 0 1 1 4096 5 0 - 2>&-)"
+is "a full disk" "status -28" "$("$t/rep" "$t/map" "$t/apps/main.j10" 1 1 0 0 0 1 1 0 4096 5 0 - 2> /dev/full)"
+is "standard error closed" "status -9" "$("$t/rep" "$t/map" "$t/apps/main.j10" 1 1 0 0 0 1 1 0 4096 5 0 - 2>&-)"
 
 # ---- no memory: the error, and not a word of the report ----
 refused=0
 : > "$t/where"
 k=1
 while [ $k -le 400 ]; do
-    "tests/tools/stopat" fail $k 12 "$t/rep" self/check.jplmap self/check.j10 1 1 0 0 0 1 1 $((0x401000)) 1 0 - \
+    "tests/tools/stopat" fail $k 12 "$t/rep" self/check.jplmap self/check.j10 1 1 0 0 0 1 1 0 $((0x401000)) 1 0 - \
         1 1 0 /1 2 1 0 /2 > "$t/said" 2> "$t/stopped"
     case $(sed -n '$s/^call \([0-9]*\) of .*/\1/p' "$t/stopped") in
     1) break ;;

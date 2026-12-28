@@ -47,6 +47,7 @@ struct  public Other {                   # what is outside the map
             ran:      i64              # in ns
             worked:   i64
             lost:     i64
+            unsure:   i64              # 1: more may be lost, and Linux does not say
             clock:    i64              # 1: a clock, no cycles
             hidden:   i64              # 1: Linux's own time is not in it
             paranoid: i64              # what perf_event_paranoid is
@@ -602,6 +603,9 @@ function what_to_know {
         call put_i64(r, x)
         if r.lost = 1 { call say_text(r, " sample was") } else { call say_text(r, " samples were") }
         call say_text(r, " lost: this computer was too busy to take them all.\n")
+    }
+    if r.unsure != 0 {
+        call say_text(r, "Samples may be lost at the end: this computer was too busy, and this Linux does not say how many.\n")
     }
 }
 

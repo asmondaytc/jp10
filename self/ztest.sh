@@ -65,6 +65,8 @@ functions
         changes rdi, rsi, rdx, head, memory
     mapped(rdi at: u64, rsi length: u64, rdx a: u64, rcx b: u64)
         changes rcx, rdi, rsi, rdx, r8-r11, head, memory
+    fill(rdi bytes: i64)               # so many zeros
+        changes rdi, rdx, rcx, head, memory
     say()                              # what comes until all is read
         changes rax, rcx, rdx, rsi, rdi, r8-r11, memory, it
         uses    head
@@ -155,6 +157,16 @@ function mapped {
     } jnz
     call put(a0)
     call put(b0)
+}
+
+function fill {
+    regs  rcx left : i64
+
+    mov bytes, left
+    loop {
+        call put(0)
+        sub 8, left
+    } jne
 }
 
 function where {
@@ -394,6 +406,40 @@ function start {
         call say()
         call exit(0)
     }
+    mov str_compare(arg, "full"), c
+    if c = 0 {
+        # 519,680 bytes unread are few enough, and 8 more are not.  The next look finds
+        # nothing, and it is as before; then a record comes, and Linux would have said it.
+        mov 0, memory[129]
+        call top(77, 0, 65528)
+        call fill(65520)
+        mov 6, k
+        loop {
+            call top(77, 0, 65528)
+            call fill(65520)
+            dec k
+        } jne
+        call top(77, 0, 60984)
+        call fill(60976)
+        call say()
+        call print("unsure ", s.unsure, "\n")
+        mov 7, k
+        loop {
+            call top(77, 0, 65528)
+            call fill(65520)
+            dec k
+        } jne
+        call top(77, 0, 60992)
+        call fill(60984)
+        call say()
+        call print("unsure ", s.unsure, "\n")
+        call say()
+        call print("unsure ", s.unsure, "\n")
+        call in_program(0x401000)
+        call say()
+        call print("unsure ", s.unsure, "\n")
+        call exit(0)
+    }
     mov str_compare(arg, "nothing"), c
     if c = 0 {
         call put(0)
@@ -485,6 +531,15 @@ done
 is "no memory at each place that asks for some" "0 0 0 16 32 " "$after"
 hand large "at 401000 linux 0 tail 7
 lost 0 maps 0 read all"
+hand full "lost 0 maps 0 read all
+unsure 0
+lost 0 maps 0 read all
+unsure 1
+lost 0 maps 0 read all
+unsure 1
+at 401000 linux 0 tail 1039368
+lost 0 maps 0 read all
+unsure 0"
 (ulimit -t 5; "$t/ring" nothing; exit $?) > "$t/said" 2>&1
 is "a record of no length stops it, and it does not go round for ever" 132 $?
 
@@ -597,7 +652,10 @@ memory 0"
     refused "perf_event_open:error=EACCES" 2 "open -13 hidden 1 clock 0"
     refused "perf_event_open:error=EPERM" 2 "open -1 hidden 1 clock 0"
     refused "perf_event_open:error=ENOENT" 2 "open -2 hidden 0 clock 1"
-    refused "perf_event_open:error=EINVAL" 1 "open -22 hidden 0 clock 0"
+    refused "perf_event_open:error=EINVAL:when=1" 2 "open 0 hidden 0 clock 0
+memory 0"
+    last "after EINVAL without the count of what is lost" 'sample_period=1000000, .*read_format=0,'
+    refused "perf_event_open:error=EINVAL" 2 "open -22 hidden 0 clock 0"
     refused "perf_event_open:error=EMFILE" 1 "open -24 hidden 0 clock 0"
     strace -o "$t/trace" -e trace=munmap,close "$t/ring" open > "$t/said" 2>&1
     is "what was opened is given back" "2 = 0" "$(grep -cE '^(munmap\(0x[0-9a-f]+, 528384|close\([0-9]+)\) +(= 0)$' "$t/trace") = 0"

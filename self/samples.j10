@@ -21,10 +21,13 @@ const   RING       = 524288            # bytes of records, 128 pages
         IN_PROGRAM = 2
         MAP_NAME   = 72                # where the name is in a mapped record
         NO_KERNEL  = 0x20              # exclude_kernel
+        NEARLY     = 519680            # so much unread: a record may have had no room
+        SAY_LOST   = 16                # PERF_FORMAT_LOST, of Linux 6.0
         CLOEXEC    = 8                 # PERF_FLAG_FD_CLOEXEC
         EPERM      = 1
         ENOENT     = 2
         EACCES     = 13
+        EINVAL     = 22
         ENODEV     = 19
         EOPNOTSUPP = 95
 
@@ -67,11 +70,12 @@ struct  Attr {                         # perf_event_attr, 96 bytes
             in_linux: i64              # 1: the sample is of Linux, for the line at
             clock:    i64              # 1: a clock, as there are no cycles
             hidden:   i64              # 1: Linux's own time is not in it
+            unsure:   i64              # 1: some may be lost of which nothing was said
             fd:       i32
             _pad:     u32
         }
 
-data    counter : Attr = { size = sizeof(Attr), period = 1000000, sample = 0x1003, bits = 0x805101, wake = HALF, wanted = 0x104 }
+data    counter : Attr = { size = sizeof(Attr), period = 1000000, sample = 0x1003, format = SAY_LOST, bits = 0x805101, wake = HALF, wanted = 0x104 }
 
 functions
     # Counts for the process pid from its execve on.  0, or -errno.
@@ -88,6 +92,12 @@ functions
     public next_sample(rbx s: *Samples)
         returns rax what: i64
         changes rcx, rdx, rsi, rdi, r8-r11
+    # When the program has ended and all is read: how many were lost.  Linux writes that with
+    # the next record it has room for, and after the last one nothing comes.  So the counter
+    # is asked.  An older Linux cannot say; then unsure stays 1 when there was no room.
+    public count_lost(rbx s: *Samples)
+        changes rax, rcx, rdx, rsi, rdi, r11
+        asks    read
     # The file an address is in, or 0: the one that came last.
     public file_at(rbx s: reads *Samples, rsi at: u64)
         returns rax one: *Mapped
@@ -126,6 +136,9 @@ function open_samples {
                 mov 1, s.clock         # again, with a clock of 0.25 ms
                 mov 1, counter.kind
                 mov 250000, counter.period
+            } else if r = -EINVAL {
+                if counter.format = 0 { return }
+                mov 0, counter.format  # again, for a Linux that cannot say what was lost
             } else {
                 return
             }
@@ -220,6 +233,11 @@ function next_sample {
             }
         }
         mov s.page, page
+        # What had no room is said with the next record.  Until one has come, it is not known.
+        mov head, size
+        sub page[TAIL], size
+        if size > 0 { mov 0, s.unsure }
+        if size > NEARLY { mov 1, s.unsure }
         mov head, page[TAIL]           # after they were read: Linux may write there again
         mov NO_MORE, what
     }
@@ -291,6 +309,20 @@ function keep_mapped {
         inc s.n_maps
         mov 1, yes
     }
+}
+
+function count_lost {
+    regs  rdi fd  : i32
+          rsi p   : *u8
+          rax got : i64
+    stack says : u64[2]                # how much it counted, and what was lost
+
+    mov s.fd, fd
+    lea says, p as *u64
+    mov ask read(fd, p, 16), got
+    if got != 16 { return }            # 8 without the second
+    mov says[1], s.lost via rax
+    mov 0, s.unsure
 }
 
 function file_at {
