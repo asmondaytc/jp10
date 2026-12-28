@@ -1,0 +1,1344 @@
+######################################################################
+##  report.j10: where the time went, line by line, for jp10 time
+######################################################################
+# docs/papers/profiler.md, "The report", has each line and column of it.
+#
+# start_report takes the map, add_sample and add_no_line count, and write_report
+# writes it to standard error.  All of the text is made first, and written then: with no
+# memory for a part of it there is none, and not a half.
+#
+# Every function has the report in rbx.
+library report
+use heap
+use files
+use hash
+use strbuf
+use strings
+use print
+use readmap
+
+const   FUNC_PART  = 100               # a function is shown from 1 in 100 of all samples
+        LINE_PART  = 1000              # a line, a loop and what is outside from 1 in 1000
+        TOO_FEW    = 1000
+        ENOMEM     = 12
+        FIRST_ROOM = 16
+        AT_FILE    = 0                 # how far in a text stands
+        AT_FUNC    = 2
+        AT_LOOP    = 4
+
+struct  public Other {                   # what is outside the map
+            path:  reads *u8           # as Linux says it; 0: in no file at all
+            title: reads *u8           # what is shown for it, or 0: the end of its path
+            all:   i64
+            linux: i64
+        }
+        public ByLine {                # a line of the source, of the file that is shown
+            all:   i64
+            linux: i64
+            a_func: i64                # the function that begins here, or -1
+            a_loop: i64                # the first loop that does, or -1
+            bytes: reads *u8           # its text; 0 if there is none to show
+            size:  i64
+        }
+        public Report {
+            map:      *Map
+            prog:     reads *u8        # the .j10 file, as the command has it
+            # For who calls to fill in.  start_report makes them 0.
+            ran:      i64              # in ns
+            worked:   i64
+            lost:     i64
+            clock:    i64              # 1: a clock, no cycles
+            hidden:   i64              # 1: Linux's own time is not in it
+            paranoid: i64              # what perf_event_paranoid is
+            whole:    i64              # 1: --all
+            # Its own.
+            no_line:  i64              # samples in Linux, for no known line
+            others:   *Other
+            n_others: i64
+            room:     i64
+            total:    i64
+            out:      StrBuf
+            no_room:  i64              # 1: a part of the text could not be added
+            lines:    *ByLine          # of the file that is shown; line 1 is lines[1]
+            n_lines:  i64
+            f_all:    i64              # the samples of it, and those of them in Linux
+            f_linux:  i64
+            f_shown:  i64              # 1: it has a place in the report
+            source:   *u8
+            changed:  i64              # 1: it is not what was built
+        }
+
+text    spaces    = "                        "
+        t_linux   = "Linux, for no known line"
+        t_check   = "jp10.check_fail"
+        t_outside = "outside the program"
+
+functions
+    public start_report(rbx r: *Report, rsi map: *Map, rdi prog: reads *u8)
+        changes rax, rcx
+    # A sample at an address, in file, or 0 if no file is mapped there.  file has to stay
+    # until the report is written.
+    public add_sample(rbx r: *Report, rsi at: u64, r9 in_linux: i64, rdi file: reads *u8)
+        returns rax e: i64             # 0, or -12
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public add_no_line(rbx r: *Report)
+    # Once, after the last sample.
+    public write_report(rbx r: *Report)
+        returns rax e: i64             # 0; -12, and nothing is written; or -errno
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public end_report(rbx r: *Report)  # its memory given back; the map is not its own
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+
+    # ---- its own ----
+    add_all(rbx r: *Report)
+        changes rax, rcx, rdx
+    first_line(rbx r: *Report)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    what_to_know(rbx r: *Report)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    all_files(rbx r: *Report)
+        returns rax e: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    file_count(rbx r: *Report, rdi number: i64)  # r.f_all, r.f_linux and r.f_shown
+        changes rax, rsi, r8, r9
+    one_file(rbx r: *Report, rdi number: i64)
+        returns rax e: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # The next function of a file: fewer samples than last, or as many and after it.  -1: none.
+    next_func(rbx r: *Report, rdi number: i64, rsi last: i64, rdx after: i64)
+        returns rax k: i64
+        changes rcx, r8-r11
+    read_source(rbx r: *Report, rdi number: i64)
+        returns rax e: i64             # 0, or -12
+        changes rcx, rdx, rsi, rdi, r8-r11
+    fill_lines(rbx r: *Report, rdi number: i64)
+        returns rax e: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    drop_file(rbx r: *Report)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    some_lines(rbx r: *Report, rdi first: i64, rsi last: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    # Writes ... if lines between before and k are left out.  before as it is from now on.
+    say_gap(rbx r: *Report, rdi before: i64, rsi k: i64)
+        returns rax b0: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    has_line(rbx r: reads *Report, r12 line: reads *ByLine)    # is it shown?
+        returns rax yes: i64
+        changes rsi, rdi
+    loops_from(rbx r: *Report, rdi k: i64)       # loop k, and those that begin at its line
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    is_part(rbx r: reads *Report, rdi count: i64, rsi parts: i64)     # is it 1 in parts, or more?
+        returns rax yes: i64
+        changes rdi
+    the_rest(rbx r: *Report)
+        returns rax e: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    other_room(rbx r: *Report)         # for one more
+        returns rax e: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # The name of a file: to show it, or to open it.
+    file_name(rbx r: *Report, rdi number: i64, rsi to: *StrBuf, rdx to_open: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    folder_length(rdi p: reads *u8)    # up to its last /, and with it
+        returns rax n: i64
+        changes rcx, rdx
+    # The two shares.  Below 1 in 1000 there is none, but always makes the first one stand.
+    shares(rbx r: *Report, rdi all: i64, rsi linux: i64, rdx always: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    share(rbx r: *Report, rdi count: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    seconds(rbx r: *Report, rdi ns: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    blanks(rbx r: *Report, rdi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    say_text(rbx r: *Report, rsi s: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    say_bytes(rbx r: *Report, rsi s: reads *u8, rdx n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    put_i64(rbx r: *Report, rsi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    put_right(rbx r: *Report, rdi n: i64, rsi columns: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+
+code
+function start_report {
+    regs  rax p : *u64
+          rcx k : i64
+
+    mov r as *u64, p
+    mov 0, k
+    loop {
+        mov 0, p[k]
+        inc k
+        cmp sizeof(Report) / 8, k
+    } jl
+    mov map, r.map
+    mov prog, r.prog
+}
+
+function add_no_line {
+    inc r.no_line
+}
+
+function other_room {
+    regs  rdi old  : *u8
+          rsi more : i64
+          rax p    : *u8
+          r12 n    : i64
+
+    mov 0, e
+    if r.n_others < r.room { return }
+    preserve r12 {
+        mov r.room, n
+        add n, n
+        if n = 0 { mov FIRST_ROOM, n }
+        mov n, more
+        imul sizeof(Other), more
+        mov r.others as *u8, old
+        if old = 0 {
+            mov more, old as i64
+            mov heap_alloc(old as i64), p
+        } else {
+            mov heap_resize(old, more), p
+        }
+        if p = 0 {
+            mov -ENOMEM, e
+            return
+        }
+        mov p as *Other, r.others
+        mov n, r.room
+        mov 0, e
+    }
+}
+
+function add_sample {
+    regs  rbx m     : *Map
+          r12 r0    : *Report
+          r13 path  : reads *u8
+          r14 linux : i64
+          r15 k     : i64
+          rbp one   : *Other
+          rax known : i64
+          rax c     : i64
+          rcx n     : i64
+          rdi a     : reads *u8
+          rsi b     : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov r, r0
+        mov file, path
+        mov in_linux, linux
+        mov r0.map, m
+        mov count_at(m, at, in_linux), known
+        mov r0, r
+        if known != 0 {
+            mov 0, e
+            return
+        }
+        mov 0, k
+        mov r.others, one
+        loop {
+            if k = r.n_others { break }
+            mov one.path, a
+            mov path, b
+            if a = b { break }
+            if a != 0 && b != 0 {
+                mov str_compare(a, b), c
+                if c = 0 { break }
+            }
+            add sizeof(Other), one
+            inc k
+        }
+        if k = r.n_others {
+            mov other_room(r), e
+            if e < 0 { return }
+            mov k, n
+            imul sizeof(Other), n
+            mov r.others, one
+            add n, one
+            mov path, one.path
+            mov 0, one.title
+            mov 0, one.all
+            mov 0, one.linux
+            inc r.n_others
+        }
+        inc one.all
+        add linux, one.linux
+        mov 0, e
+    }
+}
+
+function add_all {
+    regs  rax k   : i64
+          rcx one : reads *Range
+          rcx o   : reads *Other
+          rdx n   : i64
+          rax m   : reads *Map
+
+    mov r.no_line, n
+    mov r.map, m
+    mov m.funcs.at, one
+    mov m.funcs.n, k
+    loop {
+        if k = 0 { break }
+        add one.all, n
+        add sizeof(Range), one
+        dec k
+    }
+    mov r.others, o
+    mov r.n_others, k
+    loop {
+        if k = 0 { break }
+        add o.all, n
+        add sizeof(Other), o
+        dec k
+    }
+    mov n, r.total
+}
+
+function write_report {
+    regs  r12 r0   : *Report
+          rbx m    : *Map
+          rdi b    : *StrBuf
+          rax st   : i64
+          rdi p    : reads *u8
+          rsi n    : i64
+
+    preserve rbx, r12 {
+        mov r, r0
+        mov r0.map, m
+        call sum_loops(m)
+        mov r0, r
+        call add_all(r)
+        lea r.out, b
+        mov strbuf_init(b), st
+        if st < 0 {
+            mov -ENOMEM, e
+            return
+        }
+        call first_line(r)
+        call what_to_know(r)
+        if r.total > 0 {
+            if r.hidden = 0 {
+                call say_text(r, "\n share   Linux\n")
+            } else {
+                call say_text(r, "\n share\n")
+            }
+            mov all_files(r), e
+            if e < 0 { return }
+            mov the_rest(r), e
+            if e < 0 { return }
+        }
+        mov -ENOMEM, e
+        if r.no_room != 0 { return }
+        mov r.out.p, p
+        mov r.out.length, n
+        call eprint_bytes(p, n)
+        mov eprint_end() as i64, e
+    }
+}
+
+function end_report {
+    regs  rdi b : *StrBuf
+          rdi p : *u8
+
+    call drop_file(r)
+    mov r.others as *u8, p
+    if p != 0 { call heap_free(p) }
+    mov 0, r.others
+    if r.out.p != 0 {
+        lea r.out, b
+        call strbuf_free(b)
+    }
+}
+
+# ---- the text ----
+function say_text {
+    regs  rdi b  : *StrBuf
+          rax st : i64
+
+    lea r.out, b
+    mov strbuf_add(b, s), st
+    if st < 0 { mov 1, r.no_room }
+}
+
+function say_bytes {
+    regs  rdi b  : *StrBuf
+          rax st : i64
+
+    lea r.out, b
+    mov strbuf_add_bytes(b, s, n), st
+    if st < 0 { mov 1, r.no_room }
+}
+
+function put_i64 {
+    regs  rdi b  : *StrBuf
+          rax st : i64
+
+    lea r.out, b
+    mov strbuf_add_i64(b, n), st
+    if st < 0 { mov 1, r.no_room }
+}
+
+function blanks {
+    regs  rsi s    : reads *u8
+          rdx many : i64
+
+    mov n, many
+    lea spaces, s
+    call say_bytes(r, s, many)
+}
+
+function put_right {
+    regs  r12 n0   : i64
+          r13 left : i64
+          rax v    : i64
+          rcx ten  : i64
+          rdi k    : i64
+          rsi x    : i64
+
+    preserve r12, r13 {
+        mov n, n0
+        mov columns, left
+        mov n, v
+        mov 10, ten
+        loop {
+            dec left
+            idiv ten, v -> v, _
+            cmp 0, v
+        } jne
+        mov left, k
+        call blanks(r, k)
+        mov n0, x
+        call put_i64(r, x)
+    }
+}
+
+function seconds {
+    regs  rax v    : i64
+          rcx by   : i64
+          rdx part : i64
+          r12 cent : i64
+          rsi x    : i64
+
+    preserve r12 {
+        mov ns, v
+        add 5000000, v
+        mov 1000000000, by
+        idiv by, v -> v, part
+        mov part, cent
+        mov v, x
+        call put_i64(r, x)
+        call say_text(r, ".")
+        mov cent, v
+        mov 10000000, by
+        idiv by, v -> v, _
+        if v < 10 {
+            mov v, cent
+            call say_text(r, "0")
+            mov cent, x
+        } else {
+            mov v, x
+        }
+        call put_i64(r, x)
+    }
+}
+
+function is_part {
+    imul parts, count
+    mov 0, yes
+    if count >= r.total && count > 0 { mov 1, yes }
+}
+
+function share {
+    regs  rax v     : i64
+          rcx by    : i64
+          rdx part  : i64
+          r12 tenth : i64
+          rdi whole : i64
+          rsi x     : i64
+
+    preserve r12 {
+        mov count, v
+        imul 1000, v
+        mov r.total, by
+        sar 1, by
+        add by, v
+        mov r.total, by
+        idiv by, v -> v, _
+        mov 10, by
+        idiv by, v -> v, part
+        mov part, tenth
+        mov v, whole
+        call put_right(r, whole, 3)
+        call say_text(r, ".")
+        mov tenth, x
+        call put_i64(r, x)
+        call say_text(r, "%")
+    }
+}
+
+function shares {
+    regs  r12 all0   : i64
+          r13 linux0 : i64
+          rax yes    : i64
+          rdi x      : i64
+
+    preserve r12, r13 {
+        mov all, all0
+        mov linux, linux0
+        mov always, yes
+        if yes = 0 { mov is_part(r, all, LINE_PART), yes }
+        if yes != 0 {
+            mov all0, x
+            call share(r, x)
+        } else {
+            call blanks(r, 6)
+        }
+        call blanks(r, 2)
+        mov linux0, x
+        mov is_part(r, x, LINE_PART), yes
+        if yes != 0 && r.hidden = 0 {
+            mov linux0, x
+            call share(r, x)
+        } else {
+            call blanks(r, 6)
+        }
+        call blanks(r, 2)
+    }
+}
+
+# ---- above the table ----
+function folder_length {
+    regs  rcx k : i64
+          rdx c : u8
+
+    mov 0, n
+    mov 0, k
+    loop {
+        mov p[k], c
+        inc k
+        if c = 0 { break }
+        if c = '/' { mov k, n }
+    }
+}
+
+function first_line {
+    regs  r12 name : reads *u8
+          r13 long : i64
+          rdi p    : reads *u8
+          rsi s    : reads *u8
+          rax n    : i64
+          rdx size : i64
+          rdi ns   : i64
+          rsi x    : i64
+
+    preserve r12, r13 {
+        mov r.prog, p
+        mov folder_length(p), n
+        mov r.prog, name
+        add n, name
+        mov name, p
+        mov str_length(p), long
+        if long > 4 {
+            mov name, p
+            add long, p
+            sub 4, p
+            mov str_compare(p, ".j10"), n
+            if n = 0 { sub 4, long }
+        }
+        mov name, s
+        mov long, size
+        call say_bytes(r, s, size)
+        call say_text(r, " ran for ")
+        mov r.ran, ns
+        call seconds(r, ns)
+        call say_text(r, " seconds and worked for ")
+        mov r.worked, ns
+        call seconds(r, ns)
+        call say_text(r, ": ")
+        mov r.total, x
+        call put_i64(r, x)
+        if r.total = 1 { call say_text(r, " sample") } else { call say_text(r, " samples") }
+        if r.clock = 0 {
+            call say_text(r, ", one for each 1000000 cycles.\n")
+        } else {
+            call say_text(r, ", one for each 0.25 ms.\n")
+        }
+    }
+}
+
+function what_to_know {
+    regs  rax m : reads *Map
+          rcx b : i64
+          rsi x : i64
+
+    mov r.map, m
+    mov m.build, b
+    and IS_CHECK, b
+    if b != 0 { call say_text(r, "It was built with --check: the tests are in the times.\n") }
+    mov r.map, m
+    mov m.build, b
+    and IS_TEST, b
+    if b != 0 { call say_text(r, "It is a test build: its own checks are in the times.\n") }
+    if r.hidden != 0 {
+        call say_text(r, "Time in Linux is not in it: /proc/sys/kernel/perf_event_paranoid is ")
+        mov r.paranoid, x
+        call put_i64(r, x)
+        call say_text(r, ", and has to be 1 or less.\n")
+    }
+    if r.clock != 0 {
+        call say_text(r, "This computer lets no program count cycles, so a clock is used: the line after a system call gets some of its time.\n")
+    }
+    if r.total < TOO_FEW {
+        call say_text(r, "Only ")
+        mov r.total, x
+        call put_i64(r, x)
+        if r.total = 1 { call say_text(r, " sample") } else { call say_text(r, " samples") }
+        call say_text(r, ": too few to say much.  Give the program more work.\n")
+    }
+    if r.lost != 0 {
+        mov r.lost, x
+        call put_i64(r, x)
+        if r.lost = 1 { call say_text(r, " sample was") } else { call say_text(r, " samples were") }
+        call say_text(r, " lost: this computer was too busy to take them all.\n")
+    }
+}
+
+# ---- the files ----
+function file_count {
+    regs  r8  one : reads *Range
+          rsi k   : i64
+          rax m   : reads *Map
+          r9  x   : i64
+
+    mov 0, r.f_all
+    mov 0, r.f_linux
+    mov 0, r.f_shown
+    mov r.map, m
+    mov m.funcs.n, k
+    mov m.funcs.at, one
+    loop {
+        if k = 0 { break }
+        if one.file = number {
+            mov one.linux, x
+            add x, r.f_linux
+            mov one.all, x
+            add x, r.f_all
+            imul FUNC_PART, x
+            if x >= r.total { mov 1, r.f_shown }
+        }
+        add sizeof(Range), one
+        dec k
+    }
+    if r.whole != 0 { mov 1, r.f_shown }           # all_files takes none without a sample
+}
+
+function all_files {
+    regs  r12 last  : i64              # the samples of the one before
+          r13 which : i64              # and its number
+          r14 best  : i64
+          r15 k     : i64
+          rbp found : i64
+          rdi x     : i64
+          rax n     : i64
+          rax m     : reads *Map
+
+    preserve rbp, r12-r15 {
+        mov r.total, last
+        inc last
+        mov 0, which
+        loop {
+            # The most samples below the last one's, or as many and a higher number.
+            mov 0, best
+            mov 0, found
+            mov 0, k
+            loop {
+                mov r.map, m
+                if k = m.n_files { break }
+                inc k
+                mov k, x
+                call file_count(r, x)
+                if r.f_shown = 0 { continue }
+                mov r.f_all, n
+                if n > last { continue }
+                if n = last && k <= which { continue }
+                if n > best {
+                    mov n, best
+                    mov k, found
+                }
+            }
+            if found = 0 { break }
+            mov best, last
+            mov found, which
+            mov found, x
+            mov one_file(r, x), e
+            if e < 0 { return }
+        }
+        mov 0, e
+    }
+}
+
+function file_name {
+    regs  r12 to0  : *StrBuf
+          r13 path : reads *u8
+          r14 open : i64
+          rdi b    : *StrBuf
+          rsi s    : reads *u8
+          rdi p    : reads *u8
+          rdx n    : i64
+          rax st   : i64
+          rax m    : reads *Map
+          rcx one  : reads *MapFile
+
+    preserve r12-r14 {
+        mov to, to0
+        mov to_open, open
+        mov r.prog, path
+        if number > 1 {
+            dec number
+            imul sizeof(MapFile), number
+            mov r.map, m
+            mov m.files, one
+            add number, one
+            mov one.path, path
+            if path[0] = '/' {
+                if open = 0 {
+                    # One of JP10's own.
+                    mov to0, b
+                    mov strbuf_add(b, "lib/"), st
+                    if st < 0 { mov 1, r.no_room }
+                    mov path, p
+                    mov folder_length(p), st
+                    add st, path
+                }
+            } else {
+                # Beside the program.
+                mov r.prog, p
+                mov folder_length(p), n
+                mov to0, b
+                mov r.prog, s
+                mov strbuf_add_bytes(b, s, n), st
+                if st < 0 { mov 1, r.no_room }
+            }
+        }
+        mov to0, b
+        mov path, s
+        mov strbuf_add(b, s), st
+        if st < 0 { mov 1, r.no_room }
+    }
+}
+
+function drop_file {
+    regs  rdi p : *u8
+
+    mov r.lines as *u8, p
+    if p != 0 { call heap_free(p) }
+    mov 0, r.lines
+    mov r.source, p
+    if p != 0 { call heap_free(p) }
+    mov 0, r.source
+}
+
+function read_source {
+    regs  r12 one  : reads *MapFile
+          r13 n    : i64
+          rsi b    : *StrBuf
+          rdi b1   : *StrBuf
+          rax st   : i64
+          rax h    : u64
+          rax m    : reads *Map
+          rdi path : reads *u8
+          rsi out  : **u8
+          rdx size : *i64
+          rsi long : i64
+          rdi at   : reads *u8
+          rdi kept : *u8
+          rcx k    : i64
+          rdx c    : u8
+    stack name  : StrBuf
+          piece : *u8
+          got   : i64
+
+    preserve r12, r13 {
+        mov number, n
+        mov n, k
+        dec k
+        imul sizeof(MapFile), k
+        mov r.map, m
+        mov m.files, one
+        add k, one
+        mov 1, r.changed
+        mov 0, r.source
+        mov 0, r.n_lines
+        lea name, b1
+        mov strbuf_init(b1), st
+        if st < 0 {
+            mov -ENOMEM, e
+            return
+        }
+        lea name, b
+        call file_name(r, n, b, 1)
+        mov name.p, path
+        lea piece, out
+        lea got, size
+        mov file_read_all(path, out, size), st
+        mov st, n
+        lea name, b1
+        call strbuf_free(b1)
+        mov n, e
+        if e = -ENOMEM { return }
+        if e = 0 {
+            mov piece, kept
+            mov kept, r.source
+            mov kept, at
+            mov got, long
+            if long = one.size {
+                mov hash_bytes(at, long), h
+                if h = one.sum { mov 0, r.changed }
+            }
+        }
+        if r.changed = 0 {
+            # How many lines it has.
+            mov r.source, at
+            mov got, k
+            mov 0, n
+            loop {
+                if k = 0 { break }
+                mov at[0], c
+                add 1, at
+                dec k
+                if c = '\n' || k = 0 { inc n }
+            }
+            mov n, r.n_lines
+        }
+        mov 0, e
+    }
+}
+
+function fill_lines {
+    regs  r12 file : i64
+          r13 n    : i64
+          rax m    : reads *Map
+          rcx one  : reads *Range
+          rdx k    : i64
+          rsi line : *ByLine
+          rdi x    : i64
+          rax p    : *u8
+          rdi want : i64
+          rax at   : reads *u8
+          rcx c    : u8
+
+    preserve r12, r13 {
+        mov number, file
+        # Lines for the last one that is in the map too, whatever became of the source.
+        mov r.map, m
+        mov m.funcs.at, one
+        mov m.funcs.n, k
+        mov r.n_lines, n
+        loop {
+            if k = 0 { break }
+            if one.file = file && one.last > n { mov one.last, n }
+            add sizeof(Range), one
+            dec k
+        }
+        mov m.lines.at, one
+        mov m.lines.n, k
+        loop {
+            if k = 0 { break }
+            if one.file = file && one.last > n { mov one.last, n }
+            add sizeof(Range), one
+            dec k
+        }
+        mov n, r.n_lines
+        mov n, want
+        inc want
+        imul sizeof(ByLine), want
+        mov heap_alloc(want), p
+        if p = 0 {
+            mov -ENOMEM, e
+            return
+        }
+        mov p as *ByLine, r.lines
+        mov r.lines, line
+        mov 0, k
+        loop {
+            mov 0, line.all
+            mov 0, line.linux
+            mov -1, line.a_func
+            mov -1, line.a_loop
+            mov 0, line.bytes
+            mov 0, line.size
+            add sizeof(ByLine), line
+            inc k
+            cmp n, k
+        } jle
+        # The ranges of a line are one line here.
+        mov r.map, m
+        mov m.lines.at, one
+        mov m.lines.n, k
+        loop {
+            if k = 0 { break }
+            if one.file = file {
+                mov one.first, x
+                imul sizeof(ByLine), x
+                mov r.lines, line
+                add x, line
+                mov one.all, x
+                add x, line.all
+                mov one.linux, x
+                add x, line.linux
+            }
+            add sizeof(Range), one
+            dec k
+        }
+        mov m.funcs.at, one
+        mov 0, k
+        loop {
+            if k = m.funcs.n { break }
+            if one.file = file {
+                mov one.first, x
+                imul sizeof(ByLine), x
+                mov r.lines, line
+                add x, line
+                mov k, line.a_func
+            }
+            add sizeof(Range), one
+            inc k
+        }
+        mov m.loops.at, one
+        mov 0, k
+        loop {
+            if k = m.loops.n { break }
+            if one.file = file {
+                mov one.first, x
+                imul sizeof(ByLine), x
+                mov r.lines, line
+                add x, line
+                if line.a_loop < 0 { mov k, line.a_loop }
+            }
+            add sizeof(Range), one
+            inc k
+        }
+        if r.changed = 0 {
+            mov r.source, at
+            mov r.lines, line
+            mov 1, k
+            loop {
+                if k > n { break }
+                add sizeof(ByLine), line
+                mov at, line.bytes
+                mov 0, x
+                loop {
+                    mov at[0], c
+                    if c = '\n' || c = 0 { break }
+                    add 1, at
+                    inc x
+                }
+                mov x, line.size
+                if c = '\n' { add 1, at }
+                inc k
+            }
+        }
+        mov 0, e
+    }
+}
+
+function next_func {
+    regs  rcx i    : i64
+          r8  one  : reads *Range
+          r9  best : i64
+          r10 n    : i64
+          r11 m    : reads *Map
+          r11 many : i64
+
+    mov r.map, m
+    mov m.funcs.at, one
+    mov m.funcs.n, many
+    mov -1, k
+    mov 0, best
+    mov 0, i
+    loop {
+        if i = many { break }
+        if one.file = number {
+            mov one.all, n
+            if n < last || (n = last && i > after) {
+                if n > best {
+                    mov n, best
+                    mov i, k
+                }
+            }
+        }
+        add sizeof(Range), one
+        inc i
+    }
+}
+
+function one_file {
+    regs  r12 file  : i64
+          r13 last  : i64
+          r14 after : i64
+          r15 one   : reads *Range
+          rdi x     : i64
+          rsi y     : i64
+          rdx z     : i64
+          rsi b     : *StrBuf
+          rsi s     : reads *u8
+          rax m     : reads *Map
+          rax yes   : i64
+
+    preserve r12-r15 {
+        mov number, file
+        mov read_source(r, number), e
+        if e < 0 { return }
+        mov file, x
+        mov fill_lines(r, x), e
+        if e < 0 { return }
+        mov file, x
+        call file_count(r, x)
+        mov r.f_all, x
+        mov r.f_linux, y
+        call shares(r, x, y, 0)
+        call blanks(r, AT_FILE)
+        mov file, x
+        lea r.out, b
+        call file_name(r, x, b, 0)
+        if r.changed != 0 { call say_text(r, "  (changed since the build)") }
+        call say_text(r, "\n")
+        if r.whole != 0 {
+            mov r.n_lines, y
+            call some_lines(r, 1, y)
+        } else {
+            mov r.total, last
+            inc last
+            mov -1, after
+            loop {
+                mov file, x
+                mov last, y
+                mov after, z
+                mov next_func(r, x, y, z), after
+                if after < 0 { break }
+                mov after, x
+                imul sizeof(Range), x
+                mov r.map, m
+                mov m.funcs.at, one
+                add x, one
+                mov one.all, last
+                mov last, x
+                mov is_part(r, x, FUNC_PART), yes
+                if yes = 0 { break }
+                mov one.all, x
+                mov one.linux, y
+                call shares(r, x, y, 0)
+                call blanks(r, AT_FUNC)
+                mov one.name, s
+                call say_text(r, s)
+                call say_text(r, "\n")
+                mov one.first, x
+                mov one.last, y
+                call some_lines(r, x, y)
+            }
+        }
+        call drop_file(r)
+        mov 0, e
+    }
+}
+
+function loops_from {
+    regs  r12 one  : reads *Range
+          r13 k0   : i64
+          r14 to   : u64
+          r15 line : i64
+          rdi x    : i64
+          rsi y    : i64
+          rsi s    : reads *u8
+          rax m    : reads *Map
+          rax yes  : i64
+
+    preserve r12-r15 {
+        mov k, k0
+        mov r.map, m
+        mov m.loops.at, one
+        imul sizeof(Range), k
+        add k, one
+        mov one.to, to
+        mov one.first, line
+        loop {
+            if one.first = line {
+                mov r.whole, yes
+                if yes = 0 {
+                    mov one.all, x
+                    mov is_part(r, x, LINE_PART), yes
+                }
+                if yes != 0 {
+                    mov one.all, x
+                    mov one.linux, y
+                    call shares(r, x, y, 0)
+                    call blanks(r, AT_LOOP)
+                    call say_text(r, "loop ")
+                    mov one.own, s
+                    if s = 0 { mov one.name, s }
+                    call say_text(r, s)
+                    call say_text(r, "\n")
+                }
+            }
+            # Others of this line are inside the first.
+            inc k0
+            mov r.map, m
+            if k0 = m.loops.n { break }
+            add sizeof(Range), one
+            if one.from >= to { break }
+        }
+    }
+}
+
+function some_lines {
+    regs  r12 line   : reads *ByLine
+          r13 k      : i64
+          r14 end    : i64             # the last one with a share
+          r15 before : i64             # the one with a share before this, if none was left out yet
+          rbp to     : i64
+          rax yes    : i64
+          rax m      : reads *Map
+          rcx f      : reads *Range
+          rdi x      : i64
+          rsi y      : i64
+          rsi s      : reads *u8
+          rdx n      : i64
+
+    preserve rbp, r12-r15 {
+        mov first, k
+        mov last, to
+        # Nothing is left out between two lines when the second one is not there.
+        mov last, end
+        mov end, x
+        imul sizeof(ByLine), x
+        mov r.lines, line
+        add x, line
+        loop {
+            if end < k { break }
+            mov line.all, x
+            mov is_part(r, x, LINE_PART), yes
+            if yes != 0 { break }
+            sub sizeof(ByLine), line
+            dec end
+        }
+        mov k, x
+        imul sizeof(ByLine), x
+        mov r.lines, line
+        add x, line
+        mov 0, before
+        loop {
+            if k > to { break }
+            if r.whole != 0 && line.a_func >= 0 {
+                mov line.a_func, x
+                imul sizeof(Range), x
+                mov r.map, m
+                mov m.funcs.at, f
+                add x, f
+                mov f.all, x
+                mov f.linux, y
+                call shares(r, x, y, 0)
+                call blanks(r, AT_FUNC)
+                mov line.a_func, x
+                imul sizeof(Range), x
+                mov r.map, m
+                mov m.funcs.at, f
+                add x, f
+                mov f.name, s
+                call say_text(r, s)
+                call say_text(r, "\n")
+            }
+            if line.a_loop >= 0 {
+                if k <= end { mov say_gap(r, before, k), before }
+                mov line.a_loop, x
+                call loops_from(r, x)
+            }
+            mov line.all, x
+            mov is_part(r, x, LINE_PART), yes
+            if yes != 0 { mov say_gap(r, before, k), before }
+            if has_line(r, line) != 0 {
+                mov line.all, x
+                mov line.linux, y
+                call shares(r, x, y, 0)
+                mov k, x
+                call put_right(r, x, 8)
+                if line.size > 0 {
+                    call blanks(r, 2)
+                    mov line.bytes, s
+                    mov line.size, n
+                    call say_bytes(r, s, n)
+                }
+                call say_text(r, "\n")
+                mov k, before
+            }
+            add sizeof(ByLine), line
+            inc k
+        }
+    }
+}
+
+function say_gap {
+    mov before, b0
+    if r.whole != 0 || before = 0 { return }
+    inc before
+    if before >= k { return }
+    call blanks(r, 16)
+    call say_text(r, "     ...\n")
+    mov 0, b0
+}
+
+function has_line {
+    regs  rdi x : i64
+
+    mov 1, yes
+    if r.whole != 0 && r.changed = 0 { return }
+    mov line.all, x
+    mov is_part(r, x, LINE_PART), yes
+}
+
+# ---- what has no line ----
+function the_rest {
+    regs  r12 last  : i64
+          r13 after : i64
+          r14 k     : i64
+          r15 found : i64
+          rbp one   : *Other
+          rbp f     : reads *Range
+          rax m     : reads *Map
+          rax n     : i64
+          rax yes   : i64
+          rcx best  : i64
+          rdi x     : i64
+          rsi y     : i64
+          rdx force : i64
+          rdi p     : reads *u8
+          rax base  : reads *u8
+          rsi s     : reads *u8
+    stack many  : i64
+          all   : i64
+          linux : i64
+
+    preserve rbp, r12-r15 {
+        # Time of Linux's own, and the routine of --check, stand among what is outside.
+        mov other_room(r), e
+        if e < 0 { return }
+        mov r.n_others, x
+        imul sizeof(Other), x
+        mov r.others, one
+        add x, one
+        mov r.no_line, x
+        mov x, one.all
+        mov x, one.linux
+        mov 0, one.path
+        lea t_linux, s
+        mov s, one.title
+        inc r.n_others
+        mov r.map, m
+        mov m.funcs.n, k
+        mov m.funcs.at, f
+        mov 0, last
+        mov 0, after
+        mov 0, many
+        mov 0, all
+        mov 0, linux
+        loop {
+            if k = 0 { break }
+            mov f.all, x
+            if f.file = 0 {
+                add x, last
+                add f.linux, after
+            } else if x > 0 {
+                mov is_part(r, x, FUNC_PART), yes
+                if yes = 0 {
+                    inc many
+                    mov f.all, x
+                    add x, all
+                    mov f.linux, x
+                    add x, linux
+                }
+            }
+            add sizeof(Range), f
+            dec k
+        }
+        mov other_room(r), e
+        if e < 0 { return }
+        mov r.n_others, x
+        imul sizeof(Other), x
+        mov r.others, one
+        add x, one
+        mov last, one.all
+        mov after, one.linux
+        mov 0, one.path
+        lea t_check, s
+        mov s, one.title
+        inc r.n_others
+
+        mov r.total, last
+        inc last
+        mov -1, after
+        loop {
+            mov 0, best
+            mov -1, found
+            mov 0, k
+            mov r.others, one
+            loop {
+                if k = r.n_others { break }
+                mov one.all, n
+                if n < last || (n = last && k > after) {
+                    if n > best {
+                        mov n, best
+                        mov k, found
+                    }
+                }
+                add sizeof(Other), one
+                inc k
+            }
+            if found < 0 { break }
+            mov best, last
+            mov found, after
+            mov found, x
+            imul sizeof(Other), x
+            mov r.others, one
+            add x, one
+            mov 0, force
+            mov r.n_others, x
+            dec x
+            if found = x { mov 1, force }          # a test of --check, however rare
+            mov one.all, x
+            mov is_part(r, x, LINE_PART), yes
+            if yes != 0 || force != 0 {
+                mov one.all, x
+                mov one.linux, y
+                call shares(r, x, y, force)
+                call blanks(r, AT_FUNC)
+                mov one.title, s
+                if s = 0 {
+                    mov one.path, p
+                    if p = 0 {
+                        lea t_outside, s
+                    } else {
+                        mov path_base(p), base
+                        mov base, s
+                    }
+                }
+                call say_text(r, s)
+                call say_text(r, "\n")
+            }
+        }
+        if r.whole = 0 && many > 0 {
+            mov all, x
+            mov linux, y
+            call shares(r, x, y, 1)
+            call blanks(r, AT_FUNC)
+            mov many, y
+            call put_i64(r, y)
+            if many = 1 {
+                call say_text(r, " more function, below 1%: jp10 time --all shows it\n")
+            } else {
+                call say_text(r, " more functions, each below 1%: jp10 time --all shows them\n")
+            }
+        }
+        mov 0, e
+    }
+}

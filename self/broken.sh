@@ -43,13 +43,81 @@ export TMPDIR=self/scratch
 # is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, trap self/ttest.sh, elseif
 # self/etest.sh, calltest self/qtest.sh, notes self/ntest.sh, ask self/ktest.sh, upgrade
 # self/gtest.sh, deep self/xtest.sh, lists self/stest.sh, loud self/wtest.sh,
-# wasc self/otest.sh, samples self/ztest.sh, and readmap self/maptest.sh.  guard:PART is that part of self/jtest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
-# self/scan.j10, self/users.j10, self/guard.j10, self/samples.j10, self/readmap.j10 or
+# wasc self/otest.sh, samples self/ztest.sh, readmap self/maptest.sh,
+# and report self/reptest.sh.  guard:PART is that part of self/jtest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
+# self/scan.j10, self/users.j10, self/guard.j10, self/samples.j10, self/readmap.j10, self/report.j10 or
 # self/header.j10.
 #
 # No row may name send_signal: a copy in which that function is broken could send a signal
 # to every process there is.  fit refuses one, and "run" too.
 rows() {
+    # The report of jp10 time
+    row report is_part 'if count >= r.total && count > 0 { mov 1, yes }' 'if count > r.total && count > 0 { mov 1, yes }'
+    row report is_part 'if count >= r.total && count > 0 { mov 1, yes }' 'mov 1, yes'
+    row report file_count 'if x >= r.total { mov 1, r.f_shown }' 'mov 1, r.f_shown'
+    row report file_count 'if x >= r.total { mov 1, r.f_shown }' 'if x > r.total { mov 1, r.f_shown }'
+    row report file_count 'if one.file = number {' 'if one.file >= number {'
+    row report file_count 'if r.whole != 0 { mov 1, r.f_shown }' ''
+    row report one_file 'mov is_part(r, x, FUNC_PART), yes' 'mov is_part(r, x, LINE_PART), yes'
+    row report one_file 'if yes = 0 { break }' ''
+    row report all_files 'if n = last && k <= which { continue }' ''
+    row report all_files 'if n = last && k <= which { continue }' 'if n = last { continue }'
+    row report all_files 'if n > best {' 'if n >= best {'
+    row report next_func 'if n < last || (n = last && i > after) {' 'if n < last {'
+    row report next_func 'if n > best {' 'if n >= best {'
+    row report next_func 'if one.file = number {' 'if one.file != 0 {'
+    row report share 'sar 1, by' 'mov 0, by'
+    row report share 'call put_right(r, whole, 3)' 'call put_i64(r, whole)'
+    row report shares 'if yes != 0 && r.hidden = 0 {' 'if yes != 0 {'
+    row report shares 'mov is_part(r, x, LINE_PART), yes' 'mov 1, yes'
+    row report shares 'if yes = 0 { mov is_part(r, all, LINE_PART), yes }' 'mov is_part(r, all, LINE_PART), yes'
+    row report seconds 'add 5000000, v' ''
+    row report seconds 'call say_text(r, "0")' ''
+    row report put_right 'dec left' ''
+    row report first_line 'if n = 0 { sub 4, long }' 'sub 4, long'
+    row report first_line 'if long > 4 {' 'if long >= 4 {'
+    row report first_line 'add n, name' ''
+    row report first_line 'if r.clock = 0 {' 'if 0 = 0 {'
+    row report what_to_know 'and IS_CHECK, b' ''
+    row report what_to_know 'and IS_TEST, b' ''
+    row report what_to_know 'if r.total < TOO_FEW {' 'if r.total <= TOO_FEW {'
+    row report what_to_know 'if r.lost != 0 {' 'if r.lost > 1 {'
+    row report write_report 'if r.hidden = 0 {' 'if 0 = 0 {'
+    row report write_report 'if r.total > 0 {' 'if r.total >= 0 {'
+    row report write_report 'call sum_loops(m)' ''
+    row report add_all 'mov r.no_line, n' 'mov 0, n'
+    row report add_all 'add o.all, n' ''
+    row report add_sample 'add linux, one.linux' ''
+    row report add_sample 'if c = 0 { break }' ''
+    row report file_name 'add st, path' ''
+    row report file_name 'mov strbuf_add_bytes(b, s, n), st' 'mov 0, st'
+    row report read_source 'if long = one.size {' 'if 0 = 0 {'
+    row report read_source 'if h = one.sum { mov 0, r.changed }' 'mov 0, r.changed'
+    row report fill_lines 'add x, line.all' 'mov x, line.all'
+    row report fill_lines 'add x, line.linux' 'mov x, line.linux'
+    row report fill_lines 'if line.a_loop < 0 { mov k, line.a_loop }' 'mov k, line.a_loop'
+    row report loops_from 'if one.first = line {' 'if 0 = 0 {'
+    row report loops_from 'mov is_part(r, x, LINE_PART), yes' 'mov 1, yes'
+    row report loops_from 'if one.from >= to { break }' 'break'
+    row report loops_from 'if s = 0 { mov one.name, s }' 'mov one.name, s'
+    row report say_gap 'if before >= k { return }' ''
+    row report say_gap 'if r.whole != 0 || before = 0 { return }' 'if r.whole != 0 { return }'
+    row report say_gap 'if r.whole != 0 || before = 0 { return }' 'if before = 0 { return }'
+    row report say_gap 'mov 0, b0' ''
+    row report some_lines 'if k <= end { mov say_gap(r, before, k), before }' ''
+    row report some_lines 'if k <= end { mov say_gap(r, before, k), before }' 'mov say_gap(r, before, k), before'
+    row report has_line 'if r.whole != 0 && r.changed = 0 { return }' 'if r.whole != 0 { return }'
+    row report the_rest 'if n < last || (n = last && k > after) {' 'if n < last {'
+    row report the_rest 'mov is_part(r, x, LINE_PART), yes' 'mov 1, yes'
+    row report the_rest 'if found = x { mov 1, force }          # a test of --check, however rare' ''
+    row report the_rest 'mov x, one.linux' ''
+    row report the_rest 'if many = 1 {' 'if many = 0 {'
+    row report the_rest 'if r.whole = 0 && many > 0 {' 'if many > 0 {'
+    row report write_report 'if r.no_room != 0 { return }' ''
+    row report write_report 'mov eprint_end() as i64, e' 'call eprint_end() ~~ mov 0, e'
+    row report say_bytes 'if st < 0 { mov 1, r.no_room }' ''
+    row report say_text 'if st < 0 { mov 1, r.no_room }' ''
+    row report read_source 'if e = -ENOMEM { return }' ''
     # The line map, read for jp10 time
     row readmap last_from "if one.from <= at {" "if one.from < at {"
     row readmap last_from "mov l.n, high" "mov l.n, high ~~ dec high"
@@ -1108,7 +1176,7 @@ agree() {
     SPENT=$PWD/$3/spent
     export STOPPED SPENT
     rm -f "$STOPPED" "$SPENT"
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ] || [ "$2" = loud ] || [ "$2" = wasc ] || [ "$2" = samples ] || [ "$2" = readmap ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ] || [ "$2" = loud ] || [ "$2" = wasc ] || [ "$2" = samples ] || [ "$2" = readmap ] || [ "$2" = report ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
@@ -1127,6 +1195,7 @@ agree() {
         [ "$2" != wasc ] || t=self/otest.sh
         [ "$2" != samples ] || t=self/ztest.sh
         [ "$2" != readmap ] || t=self/maptest.sh
+        [ "$2" != report ] || t=self/reptest.sh
         # Only self/ttest.sh and self/gtest.sh read JP10_PART here.
         DTEST_FIRST=1 JP10_PART="0 24" timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
@@ -1170,7 +1239,7 @@ agree() {
     cmp -s "$3/c.s" "$3/j.s"
 }
 
-files="self/check.j10 self/guard.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/samples.j10 self/readmap.j10 self/first.sh"
+files="self/check.j10 self/guard.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/samples.j10 self/readmap.j10 self/report.j10 self/first.sh"
 
 if [ "${1:-}" = fit ]; then
     if [ -n "${2:-}" ]; then
@@ -1198,7 +1267,7 @@ if [ "${1:-}" = fit ]; then
                 why = ""
                 if (func_of[i] == "send_signal") why = "no copy may have that one broken"
                 else if (test[i] ~ /^(152:)?guard:/) { if (!(name in part)) why = "self/jtest.sh has no part " name }
-                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|first|samples|readmap)$/ && (getline line < t) < 0) why = "there is no test " t
+                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|first|samples|readmap|report)$/ && (getline line < t) < 0) why = "there is no test " t
                 if (why != "") ;
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if ((name == "first") != (func_of[i] in in_sh)) why = "the test first is for self/first.sh, and no other is"
