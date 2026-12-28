@@ -1,0 +1,7 @@
+# jp10 removes its folder only when there is no file in it.
+file common.c
+old
+        remove_files(folder);
+new
+        (void)remove_files;
+end

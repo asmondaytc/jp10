@@ -1110,6 +1110,16 @@ GasPlace gas_place(const Lowered *low, int n)
     return at;
 }
 
+static void list_line(FILE *f, const OutLine *l)
+{
+    if (l->is_label)
+        fprintf(f, "            %s:\n", l->op);
+    else if (l->args[0] == '\0')
+        fprintf(f, "                %s\n", l->op);
+    else
+        fprintf(f, "                %-8s %s\n", l->op, l->args);
+}
+
 void write_listing(FILE *f, const Lowered *low, const Source *src)
 {
     Output out = build_output(low, 0, NULL);
@@ -1135,16 +1145,8 @@ void write_listing(FILE *f, const Lowered *low, const Source *src)
     for (line = 1; line <= src->nlines; line++) {
         fprintf(f, "%4d  %s\n", line, src->lines[line - 1]);
 
-        for (i = first[line]; i >= 0; i = next[i]) {
-            const OutLine *l = &out.lines[i];
-
-            if (l->is_label)
-                fprintf(f, "            %s:\n", l->op);
-            else if (l->args[0] == '\0')
-                fprintf(f, "                %s\n", l->op);
-            else
-                fprintf(f, "                %-8s %s\n", l->op, l->args);
-        }
+        for (i = first[line]; i >= 0; i = next[i])
+            list_line(f, &out.lines[i]);
     }
 
     free(first);
@@ -1155,6 +1157,6 @@ void write_listing(FILE *f, const Lowered *low, const Source *src)
         const OutLine *l = &out.lines[i];
 
         if (l->tag == 0 && !l->hidden)
-            fprintf(f, "                %-8s %s\n", l->op, l->args);
+            list_line(f, l);
     }
 }

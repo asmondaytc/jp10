@@ -1,0 +1,16 @@
+# jp10 starts rm to remove its folder, so the folder stays when Linux refuses a process.
+file common.c
+old
+    if (folder >= 0) {
+        remove_files(folder);
+        close(folder);
+    }
+    rmdir(dir);
+new
+    close(folder);
+    if (fork() == 0) {
+        execl("/bin/rm", "rm", "-rf", "--", dir, (char *)NULL);
+        _exit(127);
+    }
+    wait(NULL);
+end

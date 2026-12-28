@@ -4,8 +4,8 @@
 ##  Changes, newest first
 ##  2026-12-26  error_text
 ##      was: "Unknown error" for 41 to 87, 94, 96, 102, 108, 109, 112 and 116
-##      to 133.
-##      now: C's words for every error from 1 to 133, but for 41 and 58, which
+##      to 134.
+##      now: C's words for every error from 1 to 134, but for 41 and 58, which
 ##      C has none for.
 ##      fix: a program that looked for "Unknown error" to find one of those has
 ##      to look at the number.
@@ -52,7 +52,7 @@ const   public KIND_FILE    = 1        # a regular file
         PATH_MAX     = 4096            # Linux takes a path of fewer bytes than this
         MAX_DEPTH    = 512             # deeper folders are not entered, as nasmkit
         DENTS        = 32768           # bytes asked of getdents64 at a time
-        NERRORS      = 133
+        NERRORS      = 134
 
 struct  Stat {                         # Linux's struct stat on x86-64, 144 bytes
             dev:      u64
@@ -107,7 +107,7 @@ struct  Stat {                         # Linux's struct stat on x86-64, 144 byte
             state:   i32               # 0: the root comes next; 1: walking; 2: ended
         }
 
-        # C's words for the errors 1 to 133, in their order; it has none for 41 and 58
+        # C's words for the errors 1 to 134, in their order; it has none for 41 and 58
 data    words : reads *u8[NERRORS] = {
             "Operation not permitted", "No such file or directory", "No such process",
             "Interrupted system call", "Input/output error",
@@ -165,7 +165,8 @@ data    words : reads *u8[NERRORS] = {
             "No medium found", "Wrong medium type", "Operation canceled",
             "Required key not available", "Key has expired", "Key has been revoked",
             "Key was rejected by service", "Owner died", "State not recoverable",
-            "Operation not possible due to RF-kill", "Memory page has hardware error" }
+            "Operation not possible due to RF-kill", "Memory page has hardware error",
+            "Inappropriate file type or format" }
 
 buffers st    : Stat
         link  : u8[PATH_MAX]           # what a link says

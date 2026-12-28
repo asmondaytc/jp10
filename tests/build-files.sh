@@ -262,6 +262,27 @@ fi
 PATH=$SYSTEM_PATH
 rm -rf "$D/fake"
 
+# no_process ARGUMENTS...: Linux refuses jp10 every process, so it can start no rm either
+no_process() {
+    strace -o "$D/trace" -e trace=process -e inject=fork,vfork,clone,clone3:error=EAGAIN "$JP10" "$@" > "$D/said" 2>&1
+    status=$?
+    left=$(ls -A "$D/tmp")
+    if [ $status = 1 ] && [ -z "$left" ] && grep -q INJECTED "$D/trace"; then
+        pass "jp10 $what that Linux refuses a process leaves nothing behind"
+    else
+        fail "jp10 $what that Linux refuses a process leaves nothing behind" "status $status" "left: $left" "$(head -3 "$D/said")"
+        rm -rf "$D"/tmp/jp10-*
+    fi
+}
+if command -v strace > /dev/null 2>&1; then
+    what=learn no_process learn "$D/part/one.c"
+    what=header no_process header ctypes ctype.h
+    what="header --again" no_process header --again "$D/part/ctypes.j10"
+    what=users no_process users print "$D/part"
+else
+    echo "skip strace jp10 learn, header and users that Linux refuses a process"
+fi
+
 # taken WHAT: plain is a file jp10 did not make
 taken() {
     cp -p "$D/plain" "$D/mine"

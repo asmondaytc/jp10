@@ -1,0 +1,2 @@
+tests/errors/parse_js.j10:19: error: js is not part of JP10
+    To test for a number below 0, write cmp 0, n and then jl, or if n < 0.

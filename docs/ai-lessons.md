@@ -214,7 +214,7 @@ test n, n
 jns { call print("below 0\n") }
 ```
 
-The error is `jns is not part of JP10`. The advice below it is about leaving loops, and does not fit here.
+The error is `jns is not part of JP10`, and says to write `cmp 0, n` and `jge`, or an `if`.
 
 ```j10
 cmp 0, n
