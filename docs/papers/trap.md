@@ -152,7 +152,7 @@ FILE:LINE: warning: this line can never run
     The lines before it always leave the block: a break, a continue, a return, an exit, a trap or a loop that never ends.
 ```
 
-**Once `ask` is built,** the two about a closing `}` say `in a call or an ask declared returns never`, and `ask exit` where they have `call exit`. The paper on `ask` has them as they are then, with the tests that change.
+**With `ask` the two about a closing `}` stay as they are,** with `call exit`, which is right in every program. The paper on `ask` says so too.
 
 Messages that suggest `call exit(1)`, such as that of a `fit` without its `je`, stay: for most programs it is the better advice.
 

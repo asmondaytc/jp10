@@ -1,8 +1,8 @@
 # jp10 notes
 
-A design paper for 2.0, of December 24, 2026. Both sides are built, the JP10 one behind a switch until the two are compared. The last sections have what was settled while building it, and what Ted decided.
+A design paper for 2.0, of December 24, 2026. It is built, on both sides. The last sections have what was settled while building it, and what Ted decided.
 
-Decided already: after a build there is only a count, `5 notes`. `jp10 notes FILE` lists them, one to a line, as `file:line: kind: name`. There are seven kinds, and two more come with `ask`: functions never called, library functions brought in but unreached, names in `uses` never read, names in `changes` never written, data never read, names in `regs` and `stack` never used, and libraries used but unneeded. It reports only, and changes nothing.
+Decided already: after a build there is only a count, `5 notes`. `jp10 notes FILE` lists them, one to a line, as `file:line: kind: name`. There are seven kinds, and an eighth, `asks never asked`, came with `ask`. The seven: functions never called, library functions brought in but unreached, names in `uses` never read, names in `changes` never written, data never read, names in `regs` and `stack` never used, and libraries used but unneeded. It reports only, and changes nothing.
 
 ```
 $ jp10 build count.j10
@@ -31,7 +31,7 @@ The words are these, to the letter:
 | `name never used` | the name | its line in `regs` or `stack` |
 | `library unneeded` | the library | the `use` line |
 
-**With `ask` come two more.** `asks never asked`, below, stands after `changes never written`. `system call without ask` names a system call that is still made with `call`, `mov`, `return` or a test and no `ask`. Its rules are in the paper on `ask`, and it stands last.
+**With `ask` came one more.** `asks never asked`, below, stands after `changes never written`. A system call made without `ask` is an error and not a note: the program does not pass the check, and `jp10 notes` gives the error, with status 1, and no notes.
 
 **In which files.** The program's file, and every library in the program's folder that it ends up with. The files that come with JP10, in `lib/`, are left out: nobody is to change them because of one program. A `use print` that is not needed is in the program's own file, so it is listed.
 
@@ -155,7 +155,7 @@ A `use` line that could go: none of the library's public names stands anywhere i
 
 - **On standard output,** one line for each note, and nothing else: `FILE:LINE: KIND: NAME`. No heading, no count, no advice. `FILE` is written as in a warning: as given on the command line, and for a library with the folder of the program in front.
 - **The order:** the program's file first, then its libraries in the order the translator has them, each after the libraries it uses. In a file by line. For one line, in the order of the table above; in `changes`, registers before variables, each as written.
-- **Each is listed once,** also when several libraries use the same file. So the same system call without `ask`, twice on one line, is one note.
+- **Each is listed once,** also when several libraries use the same file.
 - **No notes:** nothing is printed. The exit status is 0, with notes or without.
 - **Warnings are not printed.** `jp10 check` has them.
 - **A mistake in the program** gives the message of `jp10 check`, on standard error, status 1, and no notes. All of the program is checked before the first line is printed.
@@ -212,7 +212,7 @@ A block's lines are read for names only as the texts are looked for today: a who
 
 ## With the other features of 2.0
 
-- **`ask`:** it comes after this, and adds its two kinds itself. An old program then has a note for each system call it makes with `call`, until `jp10 upgrade` has changed it.
+- **`ask`:** it came after this, and added its one kind itself. An old program that makes a system call with `call` gets an error, and no notes until `jp10 upgrade` has changed it.
 - **Struct starting values:** a text a field points to is no variable. A variable is read when one of its fields is.
 - **`trap`:** what stands after it on a path is still read as part of the function. A call there counts.
 - **A call inside a test** counts as any call, with its arguments.
