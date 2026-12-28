@@ -2236,6 +2236,72 @@
                 movl     %eax, %ebp
                 call     r_unlinkat
                 movl     %eax, %ebx
+                movq     v4(%rip), %rdi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     v1(%rip), %r10d
+                movq     v6(%rip), %r8
+                movl     $298, %eax
+                syscall
+                movq     v4(%rip), %rdi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     v1(%rip), %r10d
+                movq     v6(%rip), %r8
+                movl     $298, %eax
+                syscall
+                movl     %eax, %ebx
+                movq     v4(%rip), %rdi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     v1(%rip), %r10d
+                movq     v6(%rip), %r8
+                movl     $298, %eax
+                syscall
+                movq     v4(%rip), %rdi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     v1(%rip), %r10d
+                movq     v6(%rip), %r8
+                movl     $298, %eax
+                syscall
+                movl     %eax, d32(%rip)
+                movq     v4(%rip), %rdi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     v1(%rip), %r10d
+                movq     v6(%rip), %r8
+                movl     $298, %eax
+                syscall
+                movl     %eax, box+8(%rip)
+                movq     v4(%rip), %rdi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     v1(%rip), %r10d
+                movq     v6(%rip), %r8
+                movl     $298, %eax
+                syscall
+                movslq   %eax, %r11
+                movq     %r11, (%rsp)
+                movq     v4(%rip), %rdi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     v1(%rip), %r10d
+                movq     v6(%rip), %r8
+                movl     $298, %eax
+                syscall
+                movslq   %eax, %rdx
+                movq     %rdx, d64(%rip)
+                movq     v4(%rip), %rdi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     v1(%rip), %r10d
+                movq     v6(%rip), %r8
+                movl     $298, %eax
+                syscall
+                movl     %eax, %ebp
+                call     r_perf_event_open
+                movl     %eax, %ebx
                 movl     $1, %edi
                 movl     $231, %eax
                 syscall
@@ -2829,4 +2895,19 @@
                 ret
                 .cfi_endproc
                 .size    r_unlinkat, .-r_unlinkat
+                .text
+                .type    r_perf_event_open, @function
+            r_perf_event_open:
+                .cfi_startproc
+                movq     v4(%rip), %rdi
+                movl     v1(%rip), %esi
+                movl     $3, %edx
+                movl     v1(%rip), %r10d
+                movq     v6(%rip), %r8
+                movl     $298, %eax
+                syscall
+            .Lr_perf_event_open_exit:
+                ret
+                .cfi_endproc
+                .size    r_perf_event_open, .-r_perf_event_open
                 .section .note.GNU-stack,"",@progbits

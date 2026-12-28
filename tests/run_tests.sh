@@ -7720,7 +7720,7 @@ section_37() {
 
 ask_parts="same:every system call but exit, by ask in every place it may stand, has the instructions 1.4 wrote for call, in all four builds
 runs:a program that asks for files, a pipe, a child and a socket; and ask and asks are still names, in all four builds
-newer:access, kill, setpgid, prctl, mkdir and unlinkat do what they say, and are refused as Linux refuses them, in all four builds
+newer:access, kill, setpgid, prctl, mkdir, unlinkat and perf_event_open do what they say, and are refused as Linux refuses them, in all four builds
 names:a program and a library may name a function as any system call but exit, and ask still means the kernel
 exit:call exit ends a program with C and one without, and ask exit is refused where C would lose what it holds
 old:a system call without ask is refused, in a program and in a library, wherever it stands and from every command

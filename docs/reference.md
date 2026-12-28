@@ -506,6 +506,7 @@ A system call written the old way, `call write(...)`, is an error, and `jp10 upg
 | `clock_gettime(clock, time)` | `i32`. Seconds in `time[0]`, nanoseconds in `time[1]`; clock 1 never goes back |
 | `rt_sigprocmask(how, set, old, size)` | `i32`. Holds signals back: a set is one `u64`, bit N - 1 for signal N, and `size` is 8 |
 | `signalfd4(fd, set, size, flags)` | `i32`: a file that gives the signals held back, for `poll`. C calls it `signalfd` |
+| `perf_event_open(attr, pid, cpu, group, flags)` | `i32`: a file that counts what a process does, or takes samples of it, as Linux's `perf_event_attr` in `attr` says. -1 or -13 when Linux does not allow it to a user |
 | `exit_group(status)` | Never returns. In a program that uses C, `exit` is C’s, and this one is not |
 
 Failure is a negative error number. Each one destroys `rax`, `rcx` and `r11`, plus the argument registers it loads. The flags for `open` are `O_RDONLY`, `O_WRONLY`, `O_RDWR` and `O_APPEND`; for `mmap`, `PROT_NONE`, `PROT_READ`, `PROT_WRITE`, `MAP_PRIVATE` and `MAP_ANONYMOUS`.

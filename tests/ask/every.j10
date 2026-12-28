@@ -255,6 +255,11 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
         asks    unlinkat
+    r_perf_event_open()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    perf_event_open
 
 code
 function start {
@@ -731,6 +736,16 @@ function start {
     mov again, d64
     mov ask unlinkat(v1, v2, 3) as u32, us
     mov r_unlinkat(), s
+    ask perf_event_open(v4, v1, 3, v1, v6)
+    mov ask perf_event_open(v4, v1, 3, v1, v6), s
+    mov ask perf_event_open(v4, v1, 3, v1, v6), _
+    mov ask perf_event_open(v4, v1, 3, v1, v6), d32
+    mov ask perf_event_open(v4, v1, 3, v1, v6), box.s
+    mov ask perf_event_open(v4, v1, 3, v1, v6), here
+    mov ask perf_event_open(v4, v1, 3, v1, v6), again
+    mov again, d64
+    mov ask perf_event_open(v4, v1, 3, v1, v6) as u32, us
+    mov r_perf_event_open(), s
     ask exit_group(1)
 }
 function r_write { return ask write(1, v2, 3) }
@@ -780,3 +795,4 @@ function r_setpgid { return ask setpgid(1, v1) }
 function r_prctl { return ask prctl(v1, v6, v6, 4, v6) }
 function r_mkdir { return ask mkdir(v2, 2) }
 function r_unlinkat { return ask unlinkat(v1, v2, 3) }
+function r_perf_event_open { return ask perf_event_open(v4, v1, 3, v1, v6) }

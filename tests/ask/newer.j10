@@ -1,21 +1,35 @@
-# The six system calls of 2.0, each done and each refused: access, kill, setpgid,
-# prctl, mkdir and unlinkat.  It works in the current folder, prints nothing, and
-# ends with the number of the check that is wrong, or 0.  (Section 37 of
-# tests/run_tests.sh)
+# The seven system calls of 2.0, each done and each refused: access, kill, setpgid,
+# prctl, mkdir, unlinkat and perf_event_open.  It works in the current folder,
+# prints nothing, and ends with the number of the check that is wrong, or 0.
+# (Section 37 of tests/run_tests.sh)
+#
+# Linux may refuse perf_event_open altogether, as perf_event_paranoid or a
+# container has it.  Then that it was refused so is all there is to check.
 program newer
 
 const   AT_FDCWD     = -100
         AT_REMOVEDIR = 0x200
         PDEATHSIG    = 1               # prctl: the signal when the parent ends
         NO_NEW_PRIVS = 38              # prctl: b, c and d have to be 0
+        CLOEXEC      = 8               # perf_event_open: closed at an execve
+        F_GETFD      = 1
+        EPERM        = 1
         ENOENT       = 2
         ESRCH        = 3
+        EBADF        = 9
+        EACCES       = 13
         EEXIST       = 17
         ENOTDIR      = 20
         EINVAL       = 22
         ENOTEMPTY    = 39
 
+# the start of Linux's perf_event_attr, in its size of 96 bytes
+struct  Attr { kind: u32, size: u32, config: u64, rest: u64[3], bits: u64, more: u64[6] }
+
 data    status : i32[1] = { 0 }
+        # software, the time this process ran; not in the kernel (0x20), nor under it (0x40)
+        attr   : Attr = { kind = 1, size = sizeof(Attr), config = 1, bits = 0x60 }
+        ran    : u64 = 0
 
 functions
     start()
@@ -31,6 +45,10 @@ function start {
     regs  rbx child : i32
           rbp group : i32
           r12 got   : i32
+          r13 a     : *u8
+          r14 more  : i64
+          rax ap    : *Attr
+          rsi rp    : *u64
 
     # folders and files
     mov ask mkdir("made", 0x1C0), got
@@ -103,5 +121,32 @@ function start {
     call want(34, got, -EINVAL)
     mov ask prctl(NO_NEW_PRIVS, 1, 0, 0, 0), got
     call want(35, got, 0)
+
+    # a counter of this process, unless Linux lets nobody have one
+    lea attr, ap
+    mov ap as *u8, a
+    mov ask perf_event_open(a, 0, -1, -1, CLOEXEC), child
+    if child = -EPERM || child = -EACCES { call exit(0) }
+    if child < 0 { call exit(40) }
+    mov ask fcntl(child, F_GETFD, 0), got       # the flag was read
+    call want(41, got, 1)
+    loop {                                      # it counts
+        lea ran, rp
+        mov ask read(child, rp as *u8, 8), more
+        if more != 8 { call exit(42) }
+        cmp 0, ran
+    } je
+    mov ask perf_event_open(a, 0, -1, child, 0), group      # in the first one's group
+    if group < 0 { call exit(43) }
+    mov ask fcntl(group, F_GETFD, 0), got
+    call want(44, got, 0)
+    mov ask perf_event_open(a, 0, -1, 999, 0), got          # a group that is no file
+    call want(45, got, -EBADF)
+    mov ask perf_event_open(a, 0x7FFFFFFF, -1, -1, 0), got  # no process
+    call want(46, got, -ESRCH)
+    mov ask perf_event_open(a, -1, -1, -1, 0), got          # every process on every processor
+    call want(47, got, -EINVAL)
+    mov ask perf_event_open(a, 0, -1, -1, 0x100), got       # no such flag
+    call want(48, got, -EINVAL)
     call exit(0)
 }
