@@ -43,13 +43,67 @@ export TMPDIR=self/scratch
 # is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, trap self/ttest.sh, elseif
 # self/etest.sh, calltest self/qtest.sh, notes self/ntest.sh, ask self/ktest.sh, upgrade
 # self/gtest.sh, deep self/xtest.sh, lists self/stest.sh, loud self/wtest.sh,
-# wasc self/otest.sh, and samples self/ztest.sh.  guard:PART is that part of self/jtest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
-# self/scan.j10, self/users.j10, self/guard.j10, self/samples.j10 or
+# wasc self/otest.sh, samples self/ztest.sh, and readmap self/maptest.sh.  guard:PART is that part of self/jtest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
+# self/scan.j10, self/users.j10, self/guard.j10, self/samples.j10, self/readmap.j10 or
 # self/header.j10.
 #
 # No row may name send_signal: a copy in which that function is broken could send a signal
 # to every process there is.  fit refuses one, and "run" too.
 rows() {
+    # The line map, read for jp10 time
+    row readmap last_from "if one.from <= at {" "if one.from < at {"
+    row readmap last_from "mov l.n, high" "mov l.n, high ~~ dec high"
+    row readmap last_from "mov 0, low" "mov 1, low"
+    row readmap line_of "if at >= one.to { mov -1, k }" "if at > one.to { mov -1, k }"
+    row readmap line_of "if at >= one.to { mov -1, k }" ""
+    row readmap func_of "if at >= one.to { mov -1, k }" "if at > one.to { mov -1, k }"
+    row readmap loop_of "if at < one.to { return }" "if at <= one.to { return }"
+    row readmap loop_of "mov one.up, k" "mov -1, k"
+    row readmap count_at "mov m.loops.at, one @@ mov m.lines.at, one" "mov m.lines.at, one @@ mov m.loops.at, one"
+    row readmap sum_loops "add n, around.all" ""
+    row readmap sum_loops "add n, around.linux" ""
+    row readmap in_order "if from >= to {" "if from > to {"
+    row readmap in_order "if from >= before.to { mov 1, yes }" "mov 1, yes"
+    row readmap in_order "if from >= before.to { mov 1, yes }" "if from >= before.from { mov 1, yes }"
+    row readmap in_order "if from >= before.to { mov 1, yes }" "if from > before.to { mov 1, yes }"
+    row readmap in_order "if from < before.from {" "if from <= before.from {"
+    row readmap in_order "if from < before.from {" "if 1 = 0 {"
+    row readmap in_order "if from < before.to { break }" "if from <= before.to { break }"
+    row readmap in_order "mov k, one.up" ""
+    row readmap in_order "if to <= before.to { mov 1, yes }" "mov 1, yes"
+    row readmap in_order "if to <= before.to { mov 1, yes }" "if to < before.to { mov 1, yes }"
+    row readmap take_range "if n > m.n_files || m.entries < 0 { mov 1, wrong }" "if m.entries < 0 { mov 1, wrong }"
+    row readmap take_range "if n > m.n_files || m.entries < 0 { mov 1, wrong }" "if n > m.n_files { mov 1, wrong }"
+    row readmap take_range "if kind0 != OF_FUNC || x != 0 || one.last != 0 { mov 1, wrong }" ""
+    row readmap take_range "} else if x = 0 || x > one.last {" "} else if x = 0 {"
+    row readmap take_range "mov 0, p[-1]" ""
+    row readmap take_range "mov p, one.own" ""
+    row readmap take_range "if c = 0 { mov 1, wrong }" ""
+    row readmap take_file "if n != m.n_files || m.entries < 0 { mov 1, wrong }" "if m.entries < 0 { mov 1, wrong }"
+    row readmap take_file "if n != m.n_files || m.entries < 0 { mov 1, wrong }" "if n != m.n_files { mov 1, wrong }"
+    row readmap take_file "call unescape(path)" ""
+    row readmap take_line "if m.done != 0 { return }" ""
+    row readmap take_line "if n = 1 && wrong = 0 {" "if wrong = 0 {"
+    row readmap take_line "if n = b && wrong = 0 {" "if wrong = 0 {"
+    row readmap take_line "if m.id = 0 || m.entries >= 0 { return }" "if m.id = 0 { return }"
+    row readmap take_line "if m.id = 0 || m.entries >= 0 { return }" "if m.entries >= 0 { return }"
+    row readmap take_line "if m.id = 0 {" "if m.id = 0 || m.id != 0 {"
+    row readmap take_map "if r = 0 && left = 0 && m.done = 1 { return }" "if r = 0 && left = 0 { return }"
+    row readmap take_map "if r = -ENOMEM { return }" ""
+    row readmap take_map "mov n, m.bad" "mov n, m.bad ~~ dec m.bad"
+    row readmap decimal "if left = MAX_DIGITS || left < 0 { mov 1, wrong }" "if left = MAX_DIGITS { mov 1, wrong }"
+    row readmap decimal "if left = MAX_DIGITS || left < 0 { mov 1, wrong }" "if left < 0 { mov 1, wrong }"
+    row readmap decimal "if c != 0 { mov 1, wrong }" ""
+    row readmap hex_number "if k = 0 || k > 16 { mov 1, wrong }" "if k = 0 { mov 1, wrong }"
+    row readmap hex_number "if digits != 0 && k != digits { mov 1, wrong }" ""
+    row readmap hex_value "if c >= 'a' && c <= 'f' {" "if c >= 'a' && c <= 'e' {"
+    row readmap is_id "if k = ID_DIGITS && c = 0 { mov 1, yes }" "if k = ID_DIGITS { mov 1, yes }"
+    row readmap is_id "if k = ID_DIGITS && c = 0 { mov 1, yes }" "if c = 0 { mov 1, yes }"
+    row readmap rest "if p[0] = 0 { mov 1, wrong }" ""
+    row readmap unescape "mov '\\n', c" "mov 'n', c"
+    row readmap take_build "mov IS_CHECK + IS_TEST, m.build" "mov IS_TEST, m.build"
+    row readmap take_file "mov more(old, many, sizeof(MapFile)), p" "mov more(old, many, sizeof(MapFile)), p ~~ if p = 0 { mov m.files as *u8, p }"
+    row readmap new_range "mov more(old, many, sizeof(Range)), p" "mov more(old, many, sizeof(Range)), p ~~ if p = 0 { mov l0.at as *u8, p }"
     # The samples of jp10 time
     row samples next_sample "if w = regs_ip { dec regs_ip }" ""
     row samples next_sample "if w = 0 || s.n_maps = 0 {" "if w = 0 {"
@@ -1054,7 +1108,7 @@ agree() {
     SPENT=$PWD/$3/spent
     export STOPPED SPENT
     rm -f "$STOPPED" "$SPENT"
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ] || [ "$2" = loud ] || [ "$2" = wasc ] || [ "$2" = samples ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ] || [ "$2" = loud ] || [ "$2" = wasc ] || [ "$2" = samples ] || [ "$2" = readmap ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
@@ -1072,6 +1126,7 @@ agree() {
         [ "$2" != loud ] || t=self/wtest.sh
         [ "$2" != wasc ] || t=self/otest.sh
         [ "$2" != samples ] || t=self/ztest.sh
+        [ "$2" != readmap ] || t=self/maptest.sh
         # Only self/ttest.sh and self/gtest.sh read JP10_PART here.
         DTEST_FIRST=1 JP10_PART="0 24" timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
@@ -1115,7 +1170,7 @@ agree() {
     cmp -s "$3/c.s" "$3/j.s"
 }
 
-files="self/check.j10 self/guard.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/samples.j10 self/first.sh"
+files="self/check.j10 self/guard.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/samples.j10 self/readmap.j10 self/first.sh"
 
 if [ "${1:-}" = fit ]; then
     if [ -n "${2:-}" ]; then
@@ -1143,7 +1198,7 @@ if [ "${1:-}" = fit ]; then
                 why = ""
                 if (func_of[i] == "send_signal") why = "no copy may have that one broken"
                 else if (test[i] ~ /^(152:)?guard:/) { if (!(name in part)) why = "self/jtest.sh has no part " name }
-                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|first|samples)$/ && (getline line < t) < 0) why = "there is no test " t
+                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|first|samples|readmap)$/ && (getline line < t) < 0) why = "there is no test " t
                 if (why != "") ;
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if ((name == "first") != (func_of[i] in in_sh)) why = "the test first is for self/first.sh, and no other is"

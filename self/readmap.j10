@@ -1,0 +1,865 @@
+######################################################################
+##  readmap.j10: the line map of a program, read, for jp10 time
+######################################################################
+# self/LINEMAP.md says what is in a map, and docs/papers/profiler.md what for.
+#
+# read_map reads one, and line_of, func_of and loop_of find an address in it, by
+# halves.  count_at counts a sample for all three.  A loop's count is its own until
+# sum_loops gives each to the loop around it.
+#
+# A search by halves gives a wrong answer, and says nothing, where the order is not
+# right.  So what it needs is looked at here, entry by entry: the first that is out of
+# its order, over another, or half over a loop makes it no map, and m.bad is its line.
+library readmap
+use heap
+use files
+use strings
+
+const   public BAD_MAP  = -5001        # m.bad is the number of the line
+        public IS_CHECK = 1            # m.build, one or both: --check
+        public IS_TEST  = 2            # the test build
+        ENOMEM     = 12
+        FIRST_ROOM = 64
+        ID_DIGITS  = 40
+        OF_FUNC    = 1                 # what a range is of
+        OF_LOOP    = 2
+        OF_LINE    = 3
+        MAX_DIGITS = 18                # of a decimal: it always fits an i64
+
+struct  public MapFile {
+            path:  *u8                 # a name alone, or whole for one of JP10's own
+            size:  i64
+            sum:   u64                 # its XXH64
+        }
+        # A function, a loop or a line: one kind, so that one search does for all.
+        public Range {
+            from:  u64
+            to:    u64                 # the first address after it
+            file:  i64                 # from 1; 0: the routine of --check
+            first: i64                 # its lines; of a line, both are its number
+            last:  i64
+            name:  *u8                 # a loop's is its label; 0 for a line
+            own:   *u8                 # a loop's own name, or 0
+            up:    i64                 # the loop around a loop, or -1
+            all:   i64                 # samples
+            linux: i64                 # those of them in Linux
+        }
+        public Ranges { at: *Range, n: i64, room: i64 }
+        public Map {
+            bytes:    *u8               # the file; every name is in it
+            id:      *u8
+            build:   i64
+            files:   *MapFile          # number 1 is files[0]
+            n_files: i64
+            f_room:  i64
+            funcs:   Ranges
+            loops:   Ranges
+            lines:   Ranges
+            entries: i64               # since build; -1: there was no build yet
+            done:    i64               # 1: end was there
+            bad:     i64
+        }
+
+data    here  : *u8 = 0                # where the next field begins
+        wrong : i64 = 0                # 1: a field was not what it has to be
+
+functions
+    # The map in a file.  0, -errno, FILE_CHANGED or BAD_MAP.  free_map after any of them.
+    public read_map(rbx m: *Map, rdi path: reads *u8)
+        returns rax r: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, here, wrong
+    # One in memory: size bytes and a zero, from the heap.  They are the map's from here on.
+    public take_map(rbx m: *Map, rdi bytes: *u8, rsi size: i64)
+        returns rax r: i64             # 0, -12 or BAD_MAP
+        changes rcx, rdx, rsi, rdi, r8-r11, here, wrong
+    public free_map(rbx m: *Map)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    # The number of the one an address is in, or -1.  Of loops, the innermost.
+    public line_of(rbx m: reads *Map, rsi at: u64)
+        returns rax k: i64
+        changes rcx, rdx, rdi, r8
+    public func_of(rbx m: reads *Map, rsi at: u64)
+        returns rax k: i64
+        changes rcx, rdx, rdi, r8
+    public loop_of(rbx m: reads *Map, rsi at: u64)
+        returns rax k: i64
+        changes rcx, rdx, rdi, r8
+    # One sample more.  0: the address is in no function, and nothing was counted.
+    public count_at(rbx m: *Map, rsi at: u64, r9 in_linux: i64)
+        returns rax known: i64
+        changes rcx, rdx, rdi, r8
+    # Once, when all is counted.
+    public sum_loops(rbx m: *Map)
+        changes rax, rcx, rdx, rsi, rdi
+
+    # ---- its own ----
+    clear(rbx m: *Map)
+        changes rax, rcx
+    take_line(rbx m: *Map, rsi number: i64)      # the line at here, with a zero after it
+        returns rax r: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, here, wrong
+    take_file(rbx m: *Map)
+        returns rax r: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, here, wrong
+    take_build(rbx m: *Map)
+        returns rax r: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    here
+    take_range(rbx m: *Map, rdi l: *Ranges, rsi kind: i64)
+        returns rax r: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, here, wrong
+    # Is the last of l where it may be, after those before it?  A loop learns the one around it.
+    in_order(rdi l: *Ranges, rsi kind: i64)
+        returns rax yes: i64
+        changes rcx, rdx, r8-r10
+    # The bytes of a line, with its end; 0 if a zero or the end of the text comes first.
+    line_length(rdi p: reads *u8, rsi left: i64)
+        returns rax n: i64
+        changes rcx
+    # Room for room pieces of each bytes, with what is there kept; or 0.
+    more(rdi old: *u8, rsi room: i64, rdx each: i64)
+        returns rax p: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    new_range(rdi l: *Ranges)          # the last one of l from now on, all zero; or 0
+        returns rax one: *Range
+        changes rcx, rdx, rsi, rdi, r8-r11
+    next_word(rdi want: reads *u8)     # 1: it was the next field, and is behind us
+        returns rax yes: i64
+        changes rcx, rdx, rdi, here
+    # A number, and the space after it; or the end of the line, if it is the last field.
+    decimal(rdi is_last: i64)
+        returns rax n: i64
+        changes rcx, rdx, rsi, here, wrong
+    hex_number(rdi digits: i64)        # digits: how many it has to have; 0: 1 to 16
+        returns rax n: u64
+        changes rcx, rdx, rsi, r8, here, wrong
+    is_id(rdi p: reads *u8)            # 40 hex digits and no more
+        returns rax yes: i64
+        changes rcx, rdx
+    hex_value(rdx c: u8)               # its value, or -1; small letters only
+        returns rax v: i64
+    rest()                             # what is left of the line; a wrong one if nothing
+        returns rax p: *u8
+        uses    here
+        changes wrong
+    unescape(rdi p: *u8)               # \n and \\, in place
+        changes rax, rcx, rsi, rdi, wrong
+    last_from(rdi l: reads *Ranges, rsi at: u64)    # the last that begins at or before at, or -1
+        returns rax k: i64
+        changes rcx, rdx, rdi, r8
+
+code
+function clear {
+    regs  rax p : *u64
+          rcx k : i64
+
+    mov m as *u64, p
+    mov 0, k
+    loop {
+        mov 0, p[k]
+        inc k
+        cmp sizeof(Map) / 8, k
+    } jl
+    mov -1, m.entries
+}
+
+function read_map {
+    regs  r12 path0 : reads *u8
+          rsi out   : **u8
+          rdx size  : *i64
+          rdi bytes : *u8
+          rsi n     : i64
+    stack piece : *u8
+          long  : i64
+
+    preserve r12 {
+        mov path, path0
+        call clear(m)
+        lea piece, out
+        lea long, size
+        mov file_read_all(path0, out, size), r
+        if r < 0 { return }
+        mov piece, bytes
+        mov long, n
+        mov take_map(m, bytes, n), r
+    }
+}
+
+function line_length {
+    regs  rcx c : u8
+
+    mov 0, n
+    loop {
+        if n >= left { break }
+        mov p[n], c
+        if c = 0 { break }
+        inc n
+        if c = '\n' { return }
+    }
+    mov 0, n
+}
+
+function take_map {
+    regs  r12 p     : *u8
+          r13 left  : i64
+          r14 n     : i64              # the number of the line
+          r15 state : i64
+          rdi p1    : reads *u8
+          rsi k     : i64
+          rax long  : i64
+
+    preserve r12-r15 {
+        mov bytes, p
+        mov size, left
+        call clear(m)
+        mov p, m.bytes
+        mov 0, n
+        mov 0, state
+        loop {
+            inc n
+            mov p, p1
+            mov left, k
+            mov line_length(p1, k), long
+            if long = 0 { break }
+            mov p, here
+            add long, p
+            sub long, left
+            mov 0, p[-1]
+            mov n, k
+            mov take_line(m, k), state
+            if state != 0 { break }
+        }
+        mov state, r
+        if r = -ENOMEM { return }
+        if r = 0 && left = 0 && m.done = 1 { return }
+        mov n, m.bad
+        mov BAD_MAP, r
+    }
+}
+
+function take_line {
+    regs  rax n    : i64
+          rax p    : *u8
+          rdi l    : *Ranges
+          rdi bytes : reads *u8
+          rsi kind : i64
+          rcx b    : i64
+
+    mov 0, wrong
+    mov BAD_MAP, r
+    if m.done != 0 { return }                      # end is the end
+    if number = 1 {
+        if next_word("jplmap") != 0 {
+            mov decimal(1), n
+            if n = 1 && wrong = 0 {                # a later version may say other things
+                mov 0, r
+                return
+            }
+        }
+        mov BAD_MAP, r
+        return
+    }
+    if next_word("id") != 0 {
+        if m.id = 0 {
+            mov here, bytes
+            if is_id(bytes) != 0 {
+                mov here, p
+                mov p, m.id
+                mov 0, r
+                return
+            }
+        }
+        mov BAD_MAP, r
+        return
+    }
+    if next_word("build") != 0 {
+        mov BAD_MAP, r
+        if m.id = 0 || m.entries >= 0 { return }
+        mov 0, m.entries
+        mov take_build(m), r
+        return
+    }
+    if next_word("end") != 0 {
+        mov decimal(1), n
+        mov m.entries, b
+        if n = b && wrong = 0 {
+            mov 1, m.done
+            mov 0, r
+            return
+        }
+        mov BAD_MAP, r
+        return
+    }
+    if m.entries >= 0 { inc m.entries }
+    if next_word("file") != 0 {
+        mov take_file(m), r
+        return
+    }
+    if next_word("line") != 0 {
+        lea m.lines, l
+        mov OF_LINE, kind
+        mov take_range(m, l, kind), r
+        return
+    }
+    if next_word("func") != 0 {
+        lea m.funcs, l
+        mov OF_FUNC, kind
+        mov take_range(m, l, kind), r
+        return
+    }
+    if next_word("loop") != 0 {
+        lea m.loops, l
+        mov OF_LOOP, kind
+        mov take_range(m, l, kind), r
+        return
+    }
+    mov 0, r                                       # a word of later: passed over
+}
+
+function take_build {
+    regs  rdi want : reads *u8
+
+    mov 0, m.build
+    mov here, want
+    if str_compare(want, "plain") = 0 {
+        mov 0, r
+        return
+    }
+    mov IS_CHECK, m.build
+    mov here, want
+    if str_compare(want, "check") = 0 {
+        mov 0, r
+        return
+    }
+    mov IS_TEST, m.build
+    mov here, want
+    if str_compare(want, "test") = 0 {
+        mov 0, r
+        return
+    }
+    mov IS_CHECK + IS_TEST, m.build
+    mov here, want
+    if str_compare(want, "check test") = 0 {
+        mov 0, r
+        return
+    }
+    mov BAD_MAP, r
+}
+
+function take_file {
+    regs  r12 one  : *MapFile
+          r13 room : i64
+          rax n    : i64
+          rax h    : u64
+          rax p    : *u8
+          rdi old  : *u8
+          rdi path : *u8
+          rsi many : i64
+
+    preserve r12, r13 {
+        mov m.f_room, room
+        if m.n_files = room {
+            add room, room
+            if room = 0 { mov FIRST_ROOM, room }
+            mov m.files as *u8, old
+            mov room, many
+            mov more(old, many, sizeof(MapFile)), p
+            if p = 0 {
+                mov -ENOMEM, r
+                return
+            }
+            mov p as *MapFile, m.files
+            mov room, m.f_room
+        }
+        mov m.n_files, n
+        imul sizeof(MapFile), n
+        mov m.files, one
+        add n, one
+        inc m.n_files
+        mov decimal(0), n
+        if n != m.n_files || m.entries < 0 { mov 1, wrong }      # none before build
+        mov decimal(0), n
+        mov n, one.size
+        mov hex_number(16), h
+        mov h, one.sum
+        mov rest(), p
+        mov p, one.path
+        mov p, path
+        call unescape(path)
+        mov 0, r
+        if wrong != 0 { mov BAD_MAP, r }
+    }
+}
+
+function take_range {
+    regs  r12 one   : *Range
+          r13 l0    : *Ranges
+          r14 kind0 : i64
+          rax h     : u64
+          rax n     : i64
+          rax p     : *u8
+          rax yes   : i64
+          rcx c     : u8
+          rcx x     : i64
+
+    preserve r12-r14 {
+        mov l, l0
+        mov kind, kind0
+        mov new_range(l), one
+        if one = 0 {
+            mov -ENOMEM, r
+            return
+        }
+        mov hex_number(0), h
+        mov h, one.from
+        mov hex_number(0), h
+        mov h, one.to
+        mov decimal(0), n
+        mov n, one.file
+        if n > m.n_files || m.entries < 0 { mov 1, wrong }
+        if kind0 = OF_LINE {
+            mov decimal(1), n
+            mov n, one.first
+            mov n, one.last
+        } else {
+            mov decimal(0), n
+            mov n, one.first
+            mov decimal(0), n
+            mov n, one.last
+            mov rest(), p
+            mov p, one.name
+        }
+        if kind0 = OF_LOOP && wrong = 0 {
+            # The label has no space in it; its own name may stand after one.
+            mov one.name, p
+            loop {
+                mov p[0], c
+                if c = 0 { break }
+                add 1, p
+                if c = ' ' {
+                    mov 0, p[-1]
+                    mov p, one.own
+                    mov p[0], c
+                    if c = 0 { mov 1, wrong }
+                    break
+                }
+            }
+        }
+        # Only the routine of --check has no file, and then no lines.
+        mov one.first, x
+        if one.file = 0 {
+            if kind0 != OF_FUNC || x != 0 || one.last != 0 { mov 1, wrong }
+        } else if x = 0 || x > one.last {
+            mov 1, wrong
+        }
+        if wrong = 0 {
+            mov in_order(l0, kind0), yes
+            if yes != 0 {
+                mov 0, r
+                return
+            }
+        }
+        mov BAD_MAP, r
+    }
+}
+
+function in_order {
+    regs  rcx one    : *Range
+          rdx before : *Range
+          rax n      : i64
+          r8  from   : u64
+          r9  to     : u64
+          r10 k      : i64
+
+    mov l.n, k
+    dec k
+    mov k, n
+    imul sizeof(Range), n
+    mov l.at, one
+    add n, one
+    mov one.from, from
+    mov one.to, to
+    mov -1, one.up
+    if from >= to {
+        mov 0, yes
+        return
+    }
+    mov one, before
+    sub sizeof(Range), before
+    if k = 0 {
+        mov 1, yes
+        return
+    }
+    if kind != OF_LOOP {
+        mov 0, yes
+        if from >= before.to { mov 1, yes }
+        return
+    }
+    if from < before.from {
+        mov 0, yes
+        return
+    }
+    # Out of the loops that ended, to one that did not: this one is wholly inside it.
+    dec k
+    loop {
+        if from < before.to { break }
+        mov before.up, k
+        if k < 0 {
+            mov 1, yes
+            return
+        }
+        mov k, n
+        imul sizeof(Range), n
+        mov l.at, before
+        add n, before
+    }
+    mov k, one.up
+    mov 0, yes
+    if to <= before.to { mov 1, yes }
+}
+
+function more {
+    imul each, room
+    if old = 0 {
+        mov heap_alloc(room), p
+    } else {
+        mov heap_resize(old, room), p
+    }
+}
+
+function new_range {
+    regs  r12 l0   : *Ranges
+          r13 room : i64
+          rdi old  : *u8
+          rsi many : i64
+          rax p    : *u8
+          rcx n    : i64
+
+    preserve r12, r13 {
+        mov l, l0
+        mov l0.room, room
+        if l0.n = room {
+            add room, room
+            if room = 0 { mov FIRST_ROOM, room }
+            mov l0.at as *u8, old
+            mov room, many
+            mov more(old, many, sizeof(Range)), p
+            if p = 0 {
+                mov 0, one
+                return
+            }
+            mov p as *Range, l0.at
+            mov room, l0.room
+        }
+        mov l0.n, n
+        imul sizeof(Range), n
+        inc l0.n
+        mov l0.at, one
+        add n, one
+        mov 0, one.name
+        mov 0, one.own
+        mov 0, one.all
+        mov 0, one.linux
+    }
+}
+
+function next_word {
+    regs  rdx p : *u8
+          rcx c : u8
+          rax w : u8
+
+    mov here, p
+    loop {
+        mov want[0], c
+        mov p[0], w
+        add 1, p
+        if c = 0 {
+            if w != ' ' { break }
+            mov p, here
+            mov 1, yes
+            return
+        }
+        add 1, want
+        if w != c { break }
+    }
+    mov 0, yes
+}
+
+function decimal {
+    regs  rsi p    : *u8
+          rcx left : i64
+          rdx c    : u8
+          rdx v    : i64
+
+    mov here, p
+    mov 0, n
+    mov MAX_DIGITS, left
+    loop {
+        mov p[0], c
+        if c < '0' || c > '9' { break }
+        add 1, p
+        dec left
+        mov c, v
+        sub '0', v
+        imul 10, n
+        add v, n
+    }
+    # Digits, not too many, and then what has to be there.
+    if left = MAX_DIGITS || left < 0 { mov 1, wrong }
+    if is_last != 0 {
+        if c != 0 { mov 1, wrong }
+        return
+    }
+    if c != ' ' {
+        mov 1, wrong
+    } else {
+        add 1, p
+    }
+    mov p, here
+}
+
+function hex_value {
+    mov c, v
+    if c >= '0' && c <= '9' {
+        sub '0', v
+        return
+    }
+    if c >= 'a' && c <= 'f' {
+        sub 'a' - 10, v
+        return
+    }
+    mov -1, v
+}
+
+function hex_number {
+    regs  rsi p : *u8
+          rcx k : i64
+          rdx c : u8
+          rax v : i64
+          r8  s : u64
+
+    mov here, p
+    mov 0, s
+    mov 0, k
+    loop {
+        mov p[0], c
+        mov hex_value(c), v
+        if v < 0 { break }
+        shl 4, s
+        or v as u64, s
+        add 1, p
+        inc k
+    }
+    if k = 0 || k > 16 { mov 1, wrong }
+    if digits != 0 && k != digits { mov 1, wrong }
+    if c != ' ' {
+        mov 1, wrong
+    } else {
+        add 1, p
+    }
+    mov p, here
+    mov s, n
+}
+
+function is_id {
+    regs  rcx k : i64
+          rdx c : u8
+          rax v : i64
+
+    mov 0, k
+    loop {
+        mov p[k], c
+        mov hex_value(c), v
+        if v < 0 { break }
+        inc k
+    }
+    mov 0, yes
+    if k = ID_DIGITS && c = 0 { mov 1, yes }
+}
+
+function rest {
+    mov here, p
+    if p[0] = 0 { mov 1, wrong }
+}
+
+function unescape {
+    regs  rsi to : *u8
+          rax c  : u8
+
+    mov p, to
+    loop {
+        mov p[0], c
+        add 1, p
+        if c = '\\' {
+            mov p[0], c
+            add 1, p
+            if c = 'n' {
+                mov '\n', c
+            } else if c != '\\' {
+                mov 1, wrong
+                return
+            }
+        }
+        mov c, to[0]
+        add 1, to
+        cmp 0, c
+    } jne
+}
+
+function last_from {
+    regs  rcx low  : i64
+          rdx high : i64
+          rax n    : i64
+          r8  one  : *Range
+
+    mov 0, low
+    mov l.n, high
+    loop {
+        # Those before low begin at or before at, and those from high on after it.
+        if low >= high { break }
+        mov low, n
+        add high, n
+        sar 1, n
+        imul sizeof(Range), n
+        mov l.at, one
+        add n, one
+        mov low, n
+        add high, n
+        sar 1, n
+        if one.from <= at {
+            mov n, low
+            inc low
+        } else {
+            mov n, high
+        }
+    }
+    mov low, k
+    dec k
+}
+
+function line_of {
+    regs  rdi l   : reads *Ranges
+          rcx one : *Range
+          rdx n   : i64
+
+    lea m.lines, l
+    mov last_from(l, at), k
+    if k < 0 { return }
+    mov k, n
+    imul sizeof(Range), n
+    mov m.lines.at, one
+    add n, one
+    if at >= one.to { mov -1, k }
+}
+
+function func_of {
+    regs  rdi l   : reads *Ranges
+          rcx one : *Range
+          rdx n   : i64
+
+    lea m.funcs, l
+    mov last_from(l, at), k
+    if k < 0 { return }
+    mov k, n
+    imul sizeof(Range), n
+    mov m.funcs.at, one
+    add n, one
+    if at >= one.to { mov -1, k }
+}
+
+function loop_of {
+    regs  rdi l   : reads *Ranges
+          rcx one : *Range
+          rdx n   : i64
+
+    # The last that begins there or before may have ended; then one around it is it, or none.
+    lea m.loops, l
+    mov last_from(l, at), k
+    loop {
+        if k < 0 { return }
+        mov k, n
+        imul sizeof(Range), n
+        mov m.loops.at, one
+        add n, one
+        if at < one.to { return }
+        mov one.up, k
+    }
+}
+
+function count_at {
+    regs  rax k   : i64
+          rcx one : *Range
+
+    mov func_of(m, at), k
+    if k < 0 {
+        mov 0, known
+        return
+    }
+    imul sizeof(Range), k
+    mov m.funcs.at, one
+    add k, one
+    inc one.all
+    add in_linux, one.linux
+    mov line_of(m, at), k
+    if k >= 0 {
+        imul sizeof(Range), k
+        mov m.lines.at, one
+        add k, one
+        inc one.all
+        add in_linux, one.linux
+    }
+    mov loop_of(m, at), k
+    if k >= 0 {
+        imul sizeof(Range), k
+        mov m.loops.at, one
+        add k, one
+        inc one.all
+        add in_linux, one.linux
+    }
+    mov 1, known
+}
+
+function sum_loops {
+    regs  rcx k      : i64
+          rdx one    : *Range
+          rsi around : *Range
+          rax n      : i64
+
+    # From the last: a loop has all of those inside it before it gives its own.
+    mov m.loops.n, k
+    mov k, n
+    imul sizeof(Range), n
+    mov m.loops.at, one
+    add n, one
+    loop {
+        if k = 0 { break }
+        dec k
+        sub sizeof(Range), one
+        mov one.up, n
+        if n >= 0 {
+            imul sizeof(Range), n
+            mov m.loops.at, around
+            add n, around
+            mov one.all, n
+            add n, around.all
+            mov one.linux, n
+            add n, around.linux
+        }
+    }
+}
+
+function free_map {
+    regs  rdi p : *u8
+
+    mov m.bytes, p
+    if p != 0 { call heap_free(p) }
+    mov m.files as *u8, p
+    if p != 0 { call heap_free(p) }
+    mov m.funcs.at as *u8, p
+    if p != 0 { call heap_free(p) }
+    mov m.loops.at as *u8, p
+    if p != 0 { call heap_free(p) }
+    mov m.lines.at as *u8, p
+    if p != 0 { call heap_free(p) }
+    call clear(m)
+}
