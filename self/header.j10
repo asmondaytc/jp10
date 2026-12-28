@@ -12,6 +12,7 @@ use drive
 use files
 use heap
 use print
+use instr
 use ptree
 use scan
 use guard
@@ -481,11 +482,11 @@ functions
         asks    fork, rt_sigaction, rt_sigprocmask, wait4, getpid, getppid, setpgid, execve
     bad_name(rdi name: reads *u8)
         returns rax w: reads *u8
-        uses    word_names, nsys, sys, nconsts, consts
-        changes rcx, rdx, rsi, rdi, r11
+        uses    word_names, nsys, sys, nconsts, consts, word_kinds, instrs, jumps, left_out, foreign_jumps
+        changes rcx, rdx, rsi, rdi, r11, r8, r9, r10
     safe_name(rdi name: reads *u8)
         returns rax safe: reads *u8
-        uses    word_names
+        uses    word_names, word_kinds, instrs, jumps, left_out, foreign_jumps
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
     bare_name(rdi decl: reads *u8)
         returns rax name: *u8
@@ -504,7 +505,8 @@ functions
     nothing_made()
         returns never
     write_consts()
-        uses    hconsts, const_names, macro_why, word_names, nsys, sys, nconsts, consts, hstructs
+        uses    hconsts, const_names, macro_why, word_names, nsys, sys, nconsts, consts, hstructs, word_kinds
+        uses    instrs, jumps, left_out, foreign_jumps
         changes made, kept_by_c, left, names_used, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, func_names, struct_names
     taken(rdi name: reads *u8)
         returns rax w: reads *u8
@@ -513,7 +515,7 @@ functions
     write_structs()
         uses    hstructs, word_names, nsys, sys, nconsts, consts, qualifiers, place, own_dirs, system_dirs
         changes made, left, names_used, why, stars_seen, ptr_name, ptr_text, alias_tag, alias_name, decl_name, decl_file
-        uses    number_types
+        uses    number_types, word_kinds, instrs, jumps, left_out, foreign_jumps
         changes asked_path, own_files, asked_yes, structs_named, probe_names, probes, rax, rcx, rdx, rsi, rdi
         changes r8, r9, r10, r11
     field_type(rdi t: reads *u8)
@@ -524,16 +526,18 @@ functions
     write_opaque(rdi s: *HStruct)
         changes made, left, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     write_texts()
-        uses    hconsts, const_names, word_names, nsys, sys, nconsts, consts, hstructs
+        uses    hconsts, const_names, word_names, nsys, sys, nconsts, consts, hstructs, word_kinds, instrs
+        uses    jumps, left_out, foreign_jumps
         changes made, func_names, struct_names, left, names_used, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     write_funcs()
         uses    hfuncs, word_names, nsys, sys, nconsts, consts, qualifiers, place, own_dirs, system_dirs, number_types
+        uses    word_kinds, instrs, jumps, left_out, foreign_jumps
         changes made, kept_by_c, why, stars_seen, ptr_name, ptr_text, alias_tag, alias_name, decl_name
         changes decl_file, asked_path, own_files, asked_yes, structs_named, probe_names, probes, names_used
         changes left, params_named, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, one
     param_name(rdi name: *u8, rsi k: i64)
         returns rax its: reads *u8
-        uses    word_names
+        uses    word_names, word_kinds, instrs, jumps, left_out, foreign_jumps
         changes params_named, one, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     write_left()
         uses    inline_functions, macro_functions
@@ -569,7 +573,7 @@ functions
     public header_run(rdi name: *u8, rsi header: *u8, rdx pkg: *u8, rcx calls: *u8)
         changes made, given, file, one, is_library, prog_name, prog_line, functions_line, code_line, uses_c, uses_names
         uses    word_names, stdin_path, word_kinds, type_words, qualifiers, number_types, macro_why
-        uses    removable, refused, page, alone, at_start
+        uses    removable, refused, page, alone, at_start, instrs, jumps, left_out, foreign_jumps, type_names
         changes use_lines, nuses, link_names, link_lines, nlinks, consts, nconsts, structs, nstructs, datas
         changes ndatas, bufs, nbufs, texts, ntexts, decls, ndecls, sys, nsys, funcs, nfuncs, toks, ntoks
         changes work_check, folder, cflags, left, rest, own_dirs, system_dirs, place, own_files
@@ -583,7 +587,8 @@ functions
     public header_again(rdi path: *u8, rsi calls: *u8)
         changes made, one, rest, output_done, given, file, is_library, prog_name, prog_line, functions_line, code_line
         uses    word_names, stdin_path, word_kinds, type_words, qualifiers, number_types
-        uses    macro_why, refused, removable, page, alone, at_start
+        uses    macro_why, refused, removable, page, alone, at_start, instrs, jumps, left_out, foreign_jumps
+        uses    type_names
         changes uses_c, uses_names, use_lines, nuses, link_names, link_lines, nlinks, consts, nconsts, structs
         changes nstructs, datas, ndatas, bufs, nbufs, texts, ntexts, decls, ndecls, sys, nsys, funcs, nfuncs
         changes toks, ntoks, work_check, folder, cflags, left, own_dirs, system_dirs, place, own_files

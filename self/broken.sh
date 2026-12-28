@@ -43,7 +43,7 @@ export TMPDIR=self/scratch
 # is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, trap self/ttest.sh, elseif
 # self/etest.sh, calltest self/qtest.sh, notes self/ntest.sh, ask self/ktest.sh, upgrade
 # self/gtest.sh, deep self/xtest.sh, lists self/stest.sh, loud self/wtest.sh, and
-# wasc self/otest.sh.  guard:PART is that part of self/jtest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
+# wasc self/otest.sh.  grid is a ninth of self/grid.sh.  guard:PART is that part of self/jtest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
 # self/scan.j10, self/users.j10, self/guard.j10 or
 # self/header.j10.
 #
@@ -268,7 +268,7 @@ rows() {
     row deep layout_struct 'call work_on(path0, sname, line)' ''
     row deep layout_struct 'dec working' ''
     row deep const_value 'call work_on(path0, nm, line)' ''
-    row deep check_div 'if y != 0 { call whole_only(path0, line, onm, cur) }' ''
+    row deep check_div 'if y != 0 { call whole_only(path0, line, s0, cur) }' ''
     row deep only_moves 'if y != 0 { return }' 'if y != 9 { return }'
     row deep whole_only 'mov 64, bits' 'mov 32, bits'
     row deep whole_only 'mov ty.bits, bits via rax' ''
@@ -424,7 +424,7 @@ rows() {
     row upgrade changed_text 'inc line' ''
     row upgrade changed_text "if src0[k - 1] != ' ' && src0[k - 1] != '\t' { break }" "if src0[k - 1] != ' ' { break }"
     row upgrade word_of 'mov word_before(src0, end0, "return"), y' 'mov 0, y'
-    row upgrade word_of 'mov word_before(src0, end0, "mov"), y' 'mov 0, y'
+    row upgrade word_of 'mov word_before(src0, end0, row.name), y' 'mov 0, y'
     row upgrade word_of 'mov word_before(src0, end0, "call"), y' 'mov 0, y'
     row upgrade changed_text 'call said_change(out, path0, line, one.name, word, 1)' ''
     row upgrade ask_for 'if growing != 0 {' 'if i = 99 {'
@@ -613,7 +613,7 @@ rows() {
     row keep lower_return 'call leave_blocks(lo0, up0, 0, s0.line)' ''
     row keep lower_leave 'call leave_blocks(lo0, from, at, s0.line)' ''
     row keep lower_leave 'call leave_blocks(lo0, from, at, s0.line)' 'call leave_blocks(lo0, from, 0, s0.line)'
-    row keep lower_leave 'mov opposite(s0.jump), jcc' 'mov s0.jump, jcc'
+    row keep lower_leave 'mov opposite(s0.jump_id), jcc' 'mov s0.jump, jcc'
     row keep lower_leave 'inc lo0.jumps' ''
     # asm blocks
     row raw lower_asm 'call op_line(lo0, lines[i])' 'call op_line(lo0, s0.line)'
@@ -664,9 +664,9 @@ rows() {
     row check:checks div_address 'if pl.kind != P_MEM { return }' 'if pl.kind != P_MEM || pl.needs = 0 { return }'
     row check:checks check_count 'add 8, c.disp' 'add 0, c.disp'
     row check:checks check_count 'mov is_signed(c.ty), y' 'mov 1, y'
-    row check:checks check_count 'if y != 0 { lea t_rotate_count, what }' ''
+    row check:checks check_count 'if s.instr = I_ROL || s.instr = I_ROR { lea t_rotate_count, what }' ''
     row check:checks check_overflow 's.overflow_used != 0 || ' ''
-    row check:checks check_overflow 'if w = 8 && i = 0 { return }' ''
+    row check:checks check_overflow 'if w = 8 && s0.instr = I_IMUL { return }' ''
     row check:checks check_overflow 'if y = 0 { return }' ''
     row check:checks check_jump 'and J_OVERFLOW, bitn' ''
     row check:checks check_division 'if sig0 != 0 && konst0 != 1 {' 'if sig0 != 0 {'
@@ -689,7 +689,7 @@ rows() {
     row test:checks junk_begin 'if taken = i { mov 0, y }' ''
     row test:checks lower_branch 'call junk(s0.line, s0.x_scratch)' ''
     row test:checks lower_branch 'if s0.kind = S_IF { call junk(s0.else_line, s0.x_scratch) }' ''
-    row test:checks walk_if 'mov XMM15, s0.x_scratch' ''
+    row test:checks place_stmt 'mov XMM15, s0.x_scratch' ''
     row test:checks lower_test 'if ran != 0 || w > 0 { call junk(line, R11) }' 'if ran != 0 { call junk(line, R11) }'
     row test:checks lower_test 'if ran != 0 || w > 0 { call junk(line, R11) }' 'if w > 0 { call junk(line, R11) }'
     row test:checks dec_test 'if addrs != 0 { call junk(c0.line, R11) }' ''
@@ -989,6 +989,23 @@ rows() {
     row map gas_build 'call map_func(".Ljp10_check_fail", "jp10.check_fail", 0, 0, 0)' 'call map_func(".Ljp10_check_fail", "jp10.check_fail", 1, 0, 0)'
     row map gas_build 'gcc -no-pie -Wl,--build-id=sha1 -o' 'gcc -no-pie -Wl,--build-id=none -o'
     row map gas_build 'ld --build-id=sha1 -e' 'ld -e'
+    # A test that is never reached
+    row test:deadif place_stmt 'if y != 0 { mov XMM15, s0.x_scratch }' ''
+    # The instruction table
+    row grid find_instr 'mov i, id' 'mov i, id ~~ add 1, id'
+    row grid find_jump 'mov i, id' 'mov i, id ~~ xor 1, id'
+    row grid row_of 'lea instrs[s_at], row' 'lea instrs[s_at], row ~~ add sizeof(Instr), row'
+    row grid opposite 'mov p.opposite, k' 'mov p.other, k'
+    row grid other_kind 'mov p.other, k' 'mov p.opposite, k'
+    row grid flags_after_op 'if sig != 0 { mov row.if_signed, y }' ''
+    row grid flags_after_op 'if ta.bits = 8 { mov 0, y }' ''
+    row grid flags_after_op 'if y = 0 { mov is_signed(a.ty), sig }' ''
+    row grid check_jump 'test J_OVERFLOW, row.if_signed' 'test J_PARITY, row.if_signed'
+    row grid is_ucomi 'if row != 0 && row.kind = IK_DECIMAL && row.second = S_READ { return 1 }' 'if row != 0 && row.kind = IK_DECIMAL { return 1 }'
+    row grid writes_only 'if row.second = S_WRITE && (row.kind = IK_DECIMAL || row.kind = IK_CONVERT) { return 1 }' ''
+    row grid check_op_types 'if row.sign = ONLY_UNSIGNED {' 'if row.sign = ONLY_SIGNED {'
+    row grid check_pointer_op 'if row.pointers = 0 {' 'if row.pointers = 9 {'
+    row grid var_op 'if row.kind = IK_COMPARE { mov 1, k }' 'mov 1, k'
     # The script for a new computer
     row first write_s '*.s) cp "$a" "$KEPT" ;;' '*.s) head -n 9 "$a" > "$KEPT" ;;'
     row first write_s 'cp "$d/check.s" self/check.s' 'cp "$d/check.s" check.s'
@@ -1019,7 +1036,7 @@ agree() {
     SPENT=$PWD/$3/spent
     export STOPPED SPENT
     rm -f "$STOPPED" "$SPENT"
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ] || [ "$2" = loud ] || [ "$2" = wasc ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ] || [ "$2" = loud ] || [ "$2" = wasc ] || [ "$2" = grid ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
@@ -1036,8 +1053,11 @@ agree() {
         [ "$2" != lists ] || t=self/stest.sh
         [ "$2" != loud ] || t=self/wtest.sh
         [ "$2" != wasc ] || t=self/otest.sh
-        # Only self/ttest.sh and self/gtest.sh read JP10_PART here.
-        DTEST_FIRST=1 JP10_PART="0 24" timeout 90 sh $t "$1" > /dev/null 2>&1
+        part="0 24"
+        # (part 0 of the grid tests the table too, and that is not what is broken here)
+        [ "$2" != grid ] || t=self/grid.sh part="1 9"
+        # Only self/ttest.sh, self/gtest.sh and self/grid.sh read JP10_PART here.
+        DTEST_FIRST=1 JP10_PART="$part" timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
         # A broken one may be deaf to the signal that ends it.
         pkill -KILL -f "^$PWD/$1 "
@@ -1107,7 +1127,7 @@ if [ "${1:-}" = fit ]; then
                 why = ""
                 if (func_of[i] == "send_signal") why = "no copy may have that one broken"
                 else if (test[i] ~ /^(152:)?guard:/) { if (!(name in part)) why = "self/jtest.sh has no part " name }
-                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|first)$/ && (getline line < t) < 0) why = "there is no test " t
+                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|grid|first)$/ && (getline line < t) < 0) why = "there is no test " t
                 if (why != "") ;
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if ((name == "first") != (func_of[i] in in_sh)) why = "the test first is for self/first.sh, and no other is"

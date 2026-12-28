@@ -9,8 +9,8 @@
 # self/utest.sh, self/htest.sh, self/ftest.sh, self/mtest.sh, self/ltest.sh,
 # self/vtest.sh, self/etest.sh, self/qtest.sh, self/ntest.sh, self/ktest.sh,
 # self/xtest.sh, self/btest.sh, self/stest.sh, self/wtest.sh, self/otest.sh, self/ytest.sh,
-# self/jtest.sh, self/gtest.sh,
-# self/ttest.sh, self/ctest.sh and self/atest.sh.  The last four take their files in
+# self/jtest.sh, self/gtest.sh, self/grid.sh,
+# self/ttest.sh, self/ctest.sh and self/atest.sh.  The last five take their files in
 # parts, and JP10_JOBS parts run at once: 4 if not set, and fewer when there is little
 # memory (self/jobs.sh).  The parts are the same for
 # any number of jobs, and their counts are added up, so the totals are those of one run after
@@ -29,6 +29,7 @@ APARTS=24
 TPARTS=6
 GPARTS=4
 JPARTS=19
+IPARTS=4
 
 # Once, here: the parts read self/check while others run.
 echo "building the JP10 checker"
@@ -75,6 +76,11 @@ export parts
     k=0
     while [ "$k" -lt "$JPARTS" ]; do
         echo "jtest $k $JPARTS"
+        k=$((k + 1))
+    done
+    k=0
+    while [ "$k" -lt "$IPARTS" ]; do
+        echo "grid $k $IPARTS"
         k=$((k + 1))
     done
     k=0
@@ -180,6 +186,8 @@ echo "self/check builds itself"
 report btest 1
 echo "jp10 upgrade and jp10 asks"
 report gtest "$GPARTS"
+echo "every instruction and every jump"
+report grid "$IPARTS"
 echo "trap"
 report ttest "$TPARTS"
 # Against ./jp10 check, where, public and regs.

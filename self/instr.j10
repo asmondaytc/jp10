@@ -1,0 +1,206 @@
+######################################################################
+##  instr.j10: the instructions and the jumps, as a library of tables
+######################################################################
+# What self/ knows of an instruction stands here once, on its line; the
+# paper is docs/papers/instructions.md.  src/ has lists of its own, so
+# that the two translators check each other.  self/itable.j10 tests the
+# tables by themselves.
+#
+# The order is that of src/parse.c, those with one operand first.  A
+# field that is not given is 0, the plain case.  kind, operands and
+# second have no 0, so that a forgotten one shows.
+library instr
+
+const   public NINSTRS = 38
+        public NJUMPS = 16
+        public NLEFT_OUT = 5
+        public NFOREIGN = 18
+        # kind: which part of the translator does it
+        public IK_MOVE = 1
+        public IK_ADDRESS = 2
+        public IK_FIT = 3
+        public IK_ONE = 4
+        public IK_ARITH = 5
+        public IK_COMPARE = 6
+        public IK_SHIFT = 7
+        public IK_MULTIPLY = 8
+        public IK_DIVIDE = 9
+        public IK_DECIMAL = 10
+        public IK_CONVERT = 11
+        # second: what it does with its last operand
+        public S_READ = 1
+        public S_WRITE = 2
+        public S_BOTH = 3
+        # sign: which numbers it takes
+        public ANY_SIGN = 0
+        public ONLY_SIGNED = 1
+        public ONLY_UNSIGNED = 2
+        # flags: as they were, destroyed, or set, for the jumps in if_signed and if_not
+        public F_KEEP = 0
+        public F_LOSE = 1
+        public F_SET = 2
+        # Sums of jumps: 1 << id for each
+        public J_FIT = 3              # je, jne
+        public J_EQUAL = 15           # je, jne, jz, jnz
+        public J_SIGNED = 240         # jl, jle, jg, jge
+        public J_ORDERED = 783        # J_EQUAL, jb, jbe: after jp
+        public J_ABOVE = 3072         # ja, jae
+        public J_UNSIGNED = 3840      # jb, jbe, ja, jae
+        public J_OVERFLOW = 12288     # jo, jno
+        public J_PARITY = 49152       # jp, jnp
+        # An instruction, by its place in instrs
+        public I_INC = 0
+        public I_DEC = 1
+        public I_NEG = 2
+        public I_NOT = 3
+        public I_MOV = 4
+        public I_ADD = 5
+        public I_SUB = 6
+        public I_AND = 7
+        public I_OR = 8
+        public I_XOR = 9
+        public I_CMP = 10
+        public I_TEST = 11
+        public I_SHL = 12
+        public I_SHR = 13
+        public I_SAR = 14
+        public I_ROL = 15
+        public I_ROR = 16
+        public I_IMUL = 17
+        public I_FIT = 18
+        public I_LEA = 19
+        public I_DIV = 20
+        public I_IDIV = 21
+        public I_ADDSD = 22
+        public I_SUBSD = 23
+        public I_MULSD = 24
+        public I_DIVSD = 25
+        public I_SQRTSD = 26
+        public I_UCOMISD = 27
+        public I_ADDSS = 28
+        public I_SUBSS = 29
+        public I_MULSS = 30
+        public I_DIVSS = 31
+        public I_SQRTSS = 32
+        public I_UCOMISS = 33
+        public I_CVTSI2SD = 34
+        public I_CVTSI2SS = 35
+        public I_CVTSS2SD = 36
+        public I_CVTSD2SS = 37
+        # A jump, by its place in jumps
+        public JMP_JE = 0
+        public JMP_JNE = 1
+        public JMP_JZ = 2
+        public JMP_JNZ = 3
+        public JMP_JL = 4
+        public JMP_JLE = 5
+        public JMP_JG = 6
+        public JMP_JGE = 7
+        public JMP_JB = 8
+        public JMP_JBE = 9
+        public JMP_JA = 10
+        public JMP_JAE = 11
+        public JMP_JO = 12
+        public JMP_JNO = 13
+        public JMP_JP = 14
+        public JMP_JNP = 15
+        public NO_JUMP = 255          # other: no test for the other sign
+
+struct  public Instr {
+            name: reads *u8              # as written, and as GAS has it
+            decimal: reads *u8           # for the hint: "add" makes addsd or addss
+            does: reads *u8              # what it does, for people: a is the first operand, b the last
+            if_signed: u16               # the jumps that may follow, for a signed value
+            if_not: u16                  # and for any other
+            id: u8                       # its own place in the list
+            kind: u8
+            operands: u8                 # 1 or 2
+            second: u8
+            sign: u8
+            pointers: u8                 # 1: it takes a pointer
+            from: u8                     # a decimal it reads: 64 or 32, else 0
+            to: u8                       # a decimal it ends in: 64 or 32, else 0
+            flags: u8
+            _pad: u8[3]
+        }
+        public Jump {
+            name: reads *u8
+            does: reads *u8              # its test, for people
+            id: u8                       # its own place in the list
+            opposite: u8                 # taken when this one is not
+            other: u8                    # the same test for the other sign, or NO_JUMP
+            same: u8                     # the jump it is another name of, or itself
+            _pad: u32
+        }
+        # An instruction JP10 refuses, with what to write.
+        public LeftOut {
+            name: reads *u8
+            hint: reads *u8
+        }
+
+data    public instrs : Instr[NINSTRS] = {
+            { name = "inc", id = I_INC, kind = IK_ONE, operands = 1, second = S_BOTH, flags = F_SET, if_signed = J_EQUAL + J_SIGNED + J_OVERFLOW, if_not = J_EQUAL, does = "b = b + 1" },
+            { name = "dec", id = I_DEC, kind = IK_ONE, operands = 1, second = S_BOTH, flags = F_SET, if_signed = J_EQUAL + J_SIGNED + J_OVERFLOW, if_not = J_EQUAL, does = "b = b - 1" },
+            { name = "neg", id = I_NEG, kind = IK_ONE, operands = 1, second = S_BOTH, flags = F_SET, if_signed = J_EQUAL + J_SIGNED + J_OVERFLOW, if_not = J_EQUAL + J_UNSIGNED, does = "b = -b" },
+            { name = "not", id = I_NOT, kind = IK_ONE, operands = 1, second = S_BOTH, does = "every bit of b the other way" },
+            { name = "mov", id = I_MOV, kind = IK_MOVE, operands = 2, second = S_WRITE, pointers = 1, does = "b = a" },
+            { name = "add", id = I_ADD, kind = IK_ARITH, operands = 2, second = S_BOTH, pointers = 1, flags = F_SET, if_signed = J_EQUAL + J_SIGNED + J_OVERFLOW, if_not = J_EQUAL + J_UNSIGNED, decimal = "add", does = "b = b + a" },
+            { name = "sub", id = I_SUB, kind = IK_ARITH, operands = 2, second = S_BOTH, pointers = 1, flags = F_SET, if_signed = J_EQUAL + J_SIGNED + J_OVERFLOW, if_not = J_EQUAL + J_UNSIGNED, decimal = "sub", does = "b = b - a" },
+            { name = "and", id = I_AND, kind = IK_ARITH, operands = 2, second = S_BOTH, flags = F_SET, if_signed = J_EQUAL + J_SIGNED, if_not = J_EQUAL + J_UNSIGNED, does = "b = b and a, bit by bit" },
+            { name = "or", id = I_OR, kind = IK_ARITH, operands = 2, second = S_BOTH, flags = F_SET, if_signed = J_EQUAL + J_SIGNED, if_not = J_EQUAL + J_UNSIGNED, does = "b = b or a, bit by bit" },
+            { name = "xor", id = I_XOR, kind = IK_ARITH, operands = 2, second = S_BOTH, flags = F_SET, if_signed = J_EQUAL + J_SIGNED, if_not = J_EQUAL + J_UNSIGNED, does = "b = b xor a, bit by bit" },
+            { name = "cmp", id = I_CMP, kind = IK_COMPARE, operands = 2, second = S_READ, pointers = 1, flags = F_SET, if_signed = J_EQUAL + J_SIGNED, if_not = J_EQUAL + J_UNSIGNED, decimal = "ucomi", does = "compares b with a, for the jump after it" },
+            { name = "test", id = I_TEST, kind = IK_COMPARE, operands = 2, second = S_READ, flags = F_SET, if_signed = J_EQUAL + J_SIGNED, if_not = J_EQUAL + J_UNSIGNED, decimal = "ucomi", does = "looks at b and a, bit by bit, for the jump after it" },
+            { name = "shl", id = I_SHL, kind = IK_SHIFT, operands = 2, second = S_BOTH, flags = F_LOSE, does = "moves the bits of b left by a" },
+            { name = "shr", id = I_SHR, kind = IK_SHIFT, operands = 2, second = S_BOTH, sign = ONLY_UNSIGNED, flags = F_LOSE, does = "moves the bits of b right by a, zeros in" },
+            { name = "sar", id = I_SAR, kind = IK_SHIFT, operands = 2, second = S_BOTH, sign = ONLY_SIGNED, flags = F_LOSE, does = "moves the bits of b right by a, the sign stays" },
+            { name = "rol", id = I_ROL, kind = IK_SHIFT, operands = 2, second = S_BOTH, flags = F_LOSE, does = "turns the bits of b left by a" },
+            { name = "ror", id = I_ROR, kind = IK_SHIFT, operands = 2, second = S_BOTH, flags = F_LOSE, does = "turns the bits of b right by a" },
+            { name = "imul", id = I_IMUL, kind = IK_MULTIPLY, operands = 2, second = S_BOTH, flags = F_SET, if_signed = J_OVERFLOW, decimal = "mul", does = "b = b * a" },
+            { name = "fit", id = I_FIT, kind = IK_FIT, operands = 2, second = S_WRITE, flags = F_SET, if_signed = J_FIT, if_not = J_FIT, does = "b = a, if a fits in b; the jump after it asks" },
+            { name = "lea", id = I_LEA, kind = IK_ADDRESS, operands = 2, second = S_WRITE, pointers = 1, does = "b = the address of a" },
+            { name = "div", id = I_DIV, kind = IK_DIVIDE, operands = 2, second = S_READ, sign = ONLY_UNSIGNED, flags = F_LOSE, decimal = "div", does = "b / a -> quotient, remainder: unsigned" },
+            { name = "idiv", id = I_IDIV, kind = IK_DIVIDE, operands = 2, second = S_READ, sign = ONLY_SIGNED, flags = F_LOSE, decimal = "div", does = "b / a -> quotient, remainder: signed" },
+            { name = "addsd", id = I_ADDSD, kind = IK_DECIMAL, operands = 2, second = S_BOTH, from = 64, to = 64, does = "b = b + a, f64" },
+            { name = "subsd", id = I_SUBSD, kind = IK_DECIMAL, operands = 2, second = S_BOTH, from = 64, to = 64, does = "b = b - a, f64" },
+            { name = "mulsd", id = I_MULSD, kind = IK_DECIMAL, operands = 2, second = S_BOTH, from = 64, to = 64, does = "b = b * a, f64" },
+            { name = "divsd", id = I_DIVSD, kind = IK_DECIMAL, operands = 2, second = S_BOTH, from = 64, to = 64, does = "b = b / a, f64" },
+            { name = "sqrtsd", id = I_SQRTSD, kind = IK_DECIMAL, operands = 2, second = S_WRITE, from = 64, to = 64, does = "b = the square root of a, f64" },
+            { name = "ucomisd", id = I_UCOMISD, kind = IK_DECIMAL, operands = 2, second = S_READ, from = 64, to = 64, flags = F_SET, if_signed = J_ABOVE + J_PARITY, if_not = J_ABOVE + J_PARITY, does = "compares b with a, f64, for the jump after it" },
+            { name = "addss", id = I_ADDSS, kind = IK_DECIMAL, operands = 2, second = S_BOTH, from = 32, to = 32, does = "b = b + a, f32" },
+            { name = "subss", id = I_SUBSS, kind = IK_DECIMAL, operands = 2, second = S_BOTH, from = 32, to = 32, does = "b = b - a, f32" },
+            { name = "mulss", id = I_MULSS, kind = IK_DECIMAL, operands = 2, second = S_BOTH, from = 32, to = 32, does = "b = b * a, f32" },
+            { name = "divss", id = I_DIVSS, kind = IK_DECIMAL, operands = 2, second = S_BOTH, from = 32, to = 32, does = "b = b / a, f32" },
+            { name = "sqrtss", id = I_SQRTSS, kind = IK_DECIMAL, operands = 2, second = S_WRITE, from = 32, to = 32, does = "b = the square root of a, f32" },
+            { name = "ucomiss", id = I_UCOMISS, kind = IK_DECIMAL, operands = 2, second = S_READ, from = 32, to = 32, flags = F_SET, if_signed = J_ABOVE + J_PARITY, if_not = J_ABOVE + J_PARITY, does = "compares b with a, f32, for the jump after it" },
+            { name = "cvtsi2sd", id = I_CVTSI2SD, kind = IK_CONVERT, operands = 2, second = S_WRITE, to = 64, does = "b = a, from a whole number to f64, rounded" },
+            { name = "cvtsi2ss", id = I_CVTSI2SS, kind = IK_CONVERT, operands = 2, second = S_WRITE, to = 32, does = "b = a, from a whole number to f32, rounded" },
+            { name = "cvtss2sd", id = I_CVTSS2SD, kind = IK_CONVERT, operands = 2, second = S_WRITE, from = 32, to = 64, does = "b = a, from f32 to f64" },
+            { name = "cvtsd2ss", id = I_CVTSD2SS, kind = IK_CONVERT, operands = 2, second = S_WRITE, from = 64, to = 32, does = "b = a, from f64 to f32, rounded" } }
+        public jumps : Jump[NJUMPS] = {
+            { name = "je", id = JMP_JE, opposite = JMP_JNE, other = NO_JUMP, same = JMP_JE, does = "b equal to a" },
+            { name = "jne", id = JMP_JNE, opposite = JMP_JE, other = NO_JUMP, same = JMP_JNE, does = "b not equal to a" },
+            { name = "jz", id = JMP_JZ, opposite = JMP_JNZ, other = NO_JUMP, same = JMP_JE, does = "the answer is zero" },
+            { name = "jnz", id = JMP_JNZ, opposite = JMP_JZ, other = NO_JUMP, same = JMP_JNE, does = "the answer is not zero" },
+            { name = "jl", id = JMP_JL, opposite = JMP_JGE, other = JMP_JB, same = JMP_JL, does = "b less than a, signed" },
+            { name = "jle", id = JMP_JLE, opposite = JMP_JG, other = JMP_JBE, same = JMP_JLE, does = "b less than or equal to a, signed" },
+            { name = "jg", id = JMP_JG, opposite = JMP_JLE, other = JMP_JA, same = JMP_JG, does = "b greater than a, signed" },
+            { name = "jge", id = JMP_JGE, opposite = JMP_JL, other = JMP_JAE, same = JMP_JGE, does = "b greater than or equal to a, signed" },
+            { name = "jb", id = JMP_JB, opposite = JMP_JAE, other = JMP_JL, same = JMP_JB, does = "b less than a, unsigned" },
+            { name = "jbe", id = JMP_JBE, opposite = JMP_JA, other = JMP_JLE, same = JMP_JBE, does = "b less than or equal to a, unsigned" },
+            { name = "ja", id = JMP_JA, opposite = JMP_JBE, other = JMP_JG, same = JMP_JA, does = "b greater than a, unsigned" },
+            { name = "jae", id = JMP_JAE, opposite = JMP_JB, other = JMP_JGE, same = JMP_JAE, does = "b greater than or equal to a, unsigned" },
+            { name = "jo", id = JMP_JO, opposite = JMP_JNO, other = NO_JUMP, same = JMP_JO, does = "the signed answer did not fit" },
+            { name = "jno", id = JMP_JNO, opposite = JMP_JO, other = NO_JUMP, same = JMP_JNO, does = "the signed answer fitted" },
+            { name = "jp", id = JMP_JP, opposite = JMP_JNP, other = NO_JUMP, same = JMP_JP, does = "a or b is not a number" },
+            { name = "jnp", id = JMP_JNP, opposite = JMP_JP, other = NO_JUMP, same = JMP_JNP, does = "a and b are both numbers" } }
+        public left_out : LeftOut[NLEFT_OUT] = {
+            { name = "cvttsd2si", hint = "fit x, n: it drops the fraction, stores it only if it fits, and a je or jne must follow.  Not a number never fits." },
+            { name = "cvttss2si", hint = "fit x, n: it drops the fraction, stores it only if it fits, and a je or jne must follow.  Not a number never fits." },
+            { name = "cvtsd2si", hint = "fit x, n, which drops the fraction and checks the result." },
+            { name = "cvtss2si", hint = "fit x, n, which drops the fraction and checks the result." },
+            { name = "ud2", hint = "trap, which is that instruction." } }
+        # Jumps of the processor that JP10 has not.
+        public foreign_jumps : reads *u8[NFOREIGN] = {
+            "jmp", "js", "jns", "jc", "jnc", "jpe", "jpo", "jna", "jnae",
+            "jnb", "jnbe", "jnl", "jnle", "jng", "jnge", "jecxz", "jrcxz", "jcxz" }

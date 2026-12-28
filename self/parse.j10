@@ -8,6 +8,7 @@
 # Run:    self/parse FILE
 #         self/parse --syscalls FILE
 program parse
+use instr
 use ptree
 use print
 use heap

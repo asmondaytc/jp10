@@ -1,0 +1,25 @@
+# A test on decimals that is never reached still takes xmm15, and in the test build
+# the junk goes into it there too: both arms of the if before it end in trap.
+program deadif
+
+functions
+    half(rdi n: i64)
+        returns xmm0 f64
+    start()
+
+code
+function half {
+    return 0.5
+}
+
+function start {
+    regs rbx k : i64
+
+    mov 1, k
+    if k > 5 {
+        if k > 7 { trap } else { trap }
+        if half(k) <= -0.0 && k > 1 { mov 2, k } else { mov 3, k }
+        if k = 3 && -1.0e100 >= half(k) { mov 4, k }
+    }
+    call exit(0)
+}
