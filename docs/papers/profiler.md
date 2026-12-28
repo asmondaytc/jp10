@@ -1,8 +1,8 @@
 # The profiler: jp10 time
 
-A design paper for 2.0, of December 24, 2026, brought up to date on December 27, after `ask` was built and C was out of `self/check`. Steps 1 to 6 of "The order" are done; no command uses them yet. The last section has what Ted decided.
+A design paper for 2.0, of December 24, 2026, brought up to date on December 28. It is built: every step of "The order" is done, and so is the cure of its first target. The last section has what Ted decided.
 
-Decided already: it takes samples with `perf_event_open`, without the `perf` program. It reads the `.jplmap`. It shows each `.j10` line with its share of the time, a library's lines under their own file, and loops with their names from the map. It is written in the 2.0 language and uses `ask`. Its first real target is `self/check` translating `mdedit`, many times slower than `./jp10`.
+Decided already: it takes samples with `perf_event_open`, without the `perf` program. It reads the `.jplmap`. It shows each `.j10` line with its share of the time, a library's lines under their own file, and loops with their names from the map. It is written in the 2.0 language and uses `ask`. Its first real target was `self/check` translating `mdedit`, many times slower than `./jp10`.
 
 What this paper says of Linux and the processor was tried, on this computer (Ryzen 5 5600X, Linux 7.3): with a trial in C, and its core, the reading of the samples, in the JP10 of that day. Both were thrown away. They got the same number of samples, but for the few percent two runs differ.
 
@@ -54,7 +54,7 @@ jp10: error: --check works with build, run, asm, asks and time, not notes
 
 **That is the one documented difference between the messages of the two translators that stays.** (Until `learn` is ported, `self/check` also says that it does not have it yet.) The gate allows exactly it, and nothing else: it takes the one usage line out of what `self/check` says, by its whole text, and puts `asm and asks, not` for `asm, asks and time, not` in the one message. Both have to be there, once each. After that the two are compared to the byte, as everything is.
 
-The code is a library, `self/time.j10`, with `self/samples.j10` for the part that talks to Linux. `self/check.j10` calls it. Every way out goes through `leave`, as in all of `self/`.
+The code is a library, `self/time.j10`, with `self/samples.j10` for the part that talks to Linux, `self/readmap.j10` for the reading of the map and `self/report.j10` for the report. `self/check.j10` calls it. Every way out goes through `leave`, as in all of `self/`.
 
 **It prints no count of notes,** as `run` does not. Warnings, and the note on `asm` blocks, come as with `run`, before the program starts.
 
@@ -209,7 +209,7 @@ The `perf_event_attr` that goes to `perf_event_open`, 96 bytes, and every field 
 | `read_format` | 0x10 | the counter says how many were lost, from Linux 6.0 on |
 | `sample_regs_user` | 0x104 | `rcx` and the address in the program |
 
-`perf_event_open` is the one system call that is missing. In `lib/syscalls.j10`:
+`perf_event_open` was the one system call that was missing. It is in `lib/syscalls.j10` now:
 
 ```
 syscall 298 perf_event_open(rdi attr: *u8, rsi pid: i32, rdx cpu: i32, r10 group: i32, r8 flags: u64)
@@ -258,7 +258,7 @@ A line with several ranges is one line in the report.
 
 ## The core of it, in JP10
 
-As the trial had it, but with starting values for structs, `else if` and `ask`, which both translators have now. It is not built.
+As the trial had it, but with starting values for structs, `else if` and `ask`, which both translators have now. It is built, in `self/samples.j10`; what stands here is the draft it was made from.
 
 ```
 struct  Attr { kind: u32, size: u32, config: u64, period: u64, sample: u64,
@@ -420,9 +420,9 @@ Where Linux does not allow samples, points 4, 6, 10 and 12 are skipped, and the 
 5. The reading of the map with point 3, in `readmap.j10`. Done.
 6. The report with point 2, in `report.j10`. Done.
 7. The command under the guardian, with the rest, in `time.j10`, and with the build ID of the map compared with that of the program. Done, and so is the check by hand of point 9.
-8. The acceptance example.
+8. The acceptance example. Done on December 28, 2026, on a quiet computer: in three runs `eq` had 75.4%, 73.6% and 74.6%, `find_const` 9.0%, 9.8% and 9.4%, `find_decl` 8.3%, 9.4% and 8.7%, and `find_shape` 1.6%, 1.7% and 1.7%, in that order each time. `find_lit` is under the 1% from which the report shows a function, as in the reference.
 
-Then the cure, which is step 2 of `audit.md`.
+Then the cure, which is step 2 of `audit.md`. Done, in 7b9be73: `self/check` finds a name through a hash table, and `check` of `mdedit` takes 0.5 s of processor time, where it took 6.5.
 
 ## Decided by Ted
 
