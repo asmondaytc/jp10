@@ -697,6 +697,15 @@ if has strace "samples lost on a Linux that does not count them"; then
 fi
 time_it k.j10
 is "none is lost, and nothing is said" "0 0 0" "$(said_lost)"
+# (Linux may write its count with the very last record, and then nothing is lost after it.  So
+# a number that no record has is put into what the counter answers, and that is what is said.)
+if has strace "the number that the counter says at the end"; then
+    strace -o trace -P 'anon_inode:[perf_event]' -e trace=read \
+        -e inject=read:poke_exit=@arg2=11000000000000004d00000000000000 "$J" time k.j10 > out 2> err
+    echo $? > status
+    is "the counter is read once, and answers 77" 1 "$(grep -c '= 16 (INJECTED' trace)"
+    is "what the counter says at the end is said" "0 1 0 1" "$(said_lost) $(grep -c '^77 samples were lost: ' err)"
+fi
 
 # ---- what cannot be written ----
 "$J" time good.j10 > out 2> /dev/full
