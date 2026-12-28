@@ -12,6 +12,8 @@
 #             that JP10 1.4 wrote for call (tests/ask/every.expected)
 #   runs      tests/ask/ask.j10; ask in a test; ask and asks as names
 #   newer     tests/ask/newer.j10: the six system calls of 2.0, done and refused
+#   counter   tests/ask/counter.j10: perf_event_open, done and refused.  Prints "not
+#             allowed" when Linux lets this user have no counter
 #   names     a function for every name of a system call, but exit
 #   exit      call exit and ask exit, in a program that uses C and in one that does not
 #   old       a system call without ask is refused, wherever it stands
@@ -95,7 +97,7 @@ for mode in $modes; do
     is "every system call, $mode" "0" "$?$(grep ': error:' err)"
     machine out > got
     # The test build puts junk in every register a call may change.
-    [ ${mode%%:*} = 0 ] || { is "every system call, $mode" "1303435315 428114" "$(cksum < got)"; continue; }
+    [ ${mode%%:*} = 0 ] || { is "every system call, $mode" "1846429258 438122" "$(cksum < got)"; continue; }
     cmp -s got "$root/tests/ask/every.expected" || is "every system call, $mode" "the same instructions" "$(diff "$root/tests/ask/every.expected" got | head -4)"
 done
 ;;
@@ -164,6 +166,18 @@ for mode in $modes; do
     is "the newer system calls, $mode: builds" "0" "$?$(grep ': error:' err)"
     ./p > out 2>&1
     is "the newer system calls, $mode: the check that is wrong" 0 "$?$(cat out)"
+done
+;;
+
+counter)
+for mode in $modes; do
+    cp "$root/tests/ask/counter.j10" p.j10
+    JP10_TEST_BUILD=${mode%%:*} "$jp10" build ${mode#*:} p.j10 > out 2> err
+    is "perf_event_open, $mode: builds" "0" "$?$(grep ': error:' err)"
+    timeout 10 ./p > out 2>&1
+    status=$?
+    [ $status != 77 ] || { echo "not allowed"; break; }
+    is "perf_event_open, $mode: the check that is wrong" 0 "$status$(cat out)"
 done
 ;;
 

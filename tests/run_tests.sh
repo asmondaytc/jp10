@@ -7721,6 +7721,7 @@ section_37() {
 ask_parts="same:every system call but exit, by ask in every place it may stand, has the instructions 1.4 wrote for call, in all four builds
 runs:a program that asks for files, a pipe, a child and a socket; and ask and asks are still names, in all four builds
 newer:access, kill, setpgid, prctl, mkdir and unlinkat do what they say, and are refused as Linux refuses them, in all four builds
+counter:perf_event_open gives a counter of the program itself, and is refused as Linux refuses it, in all four builds
 names:a program and a library may name a function as any system call but exit, and ask still means the kernel
 exit:call exit ends a program with C and one without, and ask exit is refused where C would lose what it holds
 old:a system call without ask is refused, in a program and in a library, wherever it stands and from every command
@@ -7744,7 +7745,9 @@ echo "$ask_parts" | while IFS= read -r each; do
 done
 while IFS= read -r each; do
     part=${each%%:*}
-    if [ "$(cat "$OUT/ask.$part.status")" = 0 ]; then
+    if [ "$(cat "$OUT/ask.$part.status")" = 0 ] && grep -qx 'not allowed' "$OUT/ask.$part"; then
+        skip "${each#*:}" "a Linux that lets this user count what its own programs do: 2 or less in /proc/sys/kernel/perf_event_paranoid, and no container that forbids it"
+    elif [ "$(cat "$OUT/ask.$part.status")" = 0 ]; then
         ok "${each#*:}"
     else
         bad "${each#*:}" "$(head -4 "$OUT/ask.$part" | cut -c1-400)"

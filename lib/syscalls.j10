@@ -287,3 +287,13 @@ syscall 83 mkdir(rdi path: reads *u8, rsi mode: i32)
 syscall 263 unlinkat(rdi dirfd: i32, rsi path: reads *u8, rdx flags: i32)
     returns rax i32
     changes rcx, r11
+
+# perf_event_open gives a file that counts something of the process pid, or
+# takes samples of it (2.0, for a profiler).  attr is Linux's perf_event_attr:
+# what to count or sample, with its own size in it.  pid 0 is this process; cpu
+# -1 is any; group is -1, or the file of the group's first; flags is 0, or 8 to
+# close the file at an execve.  Linux may refuse it to a user, with -1 or -13:
+# /proc/sys/kernel/perf_event_paranoid says how much is allowed.
+syscall 298 perf_event_open(rdi attr: *u8, rsi pid: i32, rdx cpu: i32, r10 group: i32, r8 flags: u64)
+    returns rax i32
+    changes rcx, r11
