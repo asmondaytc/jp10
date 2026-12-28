@@ -1,0 +1,67 @@
+# perf_event_open, done and refused: a counter of this process.  It prints nothing,
+# and ends with the number of the check that is wrong, or 0; or with 77 when Linux
+# lets this user have no counter at all, as perf_event_paranoid or a container has
+# it.  Then nothing else is checked.  (Section 37 of tests/run_tests.sh)
+program counter
+
+const   CLOEXEC = 8                    # closed at an execve
+        F_GETFD = 1
+        EPERM   = 1
+        ESRCH   = 3
+        EBADF   = 9
+        EACCES  = 13
+        EINVAL  = 22
+
+# the start of Linux's perf_event_attr, in its size of 96 bytes
+struct  Attr { kind: u32, size: u32, config: u64, rest: u64[3], bits: u64, more: u64[6] }
+
+        # software, the time this process ran; not in the kernel (0x20), nor under it (0x40)
+data    attr : Attr = { kind = 1, size = sizeof(Attr), config = 1, bits = 0x60 }
+        ran  : u64 = 0
+
+functions
+    start()
+    # got is what it should be, or the program ends with number
+    want(rdi number: i32, rsi got: i32, rdx right: i32)
+
+code
+function want {
+    if got != right { call exit(number) }
+}
+
+function start {
+    regs  rbx first : i32
+          rbp group : i32
+          r12 got   : i32
+          r13 a     : *u8
+          r14 more  : i64
+          rax ap    : *Attr
+          rsi rp    : *u64
+
+    lea attr, ap
+    mov ap as *u8, a
+    mov ask perf_event_open(a, 0, -1, -1, CLOEXEC), first
+    if first = -EPERM || first = -EACCES { call exit(77) }
+    if first < 0 { call exit(1) }
+    mov ask fcntl(first, F_GETFD, 0), got       # the flag was read
+    call want(2, got, 1)
+    loop {                                      # it counts
+        lea ran, rp
+        mov ask read(first, rp as *u8, 8), more
+        if more != 8 { call exit(3) }
+        cmp 0, ran
+    } je
+    mov ask perf_event_open(a, 0, -1, first, 0), group      # in the first one's group
+    if group < 0 { call exit(4) }
+    mov ask fcntl(group, F_GETFD, 0), got
+    call want(5, got, 0)
+    mov ask perf_event_open(a, 0, -1, 999, 0), got          # a group that is no file
+    call want(6, got, -EBADF)
+    mov ask perf_event_open(a, 0x7FFFFFFF, -1, -1, 0), got  # no process
+    call want(7, got, -ESRCH)
+    mov ask perf_event_open(a, -1, -1, -1, 0), got          # every process on every processor
+    call want(8, got, -EINVAL)
+    mov ask perf_event_open(a, 0, -1, -1, 0x100), got       # no such flag
+    call want(9, got, -EINVAL)
+    call exit(0)
+}
