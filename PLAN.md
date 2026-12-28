@@ -1040,6 +1040,17 @@ count.j10:14: error: big does not fit in toInt
     Widen toInt, or use fit to check the value.
 ```
 
+### Building it on a new computer
+
+`self/check` is JP10 written in JP10, and uses no C (`docs/papers/drop-c.md`). A translator that is written in its own language needs one from before to build it. Here that is its own assembly, `self/check.s`:
+
+1. `sh self/first.sh write`, after a `make`, makes `self/check.s`, with `./jp10` or another translator. It is exactly what `as` receives.
+2. `sh self/first.sh build`, on the new computer, puts that folder's `lib/` in, and assembles and links a first translator. That one builds `self/check.j10`, and the result builds it again. The two have to be the same to the byte, or it fails.
+
+The new computer needs `as`, `ld` and `sh`, and `sed`, `cmp`, `cp`, `mv`, `rm`, `mkdir`, `chmod` and `dirname`. No C compiler, no `make` and no earlier `jp10`.
+
+`self/check.s` is not committed, as `write` makes it again at any time. **Each release includes it.** How it is packed is still open.
+
 ## 7. Debugger and Lite XL
 
 gdb can debug the new language directly, without a plugin or a custom debugger. A hand-written sample of the expected GAS output was tested in gdb 15. Breakpoints, stepping over and into functions, and the call stack all showed lines of the original source.
@@ -1850,6 +1861,7 @@ Rename the program's one; the message names it. Only a function clashes with a s
 - New: `print_failed()` and `eprint_failed()` in `print`: the first error since the program started, or 0, which no later print sets back. So a program can ask once, at its end, whether all it printed was written. A program that uses `print` and has a function of its own with one of these names has to rename it.
 - Changed (Dec 26, 2026, Ted): `print` tries a write again when a signal interrupted it (`EINTR`), as GNU's `safe_write` does. Until now it gave that as an error, and dropped the rest of the line.
 - New system calls, in `lib/syscalls.j10`: `access`, `kill`, `setpgid`, `prctl`, `mkdir` and `unlinkat`, for `self/check` without C (`docs/papers/drop-c.md`), and `perf_event_open`, for the profiler (`docs/papers/profiler.md`). A program may still have functions with these names.
+- New: `self/check`, JP10 written in JP10, uses no C any more, and `sh self/first.sh build` makes it on a new computer from `self/check.s` with `as` and `ld` (chapter 6, `docs/papers/drop-c.md`). **A release has to include `self/check.s`,** made by `sh self/first.sh write` from the version that is released: it is not in the repository.
 - Changed (Dec 26, 2026): `error_text` in `files` has C's words for every error from 1 to 134, but for 41 and 58, which C has none for. It had 62 of them, and said "Unknown error" for the others. **So what a program prints can change:** where it said "Unknown error" for a full quota, it says "Disk quota exceeded" now. A program or a test that looks for the old words has to look at the number instead.
 - New: in Lite XL, the names of the system calls are offered after `ask`.
 - Fixed (Dec 27, 2026): `jp10 learn`, `header` and `users` left their folder in `TMPDIR` when Linux refused to start a process, as they started `rm` to remove it. Now `jp10` removes the files itself.
