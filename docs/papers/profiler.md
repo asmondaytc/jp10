@@ -1,6 +1,6 @@
 # The profiler: jp10 time
 
-A design paper for 2.0, of December 24, 2026, brought up to date on December 27, after `ask` was built and C was out of `self/check`. Steps 1 to 5 of "The order" are done; no command uses them yet. The last section has what Ted decided.
+A design paper for 2.0, of December 24, 2026, brought up to date on December 27, after `ask` was built and C was out of `self/check`. Steps 1 to 6 of "The order" are done; no command uses them yet. The last section has what Ted decided.
 
 Decided already: it takes samples with `perf_event_open`, without the `perf` program. It reads the `.jplmap`. It shows each `.j10` line with its share of the time, a library's lines under their own file, and loops with their names from the map. It is written in the 2.0 language and uses `ask`. Its first real target is `self/check` translating `mdedit`, many times slower than `./jp10`.
 
@@ -108,7 +108,7 @@ Only N samples: too few to say much.  Give the program more work.
 N samples were lost: this computer was too busy to take them all.
 ```
 
-"Too few" is below 1,000.
+"Too few" is below 1,000. With one it is `1 sample`, here and in the first line, and `1 sample was lost: ...`.
 
 **3. The files,** the largest share first. In each the functions, the largest first. In each function its loops and lines, in the order of the source.
 
@@ -117,7 +117,7 @@ N samples were lost: this computer was too busy to take them all.
 - **A loop** stands before its first line, with the share of everything in it, loops inside it too. Its name is its own, as in `loop crawl {`, or the label from the map, `one_loop1`. The label is what `jp10 asm` shows. A function that a loop calls has its own share, and is not in the loop's: a loop that only calls has little.
 - **The text** of a line is as in the source, spaces too.
 - **A library** has its own block, as any file: `lib/print.j10`, or the program's own `apps/mdedit/mdtext.j10`. The path is written as `jp10 asks` has it: the program as given on the command line, a library beside it with the program's folder in front, and one of JP10's own as `lib/NAME.j10`, where the map has the whole path.
-- **A file's share** is of all its functions, shown or not.
+- **A file's share** is of all its functions, shown or not. A file with no function of 1% has no block: its functions are among the "more functions" of the rest.
 
 **4. The rest:**
 
@@ -126,7 +126,7 @@ N samples were lost: this computer was too busy to take them all.
   4.0%            133 more functions, each below 1%: jp10 time --all shows them
 ```
 
-First what is outside the map, one line for each file, the largest first, from 0.1%. `[vdso]` stands as Linux calls it. An address in none is `outside the program`. `Linux, for no known line` is time in Linux that Linux gives no line for ("The samples"): its share stands in both columns. The routine all tests of `--check` go to has no file and no line in the map: it is `jp10.check_fail` here, from one sample on. The last line is left out when there is nothing more. With one it is `1 more function, below 1%: ...`.
+First what is outside the map, one line for each file, the largest first, from 0.1%. `[vdso]` stands as Linux calls it. An address in none is `outside the program`. `Linux, for no known line` is time in Linux that Linux gives no line for ("The samples"): its share stands in both columns. The routine all tests of `--check` go to has no file and no line in the map: it is `jp10.check_fail` here, from one sample on. The last line is left out when there is nothing more. With one it is `1 more function, below 1%: jp10 time --all shows it`. All of these stand where functions do.
 
 **`--all`** shows every file that has a sample, whole: each line of the source, with its share if it has 0.1% or more, and `...` never. Functions and loops have their lines there too. Files stand in the same order.
 
@@ -349,7 +349,7 @@ jp10: error: out of memory
 - **A report that cannot be written** has no message, as it goes to standard error itself: status 1.
 - **Out of memory** is what `jp10` says everywhere. It can come when the map is read, and then the program has not run. It can also come while the program runs, as `jp10 time` notes each file that is mapped. Then the program runs to its end, no report is given, and the message comes in its place, with status 1 whatever the program ended with.
 - **The program has not run** when any other of these comes. It is built, and stays, with its map.
-- **A source file that changed while the program ran:** its checksum is not that of the map. Then its lines are shown with their numbers and shares, and in the place of the text stands `(changed since the build)`, once, beside the file's name.
+- **A source file that changed while the program ran:** its checksum is not that of the map. Then its lines are shown with their numbers and shares, and in the place of the text stands `(changed since the build)`, once, beside the file's name. With `--all` too, such a file has only the lines with a share, as the others are not known; its functions and loops are all there.
 - **A program without one sample** gets the first line, `Only 0 samples: ...`, and no table.
 - **Wrong use** gives the usage text, status 2. **A library** gives the message of `jp10 build`.
 
@@ -412,7 +412,7 @@ Where Linux does not allow samples, points 4, 6, 10 and 12 are skipped, and the 
 3. The declaration, in main, by jpterm. Done.
 4. `samples.j10` with point 1. Done.
 5. The reading of the map with point 3, in `readmap.j10`. Done, but for the build ID.
-6. The report with point 2.
+6. The report with point 2, in `report.j10`. Done.
 7. The command under the guardian, with the rest, and with the build ID of the map compared with that of the program. It waits until the instruction table is in `self/`, as both change `check.j10`. The steps before it are files of their own, and go on beside the table.
 8. The acceptance example.
 
