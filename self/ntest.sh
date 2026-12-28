@@ -780,6 +780,8 @@ done
 # (the note on asm blocks: that one looks for lib/ beside the translator)
 mkdir "$t/beside" && ln -s "$root/lib" "$t/beside/lib" && ln -s "$tr" "$t/beside/jp10"
 is "tests/notescheck.sh asm" "0 " "$(sh tests/notescheck.sh "$t/beside/jp10" "$t/main" asm 2>&1; echo "$? ")"
+# The message for a library there is not names those there are, all of them.
+is "tests/liblist.sh" "$(ls lib/*.j10 | while read -r f; do n=$(basename "$f" .j10); grep -qx "library $n" "$f" && echo "$n"; done | wc -l) libraries 0" "$(echo $(sh tests/liblist.sh "$tr" "$t/liblist" 2>&1; echo $?))"
 for seed in $(seq 1 "${NTEST_SEEDS:-40}"); do
     awk -v seed="$seed" -v dir="$t/w" -f tests/lists/random.awk
     on "$tr" notes "$t/w/p.j10" > "$t/out" 2> "$t/err"

@@ -1,0 +1,9 @@
+# jp10 learn takes the signed top half of a multiply for the unsigned one, and the other way round.
+file learn.c
+old
+    sg = strcmp(bm, "imul") == 0;
+    type = sg ? "i64" : "u64";
+new
+    sg = strcmp(bm, "imul") != 0;
+    type = sg ? "i64" : "u64";
+end

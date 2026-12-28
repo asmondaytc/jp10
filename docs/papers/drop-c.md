@@ -332,13 +332,19 @@ Each with `returns rax i32` and `changes rcx, r11`. They come after `ask`, so no
 
 This is what it is all for, so it is part of this piece:
 
-1. `make` on the project's own computer writes `check.s`, plain, with `./jp10` and with `self/check`: the same to the byte.
-2. On the new one: `as -o check.o check.s`, `ld -e start -o jp10 check.o`.
-3. That one builds `self/check.j10`, and the result builds it again. The two are the same.
+1. `sh self/first.sh write` on the project's own computer writes `self/check.s`, plain, with `./jp10` or with `self/check`: the same to the byte.
+2. `sh self/first.sh build` on the new one: `as -o first.o first.s`, `ld -e start -o first first.o`, where `first.s` is `check.s` with the folder below put in.
+3. That one builds `self/check.j10`, and the result builds it again. The two are the same, and the script fails if they are not.
 
-**The folder of `lib/` is in the `.s`,** as a text of `where.j10`: two lines, `.asciz "/home/.../lib/"` and the one with `syscalls.j10`. On another computer it is another folder. So a script in shell puts the right one in before step 2, with `sed`, on just those two lines, and fails if it does not find two. The debug information of that first one names the old folder. The one of step 3 is right.
+**How `check.s` is written:** a small stand-in is found before `as`, keeps the `.s` it is given, and then starts the real one. So it is exactly what `as` receives, and there is no second way to write it: `jp10` does not change. `jp10 asm` does not do for this: it gives a listing to read, which `as` cannot take.
 
-How the release is packed is not in this paper.
+**What the new computer needs:** `as`, `ld` and `sh`, and `sed`, `cmp`, `mv`, `rm` and `dirname`: POSIX tools that any Linux has. No C, and no `make`. The script writes `where.j10` itself.
+
+**`check.s` is not committed day to day.** It is 5.4 MB, 0.7 MB packed, and `write` makes it again at any time. **Each release includes it,** as decided: a new computer needs only `as` and `ld`, and no `jp10` from before.
+
+**The folder of `lib/` is in the `.s`,** as a text of `where.j10`: two lines, `.asciz "/home/.../lib/"` and the one with `syscalls.j10`. On another computer it is another folder. So the script puts the right one in before step 2, with `sed`, on just those two lines. If it does not find two, it fails before it has touched anything. A folder with a `"` or a `\` in its name is refused too, as it would end or change the text. The debug information of that first one names the old folder. The one of step 3 is right.
+
+How the release is packed is the one thing left open here.
 
 ## The messages
 
@@ -416,7 +422,7 @@ Two things came out of the first one that are in the text above: a signal that i
 
 - `self/HANDOFF.md`: two processes, how to debug the child, and `JP10_NO_GUARD=1`.
 - `docs/reference.md`: the six system calls in section 14, and `error_text`.
-- `PLAN.md`: the bootstrap, and the notes for the version.
+- `PLAN.md`: the bootstrap, and the notes for the version: a release has `check.s`.
 - `lib/files.j10`: a note in its banner for `error_text`, as a public function that says more.
 
 ## The tests
@@ -491,7 +497,7 @@ Two things came out of the first one that are in the text above: a signal that i
 
    **What is there already is not touched:** a small program in `self/` uses a start value it knows. The first name is a folder with a file in it, and for the map a file with a text. The return of `mkdir`, and of `openat`, is delayed, and TERM comes: both are still there, whole. And without TERM the second name is taken. **All 100 names taken,** by folders with a file in each, and by files: `jp10` stops with its message, and afterwards all 100 are there, whole.
 13. **`JP10_NO_GUARD=1`:** the whole of `dtest.sh` but for what stops a build, with the same results. One process, by `strace -f`. After a good build nothing is left; after a refused `as`, a `kill` and a crash the folder is there. `0`, `2` and an empty value: a guardian.
-14. **The new computer:** steps 2 and 3 above, in another folder, with a `PATH` that has `as`, `ld` and `sh` only.
+14. **The new computer:** the three steps above, the last two in another folder, whose name has a space, a `&`, a `,` and a `|`, with a `PATH` that has the eight tools only. The result is what `./jp10` builds there, it builds and runs a program, and by `strace` nobody looks in the old folder. **Refused, and nothing touched:** a `check.s` with one such line, or three, or none there, and a folder with a `"` or a `\`. `broken.sh` breaks the script too.
 15. **The triple** of the audit's plan: `./jp10` builds the first, which builds the second, and that the third, all the same.
 16. **The benchmark:** no more than 1 ms for the `fork`, and the memory of the largest process as before.
 17. **What cannot be written, under a guardian:** `self/wtest.sh`, all of it, and the table under "The end" against `./jp10`. A build with a mistake and lost messages: 1, and nothing is run. A program that is ended by a signal after messages were lost: 1.

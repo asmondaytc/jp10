@@ -58,6 +58,8 @@ A command that cannot write what it prints says so and ends with 1, as in `./jp1
 
 `self/check` has no C: it is static, no file of it declares a function of C, and `self/btest.sh` looks for that. One `public c` that is called brings back C's start of the program, and with it the `xmm` registers in every contract up to `start`.
 
+`self/first.sh` is for a computer without `jp10`: `write` makes `self/check.s` here, and `build` makes `self/check` from it there, with `as`, `ld`, `sh` and five small tools. `self/check.s` is not committed; each release has it. `self/ytest.sh` tests the script, and rows of `broken.sh` with the test `first` break it: their function is one of the script, and the translator stays whole.
+
 Only `send_signal` sends a signal, and it refuses 1 and less: `self/ftest.sh` finds any other `kill`, and `self/broken.sh` refuses a row that names it. Everything in `self/jtest.sh` that puts a wrong number in the page runs in a namespace of its own. Keep both so: a wrong number could stop every program of the user.
 
 A message is whole, however long, as in `./jp10`: no name is cut, and `fail_text` in `self/drive.j10` only puts in the four spaces. Of the lines that use a variable 20 are named, `LINES_NAMED` in `self/check.j10`, and then how many more. A decimal of more than 399 characters is refused where the reader meets it, `DECIMAL_MOST` in `self/scan.j10`; a minus sign is not one of them. `self/wtest.sh` runs main's `tests/loudcheck.sh`, which has most of it.
