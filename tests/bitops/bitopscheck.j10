@@ -1,0 +1,114 @@
+# bitopscheck: the bitops library against C (tests/tools/bitopsagree)
+#
+#   bitopscheck DATA        DATA is pairs of a number and the number of a bit, 8 bytes
+#                           each.  For each pair a line: the two, then what each
+#                           function gives, in the order of lib/bitops.j10
+#   bitopscheck WHICH BIT   what test, set, clear or flip gives for that bit, any i64,
+#                           of 0xA5A5A5A5A5A5A5A5
+program bitopscheck
+use print
+use strings
+use heap
+use files
+use bitops
+
+const   ODD_ONE = 0xA5A5A5A5A5A5A5A5
+
+struct  Pair { x: u64, bit: i64 }
+
+functions
+    start(r14 argc: i64, r15 argv: **u8)
+    pairs(rdi path: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, rbx, rbp
+
+code
+function pairs {
+    stack bytes : *u8
+          size  : i64
+    regs  rbx p    : *Pair
+          rbp left : i64
+          rsi bp   : **u8
+          rdx sp   : *i64
+          rax s    : i64
+          rax n    : i64
+          rax y    : u64
+
+    lea bytes, bp
+    lea size, sp
+    mov file_read_all(path, bp, sp), s
+    if s < 0 { call exit(1) }
+    mov bytes as *Pair, p
+    mov size, left
+    loop {
+        cmp sizeof(Pair), left
+        jl break
+        call print_u64(p.x)
+        call print_text(" ")
+        call print_i64(p.bit)
+        call print_text(" ")
+        mov count_bits(p.x), n
+        call print_i64(n)
+        call print_text(" ")
+        mov leading_zeros(p.x), n
+        call print_i64(n)
+        call print_text(" ")
+        mov trailing_zeros(p.x), n
+        call print_i64(n)
+        call print_text(" ")
+        mov bit_test(p.x, p.bit), n
+        call print_i64(n)
+        call print_text(" ")
+        mov bit_set(p.x, p.bit), y
+        call print_u64(y)
+        call print_text(" ")
+        mov bit_clear(p.x, p.bit), y
+        call print_u64(y)
+        call print_text(" ")
+        mov bit_flip(p.x, p.bit), y
+        call print_u64(y)
+        call print_text("\n")
+        add sizeof(Pair), p
+        sub sizeof(Pair), left
+    }
+    call print_end()
+}
+
+function start {
+    stack bit : i64
+    regs  rbx what : reads *u8
+          r12 j    : i64
+          rsi bp   : *i64
+          rax s    : i32
+          rax on   : i64
+          rax y    : u64
+
+    if argc = 2 {
+        call pairs(argv[1])
+        call exit(0)
+    }
+    if argc != 3 {
+        call eprint("usage: bitopscheck DATA, or bitopscheck test|set|clear|flip BIT\n")
+        call exit(2)
+    }
+    mov argv[1], what
+    lea bit, bp
+    mov str_to_i64(argv[2], bp), s
+    if s != 0 { call exit(2) }
+    mov bit, j
+    if str_compare(what, "test") = 0 {
+        mov bit_test(ODD_ONE, j), on
+        call print(on, "\n")
+    } else if str_compare(what, "set") = 0 {
+        mov bit_set(ODD_ONE, j), y
+        call print(y, "\n")
+    } else if str_compare(what, "clear") = 0 {
+        mov bit_clear(ODD_ONE, j), y
+        call print(y, "\n")
+    } else if str_compare(what, "flip") = 0 {
+        mov bit_flip(ODD_ONE, j), y
+        call print(y, "\n")
+    } else {
+        call exit(2)
+    }
+    call exit(0)
+}

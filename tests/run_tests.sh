@@ -2223,6 +2223,10 @@ check_libs() {   # JP10
     [ -f "$L9/wide.want" ] || writes wideagree "$L9" 20000 7 > /dev/null
     tests/wide/widecheck "$L9/wide.data" 2> /dev/null | cmp -s - "$L9/wide.want" \
         || { why="the high half of a multiply differs from C"; return 1; }
+    $j10 build tests/bitops/bitopscheck.j10 2> /dev/null || { why="bitopscheck does not build"; return 1; }
+    [ -f "$L9/bitops.want" ] || writes bitopsagree "$L9" 20000 7 > /dev/null
+    tests/bitops/bitopscheck "$L9/bitops.data" 2> /dev/null | cmp -s - "$L9/bitops.want" \
+        || { why="the bits counted, set, cleared or flipped differ from C"; return 1; }
     $j10 build tests/strbuf/strbufdrive.j10 2> /dev/null || { why="strbufdrive does not build"; return 1; }
     [ -f "$L9/steps" ] || writes strbufagree "$L9" 20000 3
     tests/strbuf/strbufdrive "$L9/steps" > "$L9/strbuf.got" 2> "$L9/strbuf.err"
@@ -5063,6 +5067,38 @@ for kind in normal check; do
     else
         bad "$what" "$(cat "$S9/wide.err"; diff "$S9/wide.want" "$S9/wide.got" | head -3)"
     fi
+done
+
+# bitops: the bits counted, and one bit by its number, against gcc's builtins and plain C;
+# and the number of a bit that there is not: its low 6 bits count, as in shl, and a
+# program built with --check stops, at a line of the library
+bit_lines=$(numbers bitopsagree "$S9" 100000 1)
+for kind in normal check; do
+    what="bitops: all seven functions give what C gives for $bit_lines numbers and bits: 0, all ones and every single bit with every bit, and 100000 random ones ($kind build)"
+    far="bitops: bit 64, 65, 127, 128, -64 and -1 are bits 0, 1, 63, 0, 0 and 63 for test, set, clear and flip (normal build)"
+    [ $kind = normal ] || far="bitops: test, set, clear and flip stop at bit 64, 65, 127, 128, -64 and -1, at a line of lib/bitops.j10 (check build)"
+    if ! jbuild $kind tests/bitops/bitopscheck.j10 2> "$S9/build.err"; then
+        bad "$what" "$(cat "$S9/build.err")"
+        bad "$far" "bitopscheck does not build"
+        continue
+    elif tests/bitops/bitopscheck "$S9/bitops.data" > "$S9/bitops.got" 2> "$S9/bitops.err" && cmp -s "$S9/bitops.got" "$S9/bitops.want"; then
+        ok "$what"
+    else
+        bad "$what" "$(cat "$S9/bitops.err"; diff "$S9/bitops.want" "$S9/bitops.got" | head -3)"
+    fi
+    far_bad=
+    for how in test set clear flip; do
+        for pair in 64:0 65:1 127:63 128:0 -64:0 -1:63; do
+            got=$(tests/bitops/bitopscheck $how ${pair%:*} 2>&1; echo "status $?")
+            if [ $kind = normal ]; then
+                [ "$got" = "$(tests/bitops/bitopscheck $how ${pair#*:} 2>&1; echo "status $?")" ] && [ "${got#*status }" = 0 ]
+            else
+                echo "$got" | tr '\n' ' ' | grep -q "^[^ ]*lib/bitops\.j10:[0-9]*: check: shift count ${pair%:*} is too large for a u64 status 101 \$"
+            fi || far_bad="$far_bad$how ${pair%:*}: $got
+"
+        done
+    done
+    [ -z "$far_bad" ] && ok "$far" || bad "$far" "$(echo "$far_bad" | head -4)"
 done
 
 # dupes: the right answer, from tests/dupes-scripts/answer.sh (find, cmp

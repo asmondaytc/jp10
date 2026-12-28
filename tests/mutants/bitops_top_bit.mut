@@ -1,0 +1,7 @@
+# count_bits misses the top bit: a number with it has one more counted.
+file lib/bitops.j10
+old
+const   PAIRS = 0x5555555555555555     # the low bit of each pair
+new
+const   PAIRS = 0x1555555555555555     # the low bit of each pair
+end
