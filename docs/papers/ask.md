@@ -558,7 +558,7 @@ The wrong example there stays. The two lines more come out of the wrong example 
 9. **An `ask` on a path that ends in `trap` or `exit` is listed** in `asks`.
 10. **`asks` follows the rule for functions that call each other** (December 25), as `uses` and `changes` do.
 
-**These were the writer's own choices,** and both translators are built so:
+**Approved by Ted** (December 28), and built so in both translators:
 
 - **The error's words,** its four hints, and that it comes where the name is looked up.
 - **No function may be named `exit`.** In the first version of this paper one could, with a warning. But then `call exit` would not be the program's exit everywhere.

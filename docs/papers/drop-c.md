@@ -1,6 +1,6 @@
 # self/check without C
 
-A design paper for 2.0, of December 25, 2026, brought up to date on December 26, after `ask` and the failed writes were built, and again on that day after four reviews. All of it is built. What it says of “today” is how things were before. The last section has what Ted decided.
+A design paper for 2.0, of December 25, 2026, brought up to date on December 26, after `ask` and the failed writes were built, and again on that day after four reviews. All of it is built but "The 2.0 switch", of December 28. What it says of “today” is how things were before. The last section has what Ted decided.
 
 Decided already: `self/check` stops using C before 2.0 is released. To consider: a guardian, a parent that blocks the signals, waits, and removes the work folder however the child that does the work has ended. **It is what this paper proposes,** and it was tried: see "The trial".
 
@@ -351,7 +351,7 @@ This is what it is all for, so it is part of this piece:
 
 **The folder of `lib/` is in the `.s`,** as a text of `where.j10`: two lines, `.asciz "/home/.../lib/"` and the one with `syscalls.j10`. On another computer it is another folder. So the script puts the right one in before step 2, with `sed`, on just those two lines. If it does not find two, it fails before it has touched anything. A folder with a `"` or a `\` in its name is refused too, as it would end or change the text. The debug information of that first one names the old folder. The one of step 3 is right.
 
-How the release is packed is the one thing left open here.
+How the release is packed is in "The 2.0 switch".
 
 ## The messages
 
@@ -560,6 +560,54 @@ All six steps are done. They came after `ask`, and before the instruction table 
 6. The new computer. **Done:** `a14351e`, and `c3e7bda` for what a review of `first.sh` found.
 
 `broken.sh` at the end of 3, of 4 and of 6.
+
+## The 2.0 switch
+
+Decided by Ted on December 28, 2026. Nothing of it is built.
+
+**From 2.0, `jp10` is the translator written in JP10,** `self/check`. The one in C is installed beside it as `jp10-seed`. It is there to build `self/check`, and for nothing else. The gate goes on comparing the two.
+
+**In the project's folder the names are the same:** `./jp10` is `self/check`, and `./jp10-seed` the C one. So `make test` tests what people get. What this paper and the others call `./jp10` until here is the seed.
+
+**The seed refuses nothing,** as the gate compares every command of the two. Its usage and the documentation say what it is for.
+
+**Both print `JP10 2.0`** for `--version`.
+
+**`jp10 learn` is not in 2.0.** The seed keeps it, and its tests run on the seed. The release notes list it, and `jp10` says, with status 2:
+
+```
+jp10: error: jp10 learn is not in 2.0
+    It comes in 2.1.
+```
+
+### The seed rule
+
+- **A new feature may be in `self/check` alone,** if the source of `self/check` does not use it. So the seed can always build it, and the gate, which does so first of all, shows it.
+- **What touches `asks`, contracts or the register check goes into both.** There a mistake is a wrong program or a missing message, and two translators that check each other are worth the work.
+- **One file lists what `self/check` has and the C one has not.** The gate allows what is in it, and nothing else. Today that is `jp10 time`, in `self/without.sh`, and `jp10 learn` the other way round, in several scripts. They come together in that one file.
+- **The C one catches up on all of the list at each release,** from 2.1 on. So 2.0 does not wait for `jp10 time` in C. By 2.1 Ted decides whether a command like `jp10 time` ever has to be in the seed, or only features of the language.
+
+### The release
+
+A tag, and a release on GitHub with three files:
+
+| File | What it is |
+|---|---|
+| the source, a tarball | the project at the tag, with `self/check.s` in it |
+| the program, a tarball for x86-64 Linux | `jp10` and its `lib/`. `jp10` is static: it needs no library of C on the computer, only its own `lib/`, and `as` and `ld` to build |
+| `SHA256SUMS` | the checksums of the two |
+
+**It is built for one folder, `/usr/local/share/jp10`,** with the libraries in `/usr/local/share/jp10/lib`, as `make install DIR=/usr/local/share/jp10` puts them. `jp10` has the whole path of its `lib/` in it, and so has its debug information. Tried on December 28: moved to another folder it says `cannot open .../lib/syscalls.j10`, and two builds of one source in two folders have different bytes. So the tarball is unpacked there, and the release notes say so. That `jp10` looks for `lib/` beside itself waits for 2.1.
+
+**Anyone can build it again** from `check.s`, with `as` and `ld` and no `jp10` from before, as in "Building it on a new computer", in the same folder, and compare the bytes. They depend on `as` and `ld` too, so the release notes give the version of both.
+
+### The order
+
+1. This section, approved.
+2. The one file of allowed differences, and the gate that reads it. No output changes.
+3. The names, the version, `learn`, `make install`, and the tests and documents that name them. This is the commit after which `jp10` is `self/check`.
+4. The script that packs the release, tried from its tarballs alone, with nothing of the project beside them.
+5. The gate, `broken.sh` and a full `make test`, on the last commit. Then a report, and the push, the tag and the release on GitHub, each at a word of Ted's.
 
 ## Decided by Ted
 

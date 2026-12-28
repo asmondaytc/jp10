@@ -1,6 +1,6 @@
 # The code audit of self/
 
-A plan for after 2.0, of December 24, 2026. The audit has not begun, but two parts of it are done already: step 2, finding names (`7b9be73`), and of step 1 what `jp10 notes` found in `check.j10` (`1b4aa72`). The last section has what Ted decided.
+A plan for after 2.0, of December 24, 2026. The audit has not begun, but two parts of it are done already: step 2, finding names (`7b9be73`), and of step 1 what `jp10 notes` found in `check.j10` (`1b4aa72`). What it calls `./jp10` is `./jp10-seed` from 2.0 on: the names change with the switch, in `drop-c.md`. The last section has what Ted decided.
 
 Decided already: it comes when all features of 2.0 are in. Another agent does it. The output of the translator stays identical. It rewrites `self/` in the language of 2.0, works through `jp10 notes`, puts the parser's state in a few structs, and does what was left for it on the way.
 
@@ -18,7 +18,7 @@ The numbers are of `0cc997d`, before any feature of 2.0, counted by a script out
 
 **Two referees:**
 
-1. `./jp10`. It is independent, and has all commands but `jp10 time`. It is frozen only when the audit has ended.
+1. `./jp10`. It is independent, and has all commands but `jp10 time`. It is not frozen: it catches up with `self/check` at each release from 2.1 on, by the seed rule of `drop-c.md`.
 2. **The old `self/check`,** of the commit the audit starts from, built once and kept. It is the only referee for `jp10 time`, and for what the two translators are allowed to say differently. It is no proof by itself: a fault it has, it has.
 
 **A fault found on the way** is written down and reported. Then it is mended **in both translators,** `src/` first, in a commit of its own on each side, with a test. It is never part of a commit of the audit, as it changes the output. The old `self/check` gets the same mending and is built again, or it would be no referee any more.
@@ -80,7 +80,7 @@ Why in this order:
 
 ### Step 0: the start
 
-1. The commit is named in the first report. `src/` is not frozen yet, so that commit has both translators as they are. Its `self/check` is built and kept, outside the worktree.
+1. The commit is named in the first report. That commit has both translators as they are. Its `self/check` is built and kept, outside the worktree.
 2. The triple, the comparison of its own code, and the comparison with the old one, become scripts in shell: `self/triple.sh`, `self/owncode.sh` and `self/oldnew.sh`. The first joins the gate. Each is tried with something wrong: a `self/check` with one line broken has to fail the first and the third, and one changed instruction the second.
 3. `broken.sh` and the full gate pass before anything is changed.
 4. A new baseline for the benchmark, with "the start of the audit" as its reason. Until then the baseline is of before 2.0, and the features would hide what the audit costs.
@@ -269,7 +269,7 @@ It goes function by function from the leaves up, each commit with the gate passe
 2. All the proofs of the table, and `make test`.
 3. A last report: lines, words, `mov f(...)` that are left, names in `changes`, rows in `broken.sh`, memory, time and size, each before and after.
 4. A new baseline for the benchmark, with "the end of the audit" as its reason.
-5. **Then `src/` is frozen,** at what it is, with the faults found on the way mended in both.
+5. **The faults found on the way are mended in both.** `src/` is not frozen after it: the seed rule of `drop-c.md` says what goes into it.
 6. `self/HANDOFF.md` says how `self/` is built now, and `PLAN.md` gets its notes.
 
 ## What waits for what
@@ -287,7 +287,7 @@ As the audit comes after all of 2.0, nothing waits in fact. If one of the three 
 
 - **Read first:** `AGENTS.md`, `docs/ai-start.md`, `self/HANDOFF.md`, the reference, and the papers on the features. What `HANDOFF.md` says of traps holds.
 - **Where:** in a worktree and on a branch of its own, from `selfhost`. `audit` is taken, by the test audit of December 22. Only `self/` changes, so pushing needs the gate, and `broken.sh` at the end of a step. A fault that is mended in both is the exception: it goes through main, with a full `make test`. Ted says when.
-- **Only the language of 2.0.** `./jp10`, frozen after the audit, has to be able to build `self/check` for good, so nothing newer may be used, ever.
+- **Only the language of 2.0.** `./jp10` has to be able to build `self/check`, always, so nothing may be used that it does not have.
 - **One sort of change in a commit,** and nothing else that looked wrong on the way. That goes in the report.
 - **No fault is mended silently,** and none in one translator alone. Same output means the same wrong output too, until both are mended.
 - **Scripts** that stay are in shell or JP10.
@@ -308,5 +308,5 @@ As the audit comes after all of 2.0, nothing waits in fact. If one of the three 
 4. **The parser's state: the first half only, and in three structs,** `tree`, `tokens` and `errors`, not in one. Then a report on whether the pointer is worth losing the precise lists.
 5. **`header.j10` gets the same,** as a step of its own.
 6. **Finding names** is part of the audit, as step 2.
-7. **A fault is mended in both translators.** C is not frozen until after the audit.
+7. **A fault is mended in both translators.** C is not frozen, also not after the audit (December 28).
 8. **Names in `regs` and `stack` that nothing uses** are a kind of note, in the paper on `jp10 notes`.
