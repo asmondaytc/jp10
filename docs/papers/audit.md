@@ -1,6 +1,6 @@
 # The code audit of self/
 
-A plan for after 2.0, of December 24, 2026. Nothing in it is done. The last section has what Ted decided.
+A plan for after 2.0, of December 24, 2026. The audit has not begun, but two parts of it are done already: step 2, finding names (`7b9be73`), and of step 1 what `jp10 notes` found in `check.j10` (`1b4aa72`). The last section has what Ted decided.
 
 Decided already: it comes when all features of 2.0 are in. Another agent does it. The output of the translator stays identical. It rewrites `self/` in the language of 2.0, works through `jp10 notes`, puts the parser's state in a few structs, and does what was left for it on the way.
 
@@ -42,7 +42,7 @@ The numbers are of `0cc997d`, before any feature of 2.0, counted by a script out
 
 **The old one.** A script runs the old and the new `self/check` on every file of the gate, with every command named above, and compares. For `jp10 time` it compares the report made from the same counts (point 2 of the profiler's tests), as two runs never have the same samples.
 
-**`broken.sh` is in the way, and has to be.** It has 423 rows, and each names a line of a function by its text. A rewrite takes that line away, and `ftest.sh` then says which rows no longer apply.
+**`broken.sh` is in the way, and has to be.** It had 423 rows at `0cc997d` and has 1,170 at `37e883c`, and each names a line of a function by its text. A rewrite takes that line away, and `ftest.sh` then says which rows no longer apply.
 
 - A row gets the new line, broken **in the same way**: the same mistake, and the same test that catches it. That is work by hand, and the largest part of some steps.
 - A row goes only when its function is gone, or the mistake can no longer be made. The commit says which, and why. The number of rows is in each report.
@@ -107,7 +107,7 @@ The output of a program does not depend on any of this. The gate shows it.
 
 The profiler's first target. On `mdedit` 96% of the time is in `eq`, `find_const`, `find_decl`, `find_shape` and `find_lit`, which go through all names one by one, and `gtk3` has 19,163.
 
-- **It starts when `jp10 time` has shown the five,** on the checkout of `1ccc5ae`.
+- **It starts when `jp10 time` has shown the five,** on the checkout of `eccec42`.
 - `./jp10` has a table for each list, `name_at` in `src/check.c`. The rule that has to hold is **which entry is found when a name is there twice**: the first, as today. A test has two of one name in each list, and one that a library and the program both have.
 - **Proof:** the gate, a broken copy that gives the last of two, `jp10 time` before and after in the report, and the benchmark. The memory of the tables counts, and has its limit there.
 - **Nothing else is made faster** without `jp10 time` having shown it first.
@@ -126,7 +126,7 @@ The profiler's first target. On `mdedit` 96% of the time is in `eq`, `find_const
 | the walk of a call | its declaration | |
 | the walk of a call | its arguments | |
 
-What the table has not taken keeps its message, and gets a `trap` in the place of the `ask exit(1)` after it. So the user reads what it was, and the program stops there with status 132, where a debugger or the line map finds it. **Each is shown to be out of reach first:** who calls it, and what was tested on the way there, in a comment of one line above the `trap`. "It never happened" is no reason: the second translator once found a program that brought `./jp10` to an internal error of its own.
+What the table has not taken keeps its message, and gets a `trap` in the place of the `call exit(1)` after it. So the user reads what it was, and the program stops there with status 132, where a debugger or the line map finds it. **Each is shown to be out of reach first:** who calls it, and what was tested on the way there, in a comment of one line above the `trap`. "It never happened" is no reason: the second translator once found a program that brought `./jp10` to an internal error of its own.
 
 - **Other messages say `This is a bug in jp10` too,** without `internal error`: when `as` refuses a line, when `ld` cannot link, when a header's probe does not run, and when the line map cannot be made. They are about another program that gave an answer nobody expected, so they can be reached, and stay. So does the one of `jp10 upgrade`, from the paper on `ask`.
 - **The registers** are then those after the printing. What was in one that `print` destroys is gone, but the message has the names and the lines.
@@ -151,7 +151,7 @@ The paper on `ask` runs `jp10 upgrade` on the files of `self/`, in a commit of i
 
 - **The dropped results,** 27 in the count of that paper. For each: does it matter? A `close` of a file that was only read does not, and is `mov ask close(fd), _` with why beside it. A `close` after writing does, as it can be the first to say that the disk is full.
 - **A result that is kept and then not looked at well.** The warning only asks that something reads it.
-- **`call exit`** is `ask exit` already, by `drop-c.md`. A search shows that none is left.
+- **`call exit`** stays, by `drop-c.md`, and is not made `ask exit`. There is nothing to do.
 - **The `asks` lines** are complete by the checker. Nobody has to read them.
 
 **A result that is now tested is a new way out,** with a message, and `./jp10` has to say the same there. Where it does not test it either, both get the test and the same message: `src/` first, then `self/`, in commits of their own, with a program for which the call fails, by `stopat`. The rest of this step is `_`, which writes the same instructions: its own code is the same.

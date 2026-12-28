@@ -1,6 +1,6 @@
 # ask, and the asks line
 
-A design paper for 2.0, of December 24, 2026, changed on December 25: `ask` is required. The JP10 side was built in `self/` from the first version, behind `JP10_ASK=1`. The C side is not built. The last section has what Ted decided.
+A design paper for 2.0, of December 24, 2026, changed on December 25: `ask` is required. It is built, on both sides: the C side in `b084e30`, and the JP10 side for good in `34395b9`. The last section has what Ted decided.
 
 The kernel is a partner, and not one more library. A program asks it with a statement of its own, `ask write(...)`, beside `call`. A function says in its contract what it asks for, in an `asks` line. **A system call without `ask` is an error.** The one exception is `call exit(...)`, which is the program's exit, in every program and library. An `ask` whose result is never checked gets a warning, and `mov ask NAME(...), _` ignores it on purpose. `jp10 upgrade FILE` rewrites the old form, only when it is run. `jp10 asks FILE` shows all that a whole program may ask for.
 
@@ -553,12 +553,12 @@ The wrong example there stays. The two lines more come out of the wrong example 
 4. **`ask` and `asks` are not reserved.**
 5. **`ask exit(0)` as well,** but not in a program that uses C. `ask` is always the kernel, so it is refused there, and the message says that `call exit` is C's exit and flushes C's output.
 6. **`upgrade` changes the file in place,** by `file_replace` with `fsync`.
-7. **A call of a name that is a function and a system call gets a warning,** so that a new function never takes over a call unseen. With point 3 no call can be taken over, but in a file that is not upgraded yet. So the warning goes, and `upgrade` prints a line instead: that is mine, see below.
+7. **A call of a name that is a function and a system call gets a warning,** so that a new function never takes over a call unseen. With point 3 no call can be taken over, but in a file that is not upgraded yet. So the warning goes, and `upgrade` prints a line instead: see below.
 8. **`jp10 notes` is built before `ask`.** A name in `asks` that nothing asks for is a note as well as a warning.
 9. **An `ask` on a path that ends in `trap` or `exit` is listed** in `asks`.
 10. **`asks` follows the rule for functions that call each other** (December 25), as `uses` and `changes` do.
 
-**These are mine, for Ted to approve:**
+**These were the writer's own choices,** and both translators are built so:
 
 - **The error's words,** its four hints, and that it comes where the name is looked up.
 - **No function may be named `exit`.** In the first version of this paper one could, with a warning. But then `call exit` would not be the program's exit everywhere.

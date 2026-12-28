@@ -1,6 +1,6 @@
 # self/check without C
 
-A design paper for 2.0, of December 25, 2026, brought up to date on December 26, after `ask` and the failed writes were built, and again on that day after four reviews. Step 1 of "The order of the work" is built, and nothing of the guardian. The last section has what Ted decided.
+A design paper for 2.0, of December 25, 2026, brought up to date on December 26, after `ask` and the failed writes were built, and again on that day after four reviews. All of it is built. What it says of “today” is how things were before. The last section has what Ted decided.
 
 Decided already: `self/check` stops using C before 2.0 is released. To consider: a guardian, a parent that blocks the signals, waits, and removes the work folder however the child that does the work has ended. **It is what this paper proposes,** and it was tried: see "The trial".
 
@@ -550,14 +550,14 @@ Two things came out of the first one that are in the text above: a signal that i
 
 ## The order of the work
 
-`ask` is in both translators and main is merged, so it can start. It comes before the instruction table and the profiler. Each is a commit, or more. The parts of the gate it touches run alone before it, and the gate, `broken.sh` and `make test` on the last commit of a push:
+All six steps are done. They came after `ask`, and before the instruction table and the profiler. Each was a commit, or more. The parts of the gate it touched ran alone before it, and the gate, `broken.sh` and `make test` on the last commit of a push:
 
 1. In main, by jpterm: the six system calls, the words of `error_text`, `stopat`, and `-f` in `tests/loudcheck.sh`. A full `make test`. **Done:** `d654fda` and `efff3e3`.
-2. Main is merged first. Then the small ones, still with C: `atoi`, `strerror`, `getenv`, the names, `access`, `rmdir`, `umask`.
-3. The guardian, with `atexit` and `signal` gone, and `kill`, `setpgid` and `prctl` as system calls. This is the large one.
-4. `system` and `execl`: the program of `run`. Tests 7, 8 and 11 come with it.
-5. `sh.j10` out, and the `xmm` registers out of the contracts. C's `exit` and `fflush`, and its start of the program, go with `sh.j10` by themselves: the translator puts them in only when a program uses C. Tried: without `system`, `execl` and `use sh`, `self/check` is static, with nothing undefined.
-6. The new computer.
+2. Main is merged first. Then the small ones, still with C: `atoi`, `strerror`, `getenv`, the names, `access`, `rmdir`, `umask`. **Done:** `9d89290`.
+3. The guardian, with `atexit` and `signal` gone, and `kill`, `setpgid` and `prctl` as system calls. This is the large one. **Done:** `a0cb229`.
+4. `system` and `execl`: the program of `run`. Tests 7, 8 and 11 come with it. **Done:** `91a0e88`.
+5. `sh.j10` out, and the `xmm` registers out of the contracts. C's `exit` and `fflush`, and its start of the program, go with `sh.j10` by themselves: the translator puts them in only when a program uses C. Tried: without `system`, `execl` and `use sh`, `self/check` is static, with nothing undefined. **Done:** `eccec42`.
+6. The new computer. **Done:** `a14351e`, and `c3e7bda` for what a review of `first.sh` found.
 
 `broken.sh` at the end of 3, of 4 and of 6.
 
