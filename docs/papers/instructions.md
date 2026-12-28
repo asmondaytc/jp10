@@ -1,6 +1,6 @@
 # The instruction table
 
-A design paper for 2.0, of December 24, 2026, changed on December 26: the table is also printed, by `jp10 instructions`, and what the editor and the documentation say of the instructions is made from that. Ted approved it on December 26. The table and the command are built, and the editor and the two documents have what is made from them; what is left is to commit `self/words.sh`, the script that writes it, with its test and its place in the gate. What it says of “today” is how things were before. The last section has what Ted decided.
+A design paper for 2.0, of December 24, 2026, changed on December 26: the table is also printed, by `jp10 instructions`, and what the editor and the documentation say of the instructions is made from that. Ted approved it on December 26. All of it is built: the table, the command, and `self/words.sh`, the script that writes what the editor and the two documents have from them, with its test in the gate. What it says of “today” is how things were before. The last section has what Ted decided.
 
 Decided already: one table, for the JP10 side only. `self/` uses it, and later `learn`, the disassembler, the optimizer and the editor's syntax list. `src/` keeps its own lists, so the C translator stays an independent check: the same output from both proves the table right. A second table, of machine instructions with their opcodes, comes when the disassembler starts.
 
