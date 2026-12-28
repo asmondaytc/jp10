@@ -207,7 +207,7 @@ if c >= '0' && c <= '9' { mov worth[c - '0'], x }
 
 ## Instructions you will reach for
 
-**14. There is no jump on the sign, and no bit test.** Compare with 0 instead:
+**14. There is no jump on the sign, and no bit test.** Compare with 0 instead, and ask `bitops` for a bit:
 
 ```j10 wrong sign_jump
 test n, n
@@ -221,7 +221,7 @@ cmp 0, n
 jge { call print("below 0\n") }
 ```
 
-For one bit, shift it down in a copy and test it. The value has to be unsigned:
+For a bit whose number is a variable, `use bitops`, which also sets, clears, flips and counts bits (section 28 of the [reference](reference.md)). The value has to be a `u64`:
 
 ```j10 wrong bit_test
 bt j, bits
@@ -230,11 +230,10 @@ bt j, bits
 The error is `bt is not a statement JP10 knows`.
 
 ```j10
-mov bits, copy              # shr changes what it shifts
-shr j, copy
-test 1, copy
-jz { call print("bit ", j, " is on\n") }
+if bit_test(bits, j) = 1 { call print("bit ", j, " is on\n") }
 ```
+
+When the number is known, no call is needed: `test 8, bits` asks for bit 3.
 
 ## From writing the translator in JP10
 

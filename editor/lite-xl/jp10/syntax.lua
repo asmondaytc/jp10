@@ -5,53 +5,31 @@
 --  comments each take the theme's colour for their kind.  The raw lines of an
 --  asm block are coloured as AT&T GAS, on a slightly tinted background.
 --
---  The word lists are the translator's own (src/parse.c); a test in
---  tests/editor checks that they still match.
+--  The word lists are the translator's own: words.lua, which sh self/words.sh
+--  writes from jp10 instructions.  A test in tests/editor holds them against
+--  src/parse.c.
 -- =============================================================================
 local syntax  = require "core.syntax"
 local style   = require "core.style"
 local DocView = require "core.docview"
 
 return function(J)
-  local keywords = {
-    "program", "const", "struct", "data", "buffers", "text", "functions", "code",
-    "function", "regs", "call", "loop", "if", "else", "break", "continue", "via",
-    "use", "returns", "uses", "changes", "never", "reads", "syscall", "except",
-    "sizeof", "as", "return", "preserve", "restore", "stack", "asm", "library", "public",
-    "callback", "offsetof", "trap",
-    "cvttsd2si", "cvttss2si", "cvtsd2si", "cvtss2si", "ud2",
-  }
-  -- Words that are the language's only where they stand: names elsewhere.
-  local statements = { "ask", "asks" }
-  local instructions = {
-    "inc", "dec", "neg", "not",
-    "mov", "add", "sub", "and", "or", "xor", "cmp", "test",
-    "shl", "shr", "sar", "rol", "ror", "imul", "fit", "lea", "div", "idiv",
-    "addsd", "subsd", "mulsd", "divsd", "sqrtsd", "ucomisd",
-    "addss", "subss", "mulss", "divss", "sqrtss", "ucomiss",
-    "cvtsi2sd", "cvtsi2ss", "cvtss2sd", "cvtsd2ss",
-  }
-  local jumps = {
-    "je", "jne", "jz", "jnz", "jl", "jle", "jg", "jge",
-    "jb", "jbe", "ja", "jae", "jo", "jno", "jp", "jnp",
-  }
-  local types = { "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64" }
-  local registers = {
-    "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp",
-    "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15",
-    "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7",
-    "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15",
-  }
-  J.syntax_words = { keywords = keywords, instructions = instructions,
-                     jumps = jumps, types = types, registers = registers }
+  local words = dofile(J.base .. PATHSEP .. "jp10" .. PATHSEP .. "words.lua")
+  if words.format ~= 1 then
+    error("words.lua has the format " .. tostring(words.format) .. ", and this plugin knows 1")
+  end
+  J.words = words
+  J.syntax_words = { keywords = words.keywords, instructions = words.instructions,
+                     jumps = words.jumps, types = words.types, registers = words.registers }
 
   local symbols = {}
-  for _, w in ipairs(keywords) do symbols[w] = "keyword" end
-  for _, w in ipairs(statements) do symbols[w] = "keyword" end
-  for _, w in ipairs(instructions) do symbols[w] = "function" end
-  for _, w in ipairs(jumps) do symbols[w] = "operator" end
-  for _, w in ipairs(types) do symbols[w] = "keyword2" end
-  for _, w in ipairs(registers) do symbols[w] = "literal" end
+  for _, w in ipairs(words.keywords) do symbols[w] = "keyword" end
+  -- (the language's only where they stand: names elsewhere)
+  for _, w in ipairs(words.statements) do symbols[w] = "keyword" end
+  for _, w in ipairs(words.instructions) do symbols[w] = "function" end
+  for _, w in ipairs(words.jumps) do symbols[w] = "operator" end
+  for _, w in ipairs(words.types) do symbols[w] = "keyword2" end
+  for _, w in ipairs(words.registers) do symbols[w] = "literal" end
 
   -- The raw lines of an asm block: AT&T GAS.
   local gas = {
