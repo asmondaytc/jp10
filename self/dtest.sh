@@ -209,6 +209,123 @@ same "public, of a program in a folder whose name starts so" public "$D/w2/clash
 IN=$PWD
 same "a program used as a library, with its whole path" asm "$D/notlib.j10"
 
+# ---- one name twice: the first one is found, the program's own before a library's
+mkdir "$D/n"
+IN=$D/n
+# lib NAME SECTION LINE...: a library with that, public
+lib() {
+    { printf 'library %s\n\n' "$1"; case $2 in functions) ;; *) printf '%s %s\n\n' "$2" "$3" ;; esac
+      printf 'functions\n'; [ "$2" != functions ] || printf '    %s\n' "$3"
+      printf '    public of_%s()\n\ncode\nfunction of_%s {\n}\n' "$1" "$1"
+      [ "$2" != functions ] || printf 'function same {\n}\n'; } > "$D/n/$1.j10"
+}
+# prog NAME USES SECTION LINE...
+prog() {
+    name=$1 uses=$2 kind=$3
+    shift 3
+    { printf 'program %s\n' "$name"; for u in $uses; do echo "use $u"; done
+      if [ "$kind" != functions ]; then echo "$kind"; printf '    %s\n' "$@"; fi
+      echo functions
+      [ "$kind" != functions ] || printf '    %s\n' "$@"
+      printf '    start()\n\ncode\n'
+      if [ "$kind" = functions ]; then for u; do [ "$u" = 'other()' ] || printf 'function same {\n}\n'; done; fi
+      printf 'function start {\n    call exit(0)\n}\n'; } > "$D/n/$name.j10"
+}
+many=$(i=0; while [ $i -lt 100 ]; do echo "N$i = $i"; i=$((i + 1)); done)
+twice() {      # SECTION THE-FIRST THE-SECOND
+    lib one "$1" "public $2"
+    lib two "$1" "public $3"
+    prog own "" "$1" "$2" "$3"
+    prog both "one two" "" ""
+    prog turned "two one" "" ""
+    prog mine one "$1" "$2"
+    same "two of one name, $1" check own.j10
+    same "two of one name, $1, in two libraries" check both.j10
+    same "two of one name, $1, in two libraries, the other way" check turned.j10
+    same "two of one name, $1, one in a library" check mine.j10
+}
+twice const 'same = 1' 'same = 2'
+twice struct 'same { a: i64 }' 'same { b: i64 }'
+twice text 'same = "one"' 'same = "two"'
+twice functions 'same()' 'same()'
+# with so many others that the table grows, and one that is not there
+{ printf 'program grown\nconst\n    same = 1\n'; echo "$many" | sed 's/^/    /'; printf '    same = 2\nfunctions\n    start()\n\ncode\nfunction start {\n    call exit(same)\n}\n'; } > "$D/n/grown.j10"
+same "two of one name, and 100 between them" check grown.j10
+sed '/same = 2/d; s/exit(same)/exit(N99)/' "$D/n/grown.j10" > "$D/n/last.j10"
+same "the last of 101 names" asm last.j10
+sed '/same = 2/d; s/exit(same)/exit(N100)/' "$D/n/grown.j10" > "$D/n/none.j10"
+same "a name that is not there" check none.j10
+IN=$PWD
+
+# The lookup itself: check.j10 with another start, that makes a table of three own names and
+# two of a library, and prints the place of each name asked for.  No program is known that
+# asks for an empty name, or for none at all; both are not there.
+mkdir "$D/look"
+cp "$(dirname "$J")"/*.j10 "$D/look/"
+awk '
+    /^function start \{$/ { skip = 1; while ((getline line < "/dev/stdin") > 0) print line; next }
+    skip { if ($0 == "}") skip = 0; next }
+    { print }
+' "$(dirname "$J")/check.j10" > "$D/look/check.j10" << 'END'
+function start {
+    regs  rbx t    : *NameTable
+          r12 arr  : **u8
+          r13 rows : *Listed
+          rax at   : i64
+          rax raw  : *u8
+          rax one  : *Listed
+
+    mov heap_alloc(sizeof(NameTable)), raw
+    if raw = 0 { call exit(9) }
+    mov raw as *NameTable, t
+    call zero_bytes(raw, sizeof(NameTable))
+    mov heap_alloc(16), raw
+    if raw = 0 { call exit(9) }
+    mov raw as **u8, arr
+    mov heap_alloc(5 * sizeof(Listed)), raw
+    if raw = 0 { call exit(9) }
+    mov raw, t.own
+    mov raw as *Listed, rows
+    lea t_movq, rows[0].name via rax
+    lea t_print_c, rows[1].name via rax
+    lea t_movq, rows[2].name via rax
+    lea t_movd, rows[3].name via rax
+    lea t_movq, rows[4].name via rax
+    lea rows[3], one
+    mov one as *u8, arr[0]
+    lea rows[4], one
+    mov one as *u8, arr[1]
+    mov sizeof(Listed), t.wide
+    mov 3, t.n_own
+    mov name_place(t, arr, 2, "movq"), at
+    call print(at, " ")
+    mov name_place(t, arr, 2, "print_c"), at
+    call print(at, " ")
+    mov name_place(t, arr, 2, "movd"), at
+    call print(at, " ")
+    mov name_place(t, arr, 2, "mov"), at
+    call print(at, " ")
+    mov name_place(t, arr, 2, ""), at
+    call print(at, " ")
+    mov name_place(t, arr, 2, 0), at
+    call print(at, "\n")
+    call exit(0)
+}
+END
+if ./jp10 build "$D/look/check.j10" > "$D/look/said" 2>&1; then
+    cases=$((cases + 1))
+    got=$("$D/look/check" 2>&1; echo "status $?")
+    if [ "$got" != "0 1 3 -1 -1 -1
+status 0" ]; then
+        fail=$((fail + 1))
+        echo "FAIL the places of six names, an empty one and none among them: $got"
+        [ -z "${DTEST_FIRST:-}" ] || exit 1
+    fi
+else
+    unbuilt "check.j10 with another start" "$D/look/said"
+    fail=$((fail + 1))
+fi
+
 
 # ---- build and run
 W=$D/w
