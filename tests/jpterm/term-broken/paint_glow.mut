@@ -1,0 +1,9 @@
+# Exact colours stay as they are in a phosphor palette.
+file jpterm.j10
+old
+        if palette.glow = 0 { return }
+        mov rgb, exact
+new
+        if palette.glow != 1 { return }
+        mov rgb, exact
+end

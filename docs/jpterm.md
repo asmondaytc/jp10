@@ -19,6 +19,7 @@ jp10 build apps/jpterm/jpterm.j10
 apps/jpterm/jpterm                    your shell: $SHELL, or /bin/sh
 apps/jpterm/jpterm less notes.md      another program, with its arguments
 apps/jpterm/jpterm --back 100 ...     100 MB for the lines above the screen, not 32
+apps/jpterm/jpterm --palette green    all in shades of green; amber is the other one
 ```
 
 It starts with 80 columns and 24 rows, and the program is told of each new size. The cursor is a full block while the window has the keys, and an outline when it has not.
@@ -26,6 +27,8 @@ It starts with 80 columns and 24 rows, and the program is told of each new size.
 **How it ends.** When the program ends, the window closes, and `jpterm` exits with the program's status, or 128 and the number of the signal that ended it. The close button closes the terminal, so what runs in it gets SIGHUP, and `jpterm` exits with 0. If there is no display, or the program cannot be run, it says so in one line and exits with 1.
 
 **What it knows.** `TERM` is `xterm-256color`: colours, 256 and exact ones; bold, dim, underlined, reversed, hidden and struck out (an italic is underlined); the other screen that full-screen programs use; the title. bash, less, vi and the programs with `use term` are tested in it, key by key.
+
+**Palettes.** `--palette green` and `--palette amber` draw everything in shades of one colour, as on an old phosphor screen: a colour shows as how bright it is, and bright white is the brightest. Only the two reds of the 16 basic colours stay red, so that an error stands out. A red out of the 256 colours, or an exact one, becomes a shade like any other. Without the option, or with `--palette plain`, the colours are xterm's. The palettes are the table `themes` in `apps/jpterm/jpterm.j10`, one entry each: the brightest shade, the text, the background and the 16 basic colours.
 
 **Lines above the screen.** What goes off the top is kept, with its colours, and with the text on the screen it is one: a selection may begin up there and end below, or be longer than the window.
 

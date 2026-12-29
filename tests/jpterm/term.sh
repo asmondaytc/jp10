@@ -21,9 +21,9 @@ T=$(cd "$(dirname "$0")" && pwd)
 export LC_ALL=C
 
 # A program that writes FILE as it is, says so, and then only reads
-writes() {      # FILE
+writes() {      # FILE, in the PALETTE
     rm -f "$W/done"
-    term sh -c 'stty raw -echo; cat "$1"; : > "$2"; exec cat > /dev/null' sh "$1" "$W/done"
+    term ${PALETTE:+--palette $PALETTE} sh -c 'stty raw -echo; cat "$1"; : > "$2"; exec cat > /dev/null' sh "$1" "$W/done"
     await test -e "$W/done"
 }
 # A program that writes what comes through a pipe, file 9 here, and keeps
@@ -77,6 +77,27 @@ if [ -z "$wrong" ]; then
     pass "each style, 256 colours and exact ones, wide characters; the cursor full with the keys and an outline without"
 else
     fail "styles, colours, wide characters and the cursor" "$wrong"
+fi
+
+# Every one of the 256 colours, in front and behind, and exact ones, in each palette
+awk 'BEGIN {
+    for (n = 0; n < 256; n++) printf "\033[38;5;%dma\033[39;48;5;%dmb\033[m", n, n
+    for (n = 0; n < 256; n += 5) printf "\033[38;2;%d;%d;%dmc\033[48;2;%d;%d;%dmd\033[m", n, 255 - n, n * 7 % 256, n * 3 % 256, n, 255 - n
+    printf "\r\n\033[31mred \033[2mdim\033[m \033[91mred\033[m \033[7mturned\033[m plain"
+}' > "$W/all_colours"
+wrong=
+for PALETTE in "" green amber; do
+    writes "$W/all_colours"
+    shows "$W/all_colours" outline 720 432 80 24 || tell "${PALETTE:-none}: $(cat "$W/seen" "$W/err")."
+    xdotool windowfocus "$id"
+    shows "$W/all_colours" block 720 432 80 24 || tell "${PALETTE:-none}, with the keys: $(cat "$W/seen")."
+    quit || tell "${PALETTE:-none}: it ends with $status."
+done
+PALETTE=
+if [ -z "$wrong" ]; then
+    pass "--palette green and amber, and none: all 256 colours and exact ones in shades of it, and only red stays red"
+else
+    fail "--palette" "$wrong"
 fi
 
 colours 80 24                          # (so that what is left over would be seen)
@@ -417,7 +438,12 @@ cannot 1 "jpterm: no-such-program: No such file or directory" no-such-program
 cannot 1 "jpterm: /none/x: No such file or directory" /none/x
 cannot 1 "jpterm: $W: Permission denied" "$W"
 cannot 1 "jpterm: : No such file or directory" ""
-cannot 2 "usage: jpterm [--back MB] [COMMAND [ARGUMENT]...]" -x
+cannot 2 "usage: jpterm [--back MB] [--palette NAME] [COMMAND [ARGUMENT]...]" -x
+for words in "--palette" "--palette blue" "--palette -x" "--back 1 --palette Green"; do
+    cannot 2 "jpterm: --palette is plain, green or amber" $words
+done
+cannot 1 "jpterm: no-such-program: No such file or directory" --palette amber --back 1 no-such-program
+cannot 1 "jpterm: no-such-program: No such file or directory" --back 1 --palette plain no-such-program
 rm -f "$W/ran"
 DISPLAY= cannot 1 "jpterm: DISPLAY is empty, so there is no X server to draw on" sh -c ': > "$1"' sh "$W/ran"
 [ ! -e "$W/ran" ] || tell "without a display the program ran."

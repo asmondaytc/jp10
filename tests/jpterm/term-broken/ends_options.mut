@@ -1,0 +1,10 @@
+# Only the first option is read.
+file jpterm.j10
+old
+            add 2 * sizeof(*u8), word
+            sub 2, left
+new
+            add 2 * sizeof(*u8), word
+            sub 2, left
+            break
+end
