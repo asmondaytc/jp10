@@ -18,6 +18,6 @@ Small C files, each with its JP10 beside it, in this order:
 | 12 | `primes.c` | one file with six functions that call each other |
 
 The `.j10` files were written by hand, before `jp10 learn` was built,
-from gcc 16.2's output with the options in PLAN.md, chapter 11, "jp10
+from gcc 16.2's output with the options in docs/history.md, "jp10
 learn".  Each is a library, as the C has no `main`, and passes `jp10
 check`.

@@ -21,7 +21,7 @@ Everything after `--` goes to gcc, as you would give it to build the file: `-D`,
 - When it refuses a function, it says so at the end, names them, and the status is 1. Everything it did write is still printed.
 - What it prints is a library, `library count` for `count.c`, as the C has no `start`. It passes `jp10 check` with nothing to say.
 
-gcc's options are chosen so that the code is one JP10 can write without labels: `-Og -fno-jump-tables -fno-if-conversion` and their kin keep the jumps plain, `-fno-inline` keeps each function a function, and `-ffixed-r11 -ffixed-xmm15` keep gcc off JP10's scratch registers. PLAN.md, "jp10 learn", has the whole list and why.
+gcc's options are chosen so that the code is one JP10 can write without labels: `-Og -fno-jump-tables -fno-if-conversion` and their kin keep the jumps plain, `-fno-inline` keeps each function a function, and `-ffixed-r11 -ffixed-xmm15` keep gcc off JP10's scratch registers. docs/history.md, "jp10 learn", has the whole list and why.
 
 ## 2. A lesson worked through: counting a letter
 
@@ -124,7 +124,7 @@ What it does not write yet, and why:
 - **A call to C** that neither `use cstd` nor `use cmath` declares.
 - **A few instructions** with no JP10 form, such as `cmov` and `js`.
 
-Calls between the functions of one file work, and a function that calls a refused one is refused too. On JP10's own C source, the most common reasons are structs: a struct with no name alone stops 382 of about 1,100 functions. The full counts are in PLAN.md, "jp10 learn: where it stands".
+Calls between the functions of one file work, and a function that calls a refused one is refused too. On JP10's own C source, the most common reasons are structs: a struct with no name alone stops 382 of about 1,100 functions. The full counts are in docs/history.md, "jp10 learn: where it stands".
 
 ## 5. How it is tested
 

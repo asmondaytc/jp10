@@ -182,7 +182,8 @@ cover the whole language, [docs/sdl.md](docs/sdl.md) is about windows,
 keys and sound, [docs/gtk.md](docs/gtk.md) about desktop programs,
 [docs/jpterm.md](docs/jpterm.md) about a window with no C at all,
 [docs/why.md](docs/why.md) says why it is the way it is, and
-[PLAN.md](PLAN.md) is the design. AI agents start with
+[PLAN.md](PLAN.md) is the design, with the build history in
+[docs/history.md](docs/history.md). AI agents start with
 [docs/ai-start.md](docs/ai-start.md).
 
 ## What you need
