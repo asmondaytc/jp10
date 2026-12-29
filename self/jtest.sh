@@ -296,6 +296,8 @@ part_two() {
             read -r who < pid
             read -r child < "/proc/$who/task/$who/children"
             kill -STOP "$child"
+            # (kill comes back before it stands still, and TERM would be taken before STOP)
+            until_true grep -q '^State:.T' "/proc/$child/status"
             began=$(now)
             kill -TERM "$who"
             [ $row = one ] || { sleep 0.3; kill -TERM "$who"; }
