@@ -671,12 +671,12 @@ if cmp -s "$OUT/hello.asm" tests/hello.asm.expected; then
 else
     bad "jp10 asm shows hello as expected" "$(diff tests/hello.asm.expected "$OUT/hello.asm")"
 fi
-if check_listing "$JP10_ABS" 15 5; then
-    ok "jp10 asm has every line of the .s file once, in its order under each source line, and the time it takes is in its limits"
+if check_listing "$JP10_ABS"; then
+    ok "jp10 asm has every line of the .s file once, in its order under each source line, and twice the length takes about twice the time"
 else
     bad "jp10 asm: the order of its lines, or its time" "$why"
 fi
-if check_listing "$JP10_SEED_ABS" 10 3; then
+if check_listing "$JP10_SEED_ABS"; then
     ok "jp10-seed asm has every line of the .s file once, in its order under each source line, and twice the length takes about twice the time"
 else
     bad "jp10-seed asm: the order of its lines, or its time" "$why"
@@ -1173,10 +1173,7 @@ check_ask() {               # JP10
 # jp10 asm (section 2): the lines under a source line are in the order of the .s file
 # (tests/listorder.awk), and a file twice as long takes about twice as long.  Until
 # 2.0 all of the assembly was gone through for each source line.
-# JP10 [SECONDS RATIO]: the most it may take, and twice the length.  Without them those of
-# the C one, as for its broken copies in section 12.
-check_listing() {
-    list_most=${2:-10} list_ratio=${3:-3}
+check_listing() {           # JP10
     p=$OUT/listing
     rm -rf "$p"
     mkdir -p "$p/bin"
@@ -1203,23 +1200,21 @@ check_listing() {
             print "\nfunctions\n    start()\n\ncode\nfunction start { call exit(0) }"
         }' > "$p/long$n.j10"
     done
-    # The C one: the limit is forty times what it takes, and twice the length is not
+    # The limit is twenty times what jp10 takes, or more, and twice the length is not
     # four times the time.  Once in five tries is enough, as other programs run too.
-    # jp10 looks for a variable name by name, so for it the time is four times; 80,000
-    # took 9.9 s.  With the hash table that 2.1 gets, it has the C one's limits again.
     for try in 1 2 3 4 5; do
         list_times=""
         for n in 40000 80000; do
             # (times has what the children of this one shell took, on its second line)
-            if ! ( (ulimit -t $list_most; exec "$1" asm "$p/long$n.j10") > /dev/null 2> "$p/err" && times > "$p/times"); then
-                why="jp10 asm with $n variables failed, or took more than $list_most s of the processor"
+            if ! ( (ulimit -t 10; exec "$1" asm "$p/long$n.j10") > /dev/null 2> "$p/err" && times > "$p/times"); then
+                why="jp10 asm with $n variables failed, or took more than 10 s of the processor"
                 return 1
             fi
             list_times="$list_times $(tail -1 "$p/times")"
         done
-        why=$(echo "$list_times" | awk -v ratio=$list_ratio '
+        why=$(echo "$list_times" | awk '
             function seconds(t,  part) { split(t, part, /[ms]/); return part[1] * 60 + part[2] }
-            { a = seconds($1); b = seconds($3); if (a <= 0 || b >= ratio * a) print "twice as many variables take " b " s, and not " a }')
+            { a = seconds($1); b = seconds($3); if (a <= 0 || b >= 3 * a) print "twice as many variables take " b " s, and not " a }')
         [ -n "$why" ] || return 0
     done
     return 1

@@ -249,6 +249,8 @@ twice const 'same = 1' 'same = 2'
 twice struct 'same { a: i64 }' 'same { b: i64 }'
 twice text 'same = "one"' 'same = "two"'
 twice functions 'same()' 'same()'
+twice data 'same : i64 = 1' 'same : i64 = 2'
+twice buffers 'same : i64' 'same : u8[8]'
 # with so many others that the table grows, and one that is not there
 { printf 'program grown\nconst\n    same = 1\n'; echo "$many" | sed 's/^/    /'; printf '    same = 2\nfunctions\n    start()\n\ncode\nfunction start {\n    call exit(same)\n}\n'; } > "$D/n/grown.j10"
 same "two of one name, and 100 between them" check grown.j10
@@ -256,6 +258,44 @@ sed '/same = 2/d; s/exit(same)/exit(N99)/' "$D/n/grown.j10" > "$D/n/last.j10"
 same "the last of 101 names" asm last.j10
 sed '/same = 2/d; s/exit(same)/exit(N100)/' "$D/n/grown.j10" > "$D/n/none.j10"
 same "a name that is not there" check none.j10
+# the same for variables and buffers: the last own one, the first and the last of a library, none
+many=$(i=0; while [ $i -lt 100 ]; do echo "v$i : i64"; i=$((i + 1)); done)
+for kind in data buffers; do
+    { printf 'library lib_%s\n\n%s\n' $kind $kind; echo "$many" | sed 's/^v/    public w/'
+      printf 'functions\n    public of_lib()\n\ncode\nfunction of_lib {\n}\n'; } > "$D/n/lib_$kind.j10"
+    [ $kind = buffers ] || sed -i 's/ : i64$/ : i64 = 3/' "$D/n/lib_$kind.j10"
+    for name in v0 v99 w0 w99 v100; do
+        { printf 'program %s_%s\nuse lib_%s\n%s\n' $kind $name $kind $kind
+          if [ $kind = data ]; then echo "$many" | sed 's/^/    /; s/$/ = 4/'; else echo "$many" | sed 's/^/    /'; fi
+          printf 'functions\n    start()\n\ncode\nfunction start {\n    regs rdi n : i64\n    mov %s, n\n    call exit(n as i32)\n}\n' $name; } \
+            | sed 's/exit(n as i32)/exit(0)/' > "$D/n/${kind}_$name.j10"
+        same "$kind: $name of 100 own names and 100 of a library" asm ${kind}_$name.j10
+    done
+done
+# functions: a second body, next to the first and far from it, a body or a line too few, and the
+# name of a constant that comes with every program
+some=$(i=0; while [ $i -lt 100 ]; do echo "f$i"; i=$((i + 1)); done)
+funcs() {      # NAME DECLARED BODIES: with f0 to f99
+    { printf 'program %s\nfunctions\n    start()\n' "$1"; echo "$2" | sed 's/.*/    &()/'
+      printf '\ncode\nfunction start {\n    call exit(0)\n}\n'; echo "$3" | sed 's/.*/function & {\n}/'; } > "$D/n/$1.j10"
+}
+n='
+'
+funcs whole "$some" "$some"
+funcs again "$some" "f0${n}$some"
+funcs far "$some" "$some${n}f0"
+funcs lines "$some${n}f0" "$some"
+funcs bodyless "$some${n}g" "$some"
+funcs lineless "$some" "$some${n}g"
+for name in whole again far lines bodyless lineless; do same "100 functions, $name" check $name.j10; done
+printf 'program taken\nconst\n    A = 1\n    O_RDONLY = 5\nfunctions\n    start()\n\ncode\nfunction start {\n    call exit(A)\n}\n' > "$D/n/taken.j10"
+same "a constant of the system calls" check taken.j10
+# a library's warnings come for a function that the program comes to, through another one too
+{ printf 'library warns\n\ndata\n    count : i64 = 0\n\nfunctions\n'; for i in 1 2 3; do printf '    public go%s()\n        changes rax\n        uses count\n    in%s()\n        changes rax\n        uses count\n' $i $i; done
+  printf '\ncode\n'; for i in 1 2 3; do printf 'function go%s {\n    call in%s()\n}\nfunction in%s {\n    regs rax n : i64\n    mov 1, n\n}\n' $i $i $i; done; } > "$D/n/warns.j10"
+printf 'program reached\nuse warns\nfunctions\n    start()\n\ncode\nfunction start {\n    call go2()\n    call exit(0)\n}\n' > "$D/n/reached.j10"
+same "the warnings of the functions it comes to" check reached.j10
+same "the functions it does not come to" notes reached.j10
 IN=$PWD
 
 # The lookup itself: check.j10 with another start, that makes a table of three own names and
