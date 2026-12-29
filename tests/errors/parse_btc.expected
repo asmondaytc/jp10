@@ -1,0 +1,2 @@
+tests/errors/parse_btc.j10:14: error: btc is not part of JP10
+    To flip a bit of x, a u64, write use bitops after the first line, and then mov bit_flip(x, bit), x.

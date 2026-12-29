@@ -1,0 +1,2 @@
+tests/errors/check_bit_names.j10:28: error: btx is not declared
+    Check the spelling, or declare it in regs, data, buffers, stack or const.

@@ -264,6 +264,19 @@ static const char *const foreign_jumps[] = {
     "jnl", "jnle", "jng", "jnge", "jecxz", "jrcxz", "jcxz", NULL
 };
 
+/* Instructions lib/bitops has a function for: what to do, and the call.  No
+ * word here is reserved, so a program may use one as a name of its own. */
+static const char *const bit_ops[][3] = {
+    { "bt", "test a bit", "bit_test(x, bit), n" },
+    { "bts", "set a bit", "bit_set(x, bit), x" },
+    { "btr", "clear a bit", "bit_clear(x, bit), x" },
+    { "btc", "flip a bit", "bit_flip(x, bit), x" },
+    { "popcnt", "count the 1 bits", "count_bits(x), n" },
+    { "lzcnt", "count the zeros above the highest 1", "leading_zeros(x), n" },
+    { "tzcnt", "count the zeros below the lowest 1", "trailing_zeros(x), n" },
+    { NULL, NULL, NULL }
+};
+
 const char *instead_text(const char *word)
 {
     int i;
@@ -303,6 +316,18 @@ int is_reserved_word(const char *word)
         || in_list(two_operand_ops, word) || in_list(jump_words, word)
         || in_list(foreign_jumps, word)
         || reg_lookup(word) != REG_NONE;
+}
+
+/* Says which function of lib/bitops does what the word is for, if one does. */
+static void no_bit_op(Parser *p, const Token *t)
+{
+    int i;
+
+    for (i = 0; bit_ops[i][0] != NULL; i++)
+        if (strcmp(bit_ops[i][0], t->text) == 0)
+            error_at(p->path, t->line, "%s is not part of JP10\n"
+                     "To %s of x, a u64, write use bitops after the first line, "
+                     "and then mov %s.", t->text, bit_ops[i][1], bit_ops[i][2]);
 }
 
 static int is_jump_word(const Token *t)
@@ -2385,6 +2410,7 @@ static void parse_statement(Parser *p, Block *b)
                  "Write call %s(...), or mov %s(...), x to keep the result.",
                  t->text, t->text);
     } else if (t->kind == T_WORD) {
+        no_bit_op(p, t);
         error_at(p->path, t->line, "%s is not a statement JP10 knows\n"
                  "Check the spelling.", t->text);
     } else {

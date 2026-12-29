@@ -1,0 +1,2 @@
+tests/errors/parse_bt.j10:14: error: bt is not part of JP10
+    To test a bit of x, a u64, write use bitops after the first line, and then mov bit_test(x, bit), n.

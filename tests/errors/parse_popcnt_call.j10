@@ -1,0 +1,16 @@
+program bad
+
+functions
+    popcnt(rdi n: i64)
+        returns rax i64
+    start()
+
+code
+function popcnt {
+    return n
+}
+
+function start {
+    popcnt(7)
+    call exit(0)
+}

@@ -1,0 +1,9 @@
+# The advice for bts is that for btr, and the other way round.
+file parse.c
+old
+    { "bts", "set a bit", "bit_set(x, bit), x" },
+    { "btr", "clear a bit", "bit_clear(x, bit), x" },
+new
+    { "btr", "set a bit", "bit_set(x, bit), x" },
+    { "bts", "clear a bit", "bit_clear(x, bit), x" },
+end

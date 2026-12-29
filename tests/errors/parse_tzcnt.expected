@@ -1,0 +1,2 @@
+tests/errors/parse_tzcnt.j10:14: error: tzcnt is not part of JP10
+    To count the zeros below the lowest 1 of x, a u64, write use bitops after the first line, and then mov trailing_zeros(x), n.
