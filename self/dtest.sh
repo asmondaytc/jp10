@@ -296,6 +296,11 @@ same "a constant of the system calls" check taken.j10
 printf 'program reached\nuse warns\nfunctions\n    start()\n\ncode\nfunction start {\n    call go2()\n    call exit(0)\n}\n' > "$D/n/reached.j10"
 same "the warnings of the functions it comes to" check reached.j10
 same "the functions it does not come to" notes reached.j10
+# and one that a line of a library's function gives as it is read, in functions that call each other too
+{ printf 'library steps\n\nfunctions\n'; for i in 1 2 3; do printf '    public go%s(rdi p: *i64)\n        changes rdi\n    public to%s(rdi p: *i64)\n        changes rdi\n' $i $i; done
+  printf '\ncode\n'; for i in 1 2 3; do printf 'function go%s {\n    add %s, p\n    if p != 0 { call to%s(p) }\n}\nfunction to%s {\n    sub 1%s, p\n    if p != 0 { call go%s(p) }\n}\n' $i $i $i $i $i $i; done; } > "$D/n/steps.j10"
+printf 'program stepped\nuse steps\nfunctions\n    start()\n\ncode\nfunction start {\n    regs rdi p : *i64\n    mov 0, p\n    add 5, p\n    call go2(p)\n    call exit(0)\n}\n' > "$D/n/stepped.j10"
+same "the steps of a pointer in the functions it comes to" check stepped.j10
 IN=$PWD
 
 # The lookup itself: check.j10 with another start, that makes a table of three own names and

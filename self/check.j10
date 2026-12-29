@@ -1572,9 +1572,11 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     check_pointer_op(rdi p: *Prog, rsi s: *Stmt, rdx a: *Place, rcx b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hold_buf
         uses    hold_on, instrs
     check_op_types(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 a: *Place, r9 b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hold_buf
         uses    hold_on, instrs
     same_place(rdi a: *Place, rsi b: *Place)
         returns rax yes: i64
@@ -1597,6 +1599,7 @@ functions
         uses    word_names, word_kinds, instrs
     check_op(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 a: *Place, r9 b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, fits_to_judge
+        changes hold_buf
         uses    word_names, word_kinds, hold_on, instrs, growing
     is_byte_ptr(rdi ty: *Type)
         returns rax yes: i64
@@ -15122,6 +15125,9 @@ function check_pointer_op {
           ta : *Type
           tb : *Type
           inner : *Type
+          size_text : *u8
+          said : reads *u8          # the warning so far
+          words : reads *u8
 
     preserve rbx, rbp, r12-r15 {
         mov p, prog
@@ -15221,7 +15227,15 @@ function check_pointer_op {
                         mov number_text(0, val0), plain
                         mov type_text(inner), spell
                         mov name_of(b0), bn
-                        if hold_on != HOLD_NONE { call eprint(path0, ":", line, ": warning: ", onm, " steps ", bn, " by ", stxt, " bytes, but it points to ", spell, ", which is ", sz, " bytes\n    add on a pointer adds bytes.  If you meant items, write ", plain, " * sizeof(", spell, ").\n") }
+                        mov number_text(0, usz), size_text
+                        mov say5(onm, " steps ", bn, " by ", stxt), words
+                        mov words, said
+                        mov say5(said, " bytes, but it points to ", spell, ", which is ", size_text), words
+                        mov words, said
+                        mov say5(said, " bytes\n    add on a pointer adds bytes.  If you meant items, write ", plain, " * sizeof(", spell), words
+                        mov words, said
+                        mov say5(said, ").\n", 0, 0, 0), words
+                        call note_warn(path0, line, words)
                     }
                 }
             }
