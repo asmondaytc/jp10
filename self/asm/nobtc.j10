@@ -1,0 +1,14 @@
+# Refused: btc has a hint of its own, with the function of lib/bitops.
+program nobtc
+
+functions
+    start()
+
+code
+function start {
+    regs rbx x : u64
+
+    mov 5, x
+    btc 3, x
+    call exit(0)
+}

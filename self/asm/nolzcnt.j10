@@ -1,0 +1,14 @@
+# Refused: lzcnt has a hint of its own, with the function of lib/bitops.
+program nolzcnt
+
+functions
+    start()
+
+code
+function start {
+    regs rbx x : u64
+
+    mov 5, x
+    lzcnt x, x
+    call exit(0)
+}

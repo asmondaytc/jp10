@@ -1,0 +1,30 @@
+# The instructions for bits are words JP10 does not keep: each may be a name.
+program bitword
+use print
+
+const   lzcnt = 3
+data    tzcnt : i64 = 4
+
+functions
+    start()
+    popcnt(rdi bts: u64)
+        returns rax btr: u64
+
+code
+function popcnt {
+    mov bts, btr
+    add 1, btr
+    return
+}
+
+function start {
+    regs rbx bt : u64
+          r12 btc : i64
+
+    mov 5, bt
+    mov lzcnt, btc
+    add tzcnt, btc
+    mov popcnt(bt), bt
+    call print(bt, " ", btc, "\n")
+    call exit(0)
+}

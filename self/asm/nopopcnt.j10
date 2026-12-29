@@ -1,0 +1,14 @@
+# Refused: popcnt has a hint of its own, with the function of lib/bitops.
+program nopopcnt
+
+functions
+    start()
+
+code
+function start {
+    regs rbx x : u64
+
+    mov 5, x
+    popcnt x, x
+    call exit(0)
+}

@@ -1240,6 +1240,15 @@ rows() {
     # js and jns, and the end of a --check listing
     row nojs parse_statement 'if str_compare(w, "js") = 0 { call error_name(ln, "", w, t_js) }' ''
     row nojns parse_statement 'if str_compare(w, "jns") = 0 { call error_name(ln, "", w, t_jns) }' ''
+    # the instructions for bits, each with its function of lib/bitops
+    row nobt no_bit_word 'if str_compare(ww, "bt") = 0 { call error_name(ln, "", ww, t_bt) }' ''
+    row nobts no_bit_word 'if str_compare(ww, "bts") = 0 { call error_name(ln, "", ww, t_bts) }' ''
+    row nobtr no_bit_word 'if str_compare(ww, "btr") = 0 { call error_name(ln, "", ww, t_btr) }' ''
+    row nobtc no_bit_word 'if str_compare(ww, "btc") = 0 { call error_name(ln, "", ww, t_btc) }' ''
+    row nopopcnt no_bit_word 'if str_compare(ww, "popcnt") = 0 { call error_name(ln, "", ww, t_popcnt) }' ''
+    row nolzcnt no_bit_word 'if str_compare(ww, "lzcnt") = 0 { call error_name(ln, "", ww, t_lzcnt) }' ''
+    row notzcnt no_bit_word 'if str_compare(ww, "tzcnt") = 0 { call error_name(ln, "", ww, t_tzcnt) }' ''
+    row bitcall parse_statement "mov punct_at(1, '('), y" 'mov 0, y'
     row check:checks put_check_code 'mov begins(op, ".L"), y' 'mov 0, y'
     row check:checks put_check_code 'if rest[0] = 0 {' 'if rest[0] = 1 {'
     row wasc users_run 'k > 134 ||' 'k > 133 ||'

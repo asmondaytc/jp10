@@ -1,0 +1,14 @@
+# Refused as a call without call or mov: popcnt may be a function of the program.
+program bitcall
+
+functions
+    start()
+
+code
+function start {
+    regs rbx x : u64
+
+    mov 5, x
+    popcnt(x)
+    call exit(0)
+}
