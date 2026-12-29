@@ -62,6 +62,8 @@ A command that cannot write what it prints says so and ends with 1, as in `./jp1
 
 `self/first.sh` is for a computer without `jp10`: `write` makes `self/check.s` here, and `build` makes `self/check` from it there, with `as`, `ld`, `sh` and eight small tools. It works in `self/first.tmp`, clears what the environment would change, and gives the result the name `self/check` only when the second build is the same as the first; two that differ stay as `self/check.1` and `.2`. `self/check.s` is not committed; each release has it. `self/ytest.sh` tests the script, and rows of `broken.sh` with a test `first:PART` break it: their function is one of the script, and the translator stays whole.
 
+`sh self/release.sh FOLDER` packs a release: the source with `self/check.s`, the program with `lib/`, and `SHA256SUMS`. It needs a commit, not a changed tree, and a user whom Linux allows `unshare -rm`. The tag and the release on GitHub are Ted's word each.
+
 Only `send_signal` sends a signal, and it refuses 1 and less: `self/ftest.sh` finds any other `kill`, and `self/broken.sh` refuses a row that names it. Everything in `self/jtest.sh` that puts a wrong number in the page runs in a namespace of its own. Keep both so: a wrong number could stop every program of the user.
 
 A message is whole, however long, as in `./jp10-seed`: no name is cut, and `fail_text` in `self/drive.j10` only puts in the four spaces. Of the lines that use a variable 20 are named, `LINES_NAMED` in `self/check.j10`, and then how many more. A decimal of more than 399 characters is refused where the reader meets it, `DECIMAL_MOST` in `self/scan.j10`; a minus sign is not one of them. `self/wtest.sh` runs main's `tests/loudcheck.sh`, which has most of it.

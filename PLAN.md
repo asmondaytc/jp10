@@ -1050,7 +1050,7 @@ count.j10:14: error: big does not fit in toInt
 
 The new computer needs `as`, `ld` and `sh`, and `sed`, `cmp`, `cp`, `mv`, `rm`, `mkdir`, `chmod` and `dirname`. No C compiler, no `make` and no earlier `jp10`.
 
-`self/check.s` is not committed, as `write` makes it again at any time. **Each release includes it,** in the tarball of the source (`docs/papers/drop-c.md`, "The 2.0 switch").
+`self/check.s` is not committed, as `write` makes it again at any time. **Each release includes it,** in the tarball of the source, which `sh self/release.sh FOLDER` packs (`docs/papers/drop-c.md`, "The 2.0 switch").
 
 ## 7. Debugger and Lite XL
 

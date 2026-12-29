@@ -605,6 +605,8 @@ A tag, and a release on GitHub with three files:
 
 `jp10` has the whole path of its `lib/` in it, and so has its debug information. Tried on December 28: moved to another folder it says `cannot open .../lib/syscalls.j10`, and two builds of one source in two folders have different bytes. So the tarball goes there, and the release notes say so. That `jp10` looks for `lib/` beside itself waits for 2.1.
 
+**`sh self/release.sh FOLDER` packs the three,** and sends nothing anywhere. It builds the program from the source tarball alone, with `self/first.sh build`, in a `/usr/local` that only it sees. Before it packs, that program and the one `make install` puts in `/usr/local/bin` have to be the same to the byte. The same commit gives the same three files each time. It prints the versions of `as` and `ld` for the release notes.
+
 **Anyone can build it again** from `check.s`, with `as` and `ld` and no `jp10` from before, as in "Building it on a new computer", in the same folder, and compare the bytes. They depend on `as` and `ld` too, so the release notes give the version of both.
 
 ### The order
@@ -612,7 +614,7 @@ A tag, and a release on GitHub with three files:
 1. This section, approved. **Done.**
 2. The one file of allowed differences, and the gate that reads it. No output changes. **Done.**
 3. The names, the version, `learn`, `make install`, and the tests and documents that name them. This is the commit after which `jp10` is `self/check`. **Done.**
-4. The script that packs the release, tried from its tarballs alone, with nothing of the project beside them.
+4. The script that packs the release, tried from its tarballs alone, with nothing of the project beside them. **Done.**
 5. The gate, `broken.sh` and a full `make test`, on the last commit. Then a report, and the push, the tag and the release on GitHub, each at a word of Ted's.
 
 ## Decided by Ted
