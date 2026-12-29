@@ -22,6 +22,8 @@ Every feature has to pass that rule. JP10 has one published scratch register, `r
 - A package manager or a large standard library
 - Whole formulas on one line, such as `total = a*b + c*d`. A formula worth reusing becomes a function in a library
 
+Our framework is open to changes, what it is not open to is being changed. The core purpose is to allow a person who wants to learn assembly, or who already knows it to use the language to have less errors when they compile and allow them to see the inner working of the cpu and kernel. The leverages are because they naturally pop up as potential from the framework so those that fit we will fit those that don't get dropped. Leverages are not a check list.
+
 ## 2. Decisions
 
 **Settled**
