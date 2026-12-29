@@ -274,7 +274,7 @@ jp10 header --again zlib.j10
 ```
 
 SDL2 comes with JP10 that way: `lib/sdl2.j10`, for `use sdl2`, is what
-`jp10 header` wrote for SDL 2.32.74. With another version installed, the
+`jp10 header` wrote for SDL 2.32.76. With another version installed, the
 same warning says how to make it again. [docs/sdl.md](docs/sdl.md) shows
 how to use it. GTK 3 comes in the same way: `lib/gtk3.j10`, made from GTK
 3.24.52, for `use gtk3`, and [docs/gtk.md](docs/gtk.md).

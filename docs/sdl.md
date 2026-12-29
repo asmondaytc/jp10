@@ -4,7 +4,7 @@ SDL is a C library for games: a window to draw in, the keyboard, sound, a clock.
 
 ## 1. What you need
 
-SDL2's development package: `libsdl2-dev` on Debian and Ubuntu, `SDL2-devel` on Fedora, and `pkg-config`. `lib/sdl2.j10` is what `jp10 header` wrote for SDL 2.32.74: 818 functions, 64 structs, 1,304 constants and 212 texts. With another version installed, a build gives a warning with the command that makes the file again. Never change that file by hand; lines of your own go in a library of your own.
+SDL2's development package: `libsdl2-dev` on Debian and Ubuntu, `SDL2-devel` on Fedora, and `pkg-config`. `lib/sdl2.j10` is what `jp10 header` wrote for SDL 2.32.76: 818 functions, 64 structs, 1,304 constants and 212 texts. With another version installed, a build gives a warning with the command that makes the file again. Never change that file by hand; lines of your own go in a library of your own.
 
 Size is no worry: a program carries none of the constants, and of the texts only those it uses. `box` below is about 20 KB.
 
