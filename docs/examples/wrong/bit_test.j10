@@ -1,4 +1,4 @@
-# refused: bt is not a statement JP10 knows
+# refused: bt is not part of JP10
 program bit_test
 
 functions

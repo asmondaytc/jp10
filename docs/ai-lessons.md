@@ -227,7 +227,7 @@ For a bit whose number is a variable, `use bitops`, which also sets, clears, fli
 bt j, bits
 ```
 
-The error is `bt is not a statement JP10 knows`.
+The error is `bt is not part of JP10`, and names the function to call.
 
 ```j10
 if bit_test(bits, j) = 1 { call print("bit ", j, " is on\n") }
