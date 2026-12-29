@@ -421,7 +421,7 @@ not seen: the asm block in now.j10:30, which has a syscall and no asks
 
 ## What it would change in the project
 
-Counted in `0cc997d` by a trial script outside the project, which follows calls as the rules above do. A number may move by a few when the translator counts. "To `ask`" is what `upgrade` rewrites. The other places are `call exit`, and stay.
+The counts here are from `0cc997d`, made on December 25, 2026, before `ask` was built; they are not kept up to date. They come from a trial script outside the project, which follows calls as the rules above do. A number may move by a few when the translator counts. "To `ask`" is what `upgrade` rewrites. The other places are `call exit`, and stay.
 
 | | places | to `ask` | result kept | result dropped | functions with a new `asks` | names in them |
 |---|---:|---:|---:|---:|---:|---:|
@@ -553,7 +553,7 @@ The wrong example there stays. The two lines more come out of the wrong example 
 4. **`ask` and `asks` are not reserved.**
 5. **`ask exit(0)` as well,** but not in a program that uses C. `ask` is always the kernel, so it is refused there, and the message says that `call exit` is C's exit and flushes C's output.
 6. **`upgrade` changes the file in place,** by `file_replace` with `fsync`.
-7. **A call of a name that is a function and a system call gets a warning,** so that a new function never takes over a call unseen. With point 3 no call can be taken over, but in a file that is not upgraded yet. So the warning goes, and `upgrade` prints a line instead: see below.
+7. **A name that is a function and a system call gets no warning.** `call NAME(...)` is the function and `ask NAME(...)` the kernel, so a new function never takes over a call unseen. Where `upgrade` finds a `call` that such a function took over, it says so in a line of its own: `stays: close is a function here`.
 8. **`jp10 notes` is built before `ask`.** A name in `asks` that nothing asks for is a note as well as a warning.
 9. **An `ask` on a path that ends in `trap` or `exit` is listed** in `asks`.
 10. **`asks` follows the rule for functions that call each other** (December 25), as `uses` and `changes` do.
