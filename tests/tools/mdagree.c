@@ -6,7 +6,7 @@
  * Makes COUNT documents and compares mdshow --html with cmark's HTML, byte
  * for byte.  Lines are made of block marks and inline marks put together
  * with no plan, so most documents are ones no person would write.  mdshow
- * leaves some of CommonMark as plain text (chapter 11): a document in which
+ * leaves some of CommonMark as plain text (docs/history.md, stage 11): a document in which
  * cmark finds one of those (its XML says so) is left out, and another is
  * made in its place.  cmark 0.30.2 is wrong now and then: it pairs some runs
  * of * and _ as it should not, and keeps spaces at the start of a line that

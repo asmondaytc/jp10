@@ -2378,7 +2378,7 @@ void regcheck_function(Program *prog, FuncDef *f)
         st.r[d->params[i].reg].valued = 1;
     }
     /* Stack numbers and pointers start empty, like registers.  Arrays and
-     * structs on the stack have no note (chapter 11, known weak areas). */
+     * structs on the stack have no note (chapter 2, known weak areas). */
     {
         int n = 0;
 
