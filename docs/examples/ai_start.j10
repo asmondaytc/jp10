@@ -8,127 +8,131 @@ data    count  : i64 = 0
         total  : i64 = 0
         primes : i64[3] = { 2, 3, 5 }
         days   : i64[4] = { 31, 28, 31, 30 }
-        args   : reads *u8[3] = { "sort", "-u", "" }
+        args   : reads *u8[3] = { "sort", "-u", "" }  # the command name, then its words
         here   : Point = { x = 3, y = 4 }
 
 text    no_memory = "no memory"
 
 functions
-    twice(rdi n: i64)
+    twice(rdi number: i64)
         returns rax i64
         changes rdi
-    thrice(rdi n: i64)
-        returns rax r: i64
-    show(rdi n: i64)
+    thrice(rdi number: i64)
+        returns rax product: i64
+    show(rdi number: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
 
-    short(rbx n: i64)
+    short(rbx number: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     start()
 
 code
 function twice {
-    add n, n
-    return n
+    add number, number
+    return number
 }
 
 function thrice {
-    mov n, r
-    imul 3, r
+    mov number, product
+    imul 3, product
     return
 }
 
 function show {
-    call print(n, "\n")
+    call print(number, "\n")
 }
 
 function short {
-    regs  rbp x : i64
+    regs  rbp doubled : i64
 
     preserve rbp {
-        if n > 10 { return }
-        mov twice(n), x
-        call print(x, "\n")
+        if number > 10 { return }
+        mov twice(number), doubled
+        call print(doubled, "\n")
     }
 }
 
 function start {
-    regs  rbx n     : i64
-          rbx u     : u64
-          rbx a     : i64
-          rbx p     : reads *i64
-          rbx sum   : i64
-          rbx k     : i64
-          rbx month : i64
-          r12 b     : i64
-          r12 long  : i64
-          r12 small : i32
-          rax pid   : i32
-          rax x     : i64
-          r13 why   : reads *u8
+    regs  rbx number  : i64
+          rbx size    : u64
+          rbx width   : i64
+          rbx item    : reads *i64
+          rbx sum     : i64
+          rbx i       : i64
+          rbx left    : i64
+          rbx month   : i64
+          r12 height  : i64
+          r12 bits    : i64
+          r12 long    : i64
+          r12 small   : i32
+          rax pid     : i32      # process id
+          rax prime   : i64
+          rax doubled : i64
+          rax tripled : i64
+          r13 why     : reads *u8
 
-    mov 5, n
-    if n > 0 { call print("above 0\n") }
+    mov 5, number
+    if number > 0 { call print("above 0\n") }
 
-    mov 5, n
-    cmp 0, n
+    mov 5, number
+    cmp 0, number
     jle { call print("above 0\n") }
 
-    mov 1, b
-    mov 100, u
-    div 7, u -> u, _
-    shr 1, u
-    shr b, u                    # b goes through rcx
-    cmp 10, u
+    mov 1, bits
+    mov 100, size
+    div 7, size -> size, _
+    shr 1, size
+    shr bits, size              # bits goes through rcx
+    cmp 10, size
     ja { call print("small\n") }
 
-    mov 1, a
-    mov 2, b
-    call print(a, b, "\n")
+    mov 1, width
+    mov 2, height
+    call print(width, height, "\n")
 
-    mov 1, n
-    if n = 0 {
+    mov 1, number
+    if number = 0 {
         call print("zero\n")
-    } else if n < 0 {
+    } else if number < 0 {
         call print("below zero\n")
     } else {
         call print("not zero\n")
     }
 
-    lea primes, p
-    add sizeof(i64), p
-    call print(p[0], "\n")
+    lea primes, item
+    add sizeof(i64), item
+    call print(item[0], "\n")
 
-    mov 2, k                    # how far it is, as a number
-    mov primes[k], x
-    call print(x, "\n")
+    mov 2, i                    # how far it is, as a number
+    mov primes[i], prime
+    call print(prime, "\n")
 
     mov 1, sum
-    mov twice(4), x
-    add x, sum
+    mov twice(4), doubled
+    add doubled, sum
     if twice(4) > 7 { inc sum }
-    mov ask getpid(), pid
+    mov ask getpid(), pid       # process id
     if pid < 1 { call exit(1) }
     call print(sum, "\n")
 
-    mov thrice(4), x
-    call print(x, "\n")
+    mov thrice(4), tripled
+    call print(tripled, "\n")
 
-    mov 3, k
+    mov 3, left
     loop {
-        call print(k, "\n")
-        dec k
-        cmp 0, k
+        call print(left, "\n")
+        dec left
+        cmp 0, left
     } jg
 
     call show(3)
 
-    mov 0, k
+    mov 0, i
     loop {
-        call print_i64(primes[k])
+        call print_i64(primes[i])
         call print_text(" ")
-        inc k
-        cmp 3, k
+        inc i
+        cmp 3, i
     } jl
     call print_text("\n")
     call print_end()
@@ -137,8 +141,8 @@ function start {
     mov days[month], long
     call print(long, "\n")
 
-    mov 7, n
-    fit n, small                # n goes into a smaller type, if it fits
+    mov 7, number
+    fit number, small           # number goes into a smaller type, if it fits
     je { call exit(1) }         # it did not fit
     call print(small, "\n")
     mov 0, args[2]

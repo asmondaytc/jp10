@@ -9,10 +9,10 @@ functions
 
 code
 function start {
-    regs  rbx p : reads *i64
+    regs  rbx item : reads *i64
 
-    lea primes, p
-    inc p
-    call print(p[0], "\n")
+    lea primes, item
+    inc item
+    call print(item[0], "\n")
     call exit(0)
 }

@@ -1,4 +1,4 @@
-# refused: idiv is for signed values, and u is u64
+# refused: idiv is for signed values, and size is u64
 program kind_divide
 use print
 
@@ -7,9 +7,9 @@ functions
 
 code
 function start {
-    regs  rbx u : u64
+    regs  rbx size : u64
 
-    mov 100, u
-    idiv 7, u -> u, _           # u is a u64
+    mov 100, size
+    idiv 7, size -> size, _     # size is a u64
     call exit(0)
 }

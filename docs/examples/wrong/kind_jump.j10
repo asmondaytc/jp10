@@ -7,10 +7,10 @@ functions
 
 code
 function start {
-    regs  rbx u : u64
+    regs  rbx size : u64
 
-    mov 100, u
-    cmp 10, u
+    mov 100, size
+    cmp 10, size
     jg { call print("small\n") }
     call exit(0)
 }
