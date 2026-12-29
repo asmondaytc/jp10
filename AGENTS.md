@@ -16,6 +16,7 @@ Read [docs/ai-start.md](docs/ai-start.md) before you write or change any JP10 (`
 - Tools that are committed are written in JP10 or shell; checkers of JP10's output in C, shell or system tools. No Python in the repository, but for `bench/dupes/python/dupes.py` and `bench/primes/primes.py`, which the benchmarks compare with.
 - Window tests run only in an Xvfb display of their own.
 - The language changes only when Ted decides it. The translator never silently changes code.
+- **Names say what they hold,** in all JP10 code: `counter`, not `c`. An abbreviation is allowed when a comment gives the word, where it is declared or first used: `rcx cnt : i64    # counter`. Without a comment, only `x`, `y` and `z` for coordinates, and `i` and `j` for loop indexes. Rename code as you touch it, not all at once.
 - Stop after each part and report.
 - **The line rule**
 

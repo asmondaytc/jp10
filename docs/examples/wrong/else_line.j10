@@ -7,10 +7,10 @@ functions
 
 code
 function start {
-    regs  rbx n : i64
+    regs  rbx number : i64
 
-    mov 1, n
-    if n = 0 {
+    mov 1, number
+    if number = 0 {
         call print("zero\n")
     }
     else {

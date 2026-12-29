@@ -3,15 +3,15 @@ program results
 use print
 
 functions
-    twice(rdi n: i64)
+    twice(rdi number: i64)
         returns rax i64
         changes rdi
     start()
 
 code
 function twice {
-    add n, n
-    return n
+    add number, number
+    return number
 }
 
 function start {

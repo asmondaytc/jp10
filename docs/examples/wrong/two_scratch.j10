@@ -10,9 +10,9 @@ functions
 
 code
 function start {
-    regs  r12 k : i32
+    regs  r12 j : i32
 
-    mov 1, k
-    if grid[k] < best[k] { call print("less\n") }
+    mov 1, j
+    if grid[j] < best[j] { call print("less\n") }
     call exit(0)
 }

@@ -1,17 +1,17 @@
-# refused: twice has a named result, r, so return takes no value
+# refused: twice has a named result, product, so return takes no value
 program named
 use print
 
 functions
-    twice(rdi n: i64)
-        returns rax r: i64
+    twice(rdi number: i64)
+        returns rax product: i64
     start()
 
 code
 function twice {
-    mov n, r
-    add n, r
-    return r
+    mov number, product
+    add number, product
+    return product
 }
 
 function start {

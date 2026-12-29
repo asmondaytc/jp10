@@ -1,7 +1,7 @@
 # refused: must be a string or a name from text
 program list_end
 
-data    args : reads *u8[3] = { "sort", "-u", 0 }
+data    args : reads *u8[3] = { "sort", "-u", 0 }  # the command name, then its words
 
 functions
     start()

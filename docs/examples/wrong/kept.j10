@@ -1,4 +1,4 @@
-# refused: k is in rcx, which print_end on line
+# refused: left is in rcx, which print_end on line
 program kept
 use print
 
@@ -7,13 +7,13 @@ functions
 
 code
 function start {
-    regs  rcx k : i64
+    regs  rcx left : i64
 
-    mov 3, k
+    mov 3, left
     loop {
-        call print(k, "\n")
-        dec k                   # print destroyed rcx
-        cmp 0, k
+        call print(left, "\n")
+        dec left                # print destroyed rcx
+        cmp 0, left
     } jg
     call exit(0)
 }

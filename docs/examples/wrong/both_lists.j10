@@ -5,14 +5,14 @@ use print
 data    total : i64 = 0
 
 functions
-    tally(rdi n: i64)
+    tally(rdi number: i64)
         uses    total
         changes total
     start()
 
 code
 function tally {
-    add n, total
+    add number, total
     if total > 100 { mov 0, total }
 }
 

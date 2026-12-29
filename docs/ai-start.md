@@ -11,20 +11,20 @@ To read the assembly, use `jp10 asm FILE.j10`.
 **1. Use `if`. A jump before a block skips it when true.** This one builds, and does the opposite of what it seems to:
 
 ```j10 wrong jump
-mov 5, n
-cmp 0, n
+mov 5, number
+cmp 0, number
 jg { call print("above 0\n") }      # true, so it is skipped: prints nothing
 ```
 
 ```j10
-mov 5, n
-if n > 0 { call print("above 0\n") }
+mov 5, number
+if number > 0 { call print("above 0\n") }
 ```
 
 `fit` is the one that has to have a jump. Its block runs when the value did not fit:
 
 ```j10
-fit n, small                # n goes into a smaller type, if it fits
+fit number, small           # number goes into a smaller type, if it fits
 je { call exit(1) }         # it did not fit
 ```
 
@@ -33,39 +33,39 @@ When it always fits, write `je { trap }`: `trap` stops the program there if you 
 **2. The type picks the instruction.** Signed (`i64`): `idiv`, `sar`, `jl` `jg`. Unsigned (`u64`) and pointers: `div`, `shr`, `jb` `ja`. A shift's count goes by its name; there is no `cl`.
 
 ```j10 wrong kind_divide
-idiv 7, u -> u, _           # u is a u64
+idiv 7, size -> size, _     # size is a u64
 ```
 
 ```j10 wrong kind_shift
-sar 1, u
+sar 1, size
 ```
 
 ```j10 wrong shift_count
-shr cl, u
+shr cl, size
 ```
 
 ```j10 wrong kind_jump
-cmp 10, u
+cmp 10, size
 jg { call print("small\n") }
 ```
 
 ```j10
-div 7, u -> u, _
-shr 1, u
-shr b, u                    # b goes through rcx
-cmp 10, u
+div 7, size -> size, _
+shr 1, size
+shr bits, size              # bits goes through rcx
+cmp 10, size
 ja { call print("small\n") }
 ```
 
 **3. One statement a line.** There is no `;`.
 
 ```j10 wrong one_line
-mov 1, a; mov 2, b
+mov 1, width; mov 2, height
 ```
 
 ```j10
-mov 1, a
-mov 2, b
+mov 1, width
+mov 2, height
 ```
 
 **4. `} else {` goes on one line,** and so does `} else if TEST {`. There is no `elif`.
@@ -78,7 +78,7 @@ else {
 ```
 
 ```j10
-} else if n < 0 {
+} else if number < 0 {
     call print("below zero\n")
 } else {
     call print("not zero\n")
@@ -97,27 +97,27 @@ data    count  : i64 = 0
         total  : i64 = 0
 ```
 
-**6. Step a pointer with `add`, in bytes.** Not `inc`. An index counts items: `p[1]`. One pointer cannot be taken from another: keep a count.
+**6. Step a pointer with `add`, in bytes.** Not `inc`. An index counts items: `item[1]`. One pointer cannot be taken from another: keep a count.
 
 ```j10 wrong pointers
-lea primes, p
-inc p
+lea primes, item
+inc item
 ```
 
 ```j10
-lea primes, p
-add sizeof(i64), p
+lea primes, item
+add sizeof(i64), item
 ```
 
 ```j10 wrong apart
 lea primes, first
-lea primes[2], p
-sub first, p
+lea primes[2], item
+sub first, item
 ```
 
 ```j10
-mov 2, k                    # how far it is, as a number
-mov primes[k], x
+mov 2, i                    # how far it is, as a number
+mov primes[i], prime
 ```
 
 **7. Only `mov` and a test keep a result,** of a `call` or of an `ask`. They do not nest. A system call goes by `ask`, and the function that asks lists it: `asks getpid`.
@@ -127,23 +127,23 @@ add twice(4), total
 ```
 
 ```j10
-mov twice(4), x
-add x, sum
+mov twice(4), doubled
+add doubled, sum
 if twice(4) > 7 { inc sum }
-mov ask getpid(), pid
+mov ask getpid(), pid       # process id
 ```
 
-**8. A named result is filled; an unnamed one is returned.** `returns rax r: i64` wants `mov VALUE, r` and a bare `return`. `returns rax i64` wants `return VALUE`.
+**8. A named result is filled; an unnamed one is returned.** `returns rax product: i64` wants `mov VALUE, product` and a bare `return`. `returns rax i64` wants `return VALUE`.
 
 ```j10 wrong named
-mov n, r
-add n, r
-return r
+mov number, product
+add number, product
+return product
 ```
 
 ```j10
-mov n, r
-imul 3, r
+mov number, product
+imul 3, product
 return
 ```
 
@@ -151,23 +151,23 @@ return
 
 ```j10 wrong kept
 loop {
-    call print(k, "\n")
-    dec k                   # print destroyed rcx
+    call print(left, "\n")
+    dec left                # print destroyed rcx
 ```
 
 ```j10
-rbx k     : i64
+rbx left    : i64
 ```
 
 **10. List what your calls destroy.** `print` destroys `rax`, `rcx`, `rdx`, `rsi`, `rdi` and `r8`-`r11`, and `xmm0` with a decimal. A system call destroys `rax`, `rcx`, `r11` and the argument registers it loads. The flags are gone after either. A call in a test destroys them on every path, also when `&&` or `||` skips it.
 
 ```j10 wrong lists
-show(rdi n: i64)
+show(rdi number: i64)
     changes rax
 ```
 
 ```j10
-show(rdi n: i64)
+show(rdi number: i64)
     changes rax, rcx, rdx, rsi, rdi, r8-r11
 ```
 
@@ -175,15 +175,15 @@ show(rdi n: i64)
 
 ```j10 wrong prints
 loop {
-    call print(primes[k], " ")      # a system call each time round
+    call print(primes[i], " ")      # a system call each time round
 ```
 
 ```j10
 loop {
-    call print_i64(primes[k])
+    call print_i64(primes[i])
     call print_text(" ")
-    inc k
-    cmp 3, k
+    inc i
+    cmp 3, i
 } jl
 call print_text("\n")
 call print_end()
@@ -217,18 +217,18 @@ mov days[month], long
 
 ```j10
     mov 1, sum
-    mov twice(4), x
-    add x, sum
+    mov twice(4), doubled
+    add doubled, sum
 ```
 
 **14. End a list of texts in code.** `0` cannot stand in the list, and `use process` needs it at the end.
 
 ```j10 wrong list_end
-data    args : reads *u8[3] = { "sort", "-u", 0 }
+data    args : reads *u8[3] = { "sort", "-u", 0 }  # the command name, then its words
 ```
 
 ```j10
-        args   : reads *u8[3] = { "sort", "-u", "" }
+        args   : reads *u8[3] = { "sort", "-u", "" }  # the command name, then its words
 ```
 
 ```j10
@@ -238,24 +238,24 @@ mov 0, args[2]
 **15. `as` never changes a size.** It is not C's cast: it reads the same bits as another type. `mov` makes a value wider, and `fit` narrower.
 
 ```j10 wrong sizes
-mov n as i32, small
+mov number as i32, small
 ```
 
 ```j10
-fit n, small                # n goes into a smaller type, if it fits
+fit number, small           # number goes into a smaller type, if it fits
 je { call exit(1) }         # it did not fit
 ```
 
 **16. Read a call's result on every way out of a `preserve`.** Put the way out before the call, when it can go there.
 
 ```j10 wrong unread
-mov twice(n), x
-if n > 10 { return }
+mov twice(number), doubled
+if number > 10 { return }
 ```
 
 ```j10
-if n > 10 { return }
-mov twice(n), x
+if number > 10 { return }
+mov twice(number), doubled
 ```
 
 **17. The escapes are `\n` `\t` `\r` `\0` `\\` `\"` `\'`.** Any other character goes by its number.

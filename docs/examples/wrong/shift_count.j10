@@ -6,9 +6,9 @@ functions
 
 code
 function start {
-    regs  rbx u : u64
+    regs  rbx size : u64
 
-    mov 100, u
-    shr cl, u
+    mov 100, size
+    shr cl, size
     call exit(0)
 }

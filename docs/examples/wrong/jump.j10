@@ -7,10 +7,10 @@ functions
 
 code
 function start {
-    regs  rbx n : i64
+    regs  rbx number : i64
 
-    mov 5, n
-    cmp 0, n
+    mov 5, number
+    cmp 0, number
     jg { call print("above 0\n") }      # true, so it is skipped: prints nothing
     call exit(0)
 }

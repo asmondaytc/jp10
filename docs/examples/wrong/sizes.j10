@@ -7,11 +7,11 @@ functions
 
 code
 function start {
-    regs  rbx n     : i64
-          rcx small : i32
+    regs  rbx number : i64
+          rcx small  : i32
 
-    mov 7, n
-    mov n as i32, small
+    mov 7, number
+    mov number as i32, small
     call print(small, "\n")
     call exit(0)
 }

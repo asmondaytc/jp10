@@ -1,4 +1,4 @@
-# refused: s is a reads pointer, so nothing can be written through it
+# refused: view is a reads pointer, so nothing can be written through it
 program through_reads
 use print
 
@@ -6,20 +6,20 @@ struct  Page { rows: i64, top: i64 }
 buffers page : Page
 
 functions
-    show(rbx s: reads *Page)
+    show(rbx view: reads *Page)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     start()
 
 code
 function show {
-    inc s.top
-    call print(s.top, " of ", s.rows, "\n")
+    inc view.top
+    call print(view.top, " of ", view.rows, "\n")
 }
 
 function start {
-    regs  rbx s : reads *Page
+    regs  rbx view : reads *Page
 
-    lea page, s
-    call show(s)
+    lea page, view
+    call show(view)
     call exit(0)
 }

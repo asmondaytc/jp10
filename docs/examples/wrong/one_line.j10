@@ -7,9 +7,9 @@ functions
 
 code
 function start {
-    regs  rbx a : i64
-          r12 b : i64
+    regs  rbx width  : i64
+          r12 height : i64
 
-    mov 1, a; mov 2, b
+    mov 1, width; mov 2, height
     call exit(0)
 }

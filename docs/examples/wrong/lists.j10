@@ -3,13 +3,13 @@ program lists
 use print
 
 functions
-    show(rdi n: i64)
+    show(rdi number: i64)
         changes rax
     start()
 
 code
 function show {
-    call print(n, "\n")
+    call print(number, "\n")
 }
 
 function start {

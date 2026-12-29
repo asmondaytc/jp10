@@ -11,16 +11,16 @@ functions
 
 code
 function pick {
-    regs  rax x : i32
+    regs  rax value : i32
 
-    mov rand(), x
-    return x
+    mov rand(), value
+    return value
 }
 
 function start {
-    regs  rax x : i32
+    regs  rax value : i32
 
-    mov pick(), x
-    if x < 0 { call print("no\n") }
+    mov pick(), value
+    if value < 0 { call print("no\n") }
     call exit(0)
 }

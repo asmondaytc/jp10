@@ -1,33 +1,33 @@
-# refused: yes was destroyed by y on line 22
+# refused: yes was destroyed by small on line 22
 program early_default
 use print
 
 functions
-    is_small(rdi n: i64)
+    is_small(rdi number: i64)
         returns rax i64
-    both(rdi n: i64)
+    both(rdi number: i64)
         returns rax yes: i64
     start()
 
 code
 function is_small {
-    if n < 10 { return 1 }
+    if number < 10 { return 1 }
     return 0
 }
 
 function both {
-    regs  rax y : i64
+    regs  rax small : i64
 
     mov 0, yes
-    mov is_small(n), y
-    if y = 0 { return }
+    mov is_small(number), small
+    if small = 0 { return }
     mov 1, yes
 }
 
 function start {
-    regs  rax x : i64
+    regs  rax result : i64
 
-    mov both(50), x
-    call print(x, "\n")
+    mov both(50), result
+    call print(result, "\n")
     call exit(0)
 }
