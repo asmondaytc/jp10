@@ -12,6 +12,9 @@
 # not tested: that is a failure, and never counts as caught.  The same goes for a file that
 # check.j10 does not use, and for a program that a test makes of the copy's files.  Nor was one that a
 # time limit stopped, here or in the test: that may say only that the computer was busy.
+# Below a caught row is the check that failed, so a row caught by another check than the one
+# it is for can be seen.  When a test fails with nothing broken, what it said is shown, and
+# all of it is kept in self/scratch/broken.said.
 # It is not part of
 # self/test.sh: run it after changing a function named here, or its test.
 # JP10_JOBS is how many run at once: 4 unless it is set, and fewer when there is
@@ -1338,14 +1341,14 @@ assembly() {
 
 # Do ./jp10-seed and TRANSLATOR agree on TEST?  Every timeout is the one in $top/limit,
 # which writes in the file STOPPED what it had to stop.  The tests write in SPENT what
-# used up its processor time.
+# used up its processor time.  What the test says is in $3/test.said.
 agree() {
     STOPPED=$PWD/$3/stopped
     SPENT=$PWD/$3/spent
     # (and in UNBUILT what they made of the files of the translator, and does not build)
     UNBUILT=$PWD/$3/unbuilt
     export STOPPED SPENT UNBUILT
-    rm -f "$STOPPED" "$SPENT" "$UNBUILT"
+    rm -f "$STOPPED" "$SPENT" "$UNBUILT" "$3/test.said"
     if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ] || [ "$2" = loud ] || [ "$2" = wasc ] || [ "$2" = grid ] || [ "$2" = samples ] || [ "$2" = readmap ] || [ "$2" = report ] || [ "$2" = time ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
@@ -1371,7 +1374,7 @@ agree() {
         # (part 0 of the grid tests the table too, and that is not what is broken here)
         [ "$2" != grid ] || t=self/grid.sh part="1 9"
         # Only self/ttest.sh, self/gtest.sh and self/grid.sh read JP10_PART here.
-        DTEST_FIRST=1 JP10_PART="$part" timeout 90 sh $t "$1" > /dev/null 2>&1
+        DTEST_FIRST=1 JP10_PART="$part" timeout 90 sh $t "$1" > "$3/test.said" 2>&1
         same=$?
         # A broken one may be deaf to the signal that ends it.
         pkill -KILL -f "^$PWD/$1 "
@@ -1381,12 +1384,12 @@ agree() {
         # The script is what is broken here, and the translator whole
         script=$3/first.sh
         [ -f "$script" ] || script=self/first.sh
-        DTEST_FIRST=1 JP10_PART="${2#first:} 5" timeout 90 sh self/ytest.sh "$1" "$script" > /dev/null 2>&1
+        DTEST_FIRST=1 JP10_PART="${2#first:} 5" timeout 90 sh self/ytest.sh "$1" "$script" > "$3/test.said" 2>&1
         return $?
         ;;
     esac
     case $2 in guard:*)
-        JP10_BUILT=1 timeout 90 sh self/jtest.sh "$1" "${2#guard:}" > "$3/guard.said" 2>&1
+        JP10_BUILT=1 timeout 90 sh self/jtest.sh "$1" "${2#guard:}" > "$3/test.said" 2>&1
         return $?
         ;;
     esac
@@ -1401,7 +1404,10 @@ agree() {
     ./jp10-seed $verb $flag "self/asm/$name.j10" > "$3/c.out" 2> "$3/c.err"
     cs=$?
     timeout 20 "$1" $verb $flag "self/asm/$name.j10" > "$3/j.out" 2> "$3/j.err"
-    [ $? -eq "$cs" ] && cmp -s "$3/c.out" "$3/j.out" && cmp -s "$3/c.err" "$3/j.err" || return 1
+    js=$?
+    [ "$js" -eq "$cs" ] || { echo "FAIL $2: status $js, and ./jp10-seed's is $cs" > "$3/test.said"; return 1; }
+    alike "$2, standard output" "$3/c.out" "$3/j.out" > "$3/test.said" || return 1
+    alike "$2, standard error" "$3/c.err" "$3/j.err" > "$3/test.said" || return 1
     [ $verb = asm ] || return 0
     # Some tests are for what ./jp10-seed refuses.
     [ "$cs" -eq 0 ] || return 0
@@ -1411,7 +1417,22 @@ agree() {
     assembly ./jp10-seed "$name" "$3/b" "$3/c.s"
     assembly "$1" "$name" "$3/b" "$3/j.s"
     [ -f "$3/c.s" ] || { echo "no .s of $2"; exit 2; }
-    cmp -s "$3/c.s" "$3/j.s"
+    alike "$2, the .s" "$3/c.s" "$3/j.s" > "$3/test.said"
+}
+
+# alike WHAT SEED OTHER: are the two files the same?  If not, it says where the other differs.
+alike() {
+    ! cmp -s "$2" "$3" || return 0
+    [ -s "$3" ] || { echo "FAIL $1: there is none"; return 1; }
+    at=$(cmp "$2" "$3" 2>&1 | sed -n 's/.* line \([0-9]*\)$/\1/p')
+    echo "FAIL $1, line ${at:-1}: $(sed -n "${at:-1}{p;q}" "$3")"
+    return 1
+}
+
+# The check that failed: the first line with FAIL of what the test said, or its last line.
+check_that_failed() {
+    line=$(grep -a -m 1 '^FAIL' "$1/test.said") || line="no line with FAIL, and at the end: $(tail -n 1 "$1/test.said")"
+    printf '    %s\n' "$line" | cut -c 1-200
 }
 
 # (self/ftest.sh gives a file that is not in the translator)
@@ -1511,14 +1532,15 @@ $(sed 's/^/    /' "$here/unbuilt" | head -n 5)"
             printf '%s\n' "NOT TESTED  $test, $func: $old: a time limit stopped it
 $(sed 's/^/    timeout /' "$here/stopped" | head -n 4)"
         elif [ -n "$ends" ] && [ ! -s "$here/spent" ]; then
-            printf '%s\n' "MISSED   $test, $func: $old: it did not end with 152"
+            printf '%s\n' "MISSED   $test, $func: $old: it did not end with 152$([ "$same" -eq 0 ] || { echo; check_that_failed "$here"; })"
         elif [ -z "$ends" ] && [ -s "$here/spent" ]; then
             printf '%s\n' "NOT TESTED  $test, $func: $old: it used up its processor time (152), and its row does not say so
 $(sed 's/^/    /' "$here/spent" | head -n 4)"
         elif [ "$same" -eq 0 ]; then
             printf '%s\n' "MISSED   $test, $func: $old"
         else
-            printf '%s\n' "caught   $test, $func: $old${ends:+ (ended with 152)}"
+            printf '%s\n' "caught   $test, $func: $old${ends:+ (ended with 152)}
+$(check_that_failed "$here")"
         fi
     fi
     rm -rf "$here"
@@ -1567,20 +1589,29 @@ make -s jp10-seed self/where.j10 tests/tools/noreap tests/tools/stopat tests/too
 cp self/*.j10 "$top/whole/"
 ./jp10-seed build "$top/whole/check.j10" || exit 2
 PATH=$PWD/$top/limit:$PATH
+# with_nothing_broken WHY: says so, with what the test said from its first FAIL, and keeps all of it
+with_nothing_broken() {
+    echo "FAIL $test: $1"
+    cp "$top/whole/test.said" self/scratch/broken.said
+    if grep -aq '^FAIL' self/scratch/broken.said; then
+        sed -n '/^FAIL/,$p' self/scratch/broken.said | head -n 12
+    else
+        tail -n 12 self/scratch/broken.said
+    fi | cut -c 1-200 | sed 's/^/    /'
+    echo "    (all that it said is in self/scratch/broken.said)"
+    exit 1
+}
 for test in $(sort -u "$top/tests"); do
     agree "$top/whole/check" "$test" "$top/whole"
     same=$?
     if [ -s "$top/whole/stopped" ]; then
-        echo "FAIL $test: a time limit stopped it with nothing broken: timeout $(head -n 1 "$top/whole/stopped")"
-        exit 1
+        with_nothing_broken "a time limit stopped it with nothing broken: timeout $(head -n 1 "$top/whole/stopped")"
     fi
     if [ -s "$top/whole/spent" ]; then
-        echo "FAIL $test: it used up its processor time with nothing broken: $(head -n 1 "$top/whole/spent")"
-        exit 1
+        with_nothing_broken "it used up its processor time with nothing broken: $(head -n 1 "$top/whole/spent")"
     fi
     if [ "$same" -ne 0 ]; then
-        echo "FAIL $test: ./jp10-seed and self/check differ with nothing broken"
-        exit 1
+        with_nothing_broken "./jp10-seed and self/check differ with nothing broken"
     fi
 done
 

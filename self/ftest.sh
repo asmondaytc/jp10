@@ -8,7 +8,8 @@
 # not fit and one that does, and a run of five rows: a copy that does not build is
 # not tested, and not caught, and so is one that a time limit stops, or the limit on
 # its processor time when its row does not say 152; and a row that says 152 is missed
-# when its copy ends in another way.  Then three more that are not built, though check.j10
+# when its copy ends in another way.  Then two that show which check failed, and a test
+# that fails with nothing broken.  Then three more that are not built, though check.j10
 # is.  Last,
 # the number of jobs of self/jobs.sh.
 
@@ -65,6 +66,32 @@ if [ "$got" != "1 1 1 1 1 1 broken 5 caught 1 not tested 3 " ]; then
     cat "$work/said"
     fail=1
 fi
+
+# The check that failed is below its row: that of a file compared here, and that of a script.
+{
+    line data put_item 'if a0.kind = A_STRING {' 'if a0.kind = 99 {'
+    line map map_clear 'if st = 0 {' 'if st = 99 {'
+} > "$work/two"
+sh self/broken.sh run "$work/two" > "$work/said" 2>&1
+got="$? $(grep -A 1 '^caught' "$work/said" | grep -c '^    FAIL data, standard output, line [0-9]*: ..*\|^    FAIL sum cannot be removed$') $(tail -n 3 "$work/said" | tr '\n' ' ')"
+if [ "$got" != "0 2 broken 2 caught 2 not tested 0 " ]; then
+    echo "FAIL broken.sh shows which check failed: $got"
+    cat "$work/said"
+    fail=1
+fi
+# And when a test fails with nothing broken: here no two files are the same.
+mkdir "$work/bin"
+printf '#!/bin/sh\nexit 1\n' > "$work/bin/cmp"
+chmod +x "$work/bin/cmp"
+sed -n 2p "$work/two" > "$work/map"
+PATH=$(cd "$work/bin" && pwd):$PATH sh self/broken.sh run "$work/map" > "$work/said" 2>&1
+got="$? $(grep -A 3 '^FAIL map: ./jp10-seed and self/check differ with nothing broken$' "$work/said" | grep -c '^    FAIL \|^        wanted: \|^        got: ') $(grep -c '^FAIL ' self/scratch/broken.said)"
+if [ "$got" != "1 3 1" ]; then
+    echo "FAIL broken.sh shows what a test said that fails with nothing broken: $got"
+    cat "$work/said"
+    fail=1
+fi
+rm -f self/scratch/broken.said
 
 # Nothing is caught that was not built: not a script that is none, not a program that a test
 # makes of the copy's files (here a space keeps the test's own line out of it), and not a
