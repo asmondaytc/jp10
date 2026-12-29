@@ -1140,31 +1140,31 @@ functions
     array_note(rdi ty: *Type)
         returns rax s: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
-    name_of_place(rdi t: *NameTable, rsi arr: **u8, rdx k: i64)
-        returns rax nm: reads *u8
+    name_of_place(rdi table: *NameTable, rsi second: **u8, rdx index: i64)
+        returns rax name: reads *u8
         changes rdx
-    name_slot(rdi t: *NameTable, rsi arr: **u8, rdx nm: reads *u8)
+    name_slot(rdi table: *NameTable, rsi second: **u8, rdx wanted: reads *u8)
         returns rax slot: i64
         changes rcx, rdx, rsi, rdi, r11
-    fill_names(rdi t: *NameTable, rsi arr: **u8, rdx total: i64)
+    fill_names(rdi table: *NameTable, rsi second: **u8, rdx total: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-    name_place(rdi t: *NameTable, rsi arr: **u8, rdx n: i64, rcx nm: reads *u8)
+    name_place(rdi table: *NameTable, rsi second: **u8, rdx n: i64, rcx wanted: reads *u8)
         returns rax place: i64
         changes rcx, rdx, rsi, rdi, r11
-    find_const(rdi p: *Prog, rsi nm: reads *u8)
-        returns rax ent: *ConstEntry
+    find_const(rdi p: *Prog, rsi name: reads *u8)
+        returns rax entry: *ConstEntry
         changes rcx, rdx, rsi, rdi, r11
-    find_shape(rdi p: *Prog, rsi nm: reads *u8)
-        returns rax ent: *StructDef
+    find_shape(rdi p: *Prog, rsi name: reads *u8)
+        returns rax entry: *StructDef
         changes rcx, rdx, rsi, rdi, r11
     type_shape(rdi p: *Prog, rsi ty: *Type)
         returns rax ent: *StructDef
         changes rcx, rdx, rsi, rdi, r11
-    find_var(rdi p: *Prog, rsi nm: reads *u8)
-        returns rax ent: *DataEntry
+    find_var(rdi p: *Prog, rsi name: reads *u8)
+        returns rax entry: *DataEntry
         changes rcx, rdx, rsi, rdi, r11
-    find_memo(rdi p: *Prog, rsi nm: reads *u8)
-        returns rax ent: *BufEntry
+    find_memo(rdi p: *Prog, rsi name: reads *u8)
+        returns rax entry: *BufEntry
         changes rcx, rdx, rsi, rdi, r11
     find_lit(rdi p: *Prog, rsi nm: reads *u8)
         returns rax ent: *TextEntry
@@ -1364,7 +1364,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
         uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
-    body_place(rdi p: *Prog, rsi nm: reads *u8)
+    body_place(rdi p: *Prog, rsi wanted: reads *u8)
         returns rax place: i64
         changes rcx, rdx, rsi, rdi, r11
     check_bodies(rdi p: *Prog)
@@ -5258,27 +5258,27 @@ function arg_text {
     }
 }
 
-# The name at place k of the lists that t is of; arr is the second of them.
+# The name at place index of the lists of table; second is the second list.
 function name_of_place {
     regs  rax raw : *u8
           rax one : *Listed
 
-    if k < t.n_own {
-        imul t.wide, k
-        mov t.own, raw
-        add k, raw
+    if index < table.n_own {
+        imul table.wide, index
+        mov table.own, raw
+        add index, raw
     } else {
-        sub t.n_own, k
-        mov arr[k], raw
+        sub table.n_own, index
+        mov second[index], raw
     }
     mov raw as *Listed, one
-    mov one.name, nm
+    mov one.name, name
 }
 
-# The slot of nm, or the empty one where it belongs.
+# The slot of wanted, or the empty one where it belongs.
 function name_slot {
-    regs rbx t0 : *NameTable
-          r12 arr0 : **u8
+    regs rbx table0 : *NameTable
+          r12 second0 : **u8
           r13 name : reads *u8
           r14 mask : i64
           r15 s : i64
@@ -5286,16 +5286,16 @@ function name_slot {
           r11 prime : u64
           rax h : u64
           rdx p : reads *u8
-          rcx k : i64
+          rcx index : i64
           rax one : reads *u8
           rax y : i64
           rcx slots : *i32
 
     preserve rbx, r12-r15 {
-        mov t, t0
-        mov arr, arr0
-        mov nm, name
-        mov t0.nslots, mask
+        mov table, table0
+        mov second, second0
+        mov wanted, name
+        mov table0.nslots, mask
         dec mask
         mov 0xCBF29CE484222325, h      # FNV-1a, of 64 bits
         mov 0x100000001B3, prime
@@ -5310,11 +5310,11 @@ function name_slot {
         mov h as i64, s
         loop {
             and mask, s
-            mov t0.slots, slots
-            mov slots[s], k
-            if k = 0 { break }         # half of them are, so it ends
-            dec k
-            mov name_of_place(t0, arr0, k), one
+            mov table0.slots, slots
+            mov slots[s], index
+            if index = 0 { break }         # half of them are, so it ends
+            dec index
+            mov name_of_place(table0, second0, index), one
             mov eq(one, name), y
             if y = 1 { break }
             inc s
@@ -5323,12 +5323,12 @@ function name_slot {
     }
 }
 
-# Makes the table of t.  A second one of a name is not found: the first is.
+# Fills table.  A second one of a name is not found: the first is.
 function fill_names {
-    regs rbx t0 : *NameTable
-          r12 arr0 : **u8
+    regs rbx table0 : *NameTable
+          r12 second0 : **u8
           r13 n : i64
-          r14 nm : reads *u8
+          r14 name : reads *u8
           r15 s : i64
           rbp i : i64
           rax raw : *u8
@@ -5337,10 +5337,10 @@ function fill_names {
           rdx small : i32
 
     preserve rbx, rbp, r12-r15 {
-        mov t, t0
-        mov arr, arr0
+        mov table, table0
+        mov second, second0
         mov total, n
-        mov n, t0.count
+        mov n, table0.count
         mov n, room
         add n, room                    # at most half of it is used
         mov 64, s
@@ -5349,20 +5349,20 @@ function fill_names {
             jge break
             add s, s
         }
-        mov s, t0.nslots
+        mov s, table0.nslots
         imul sizeof(i32), s
         mov heap_alloc(s), raw
         if raw = 0 { call stop() }
-        mov raw as *i32, t0.slots
+        mov raw as *i32, table0.slots
         call zero_bytes(raw, s)
         mov 0, i
         loop {
             cmp n, i
             jge break
-            mov name_of_place(t0, arr0, i), nm
-            mov name_slot(t0, arr0, nm), s
+            mov name_of_place(table0, second0, i), name
+            mov name_slot(table0, second0, name), s
             inc i
-            mov t0.slots, slots
+            mov table0.slots, slots
             if slots[s] = 0 {
                 fit i, small
                 je { trap }
@@ -5372,30 +5372,30 @@ function fill_names {
     }
 }
 
-# Where nm is in the lists of t, or -1: the first place with it.  The second list is arr, with
+# Where wanted is in the lists of table, or -1: the first place with it.  second is the second list, with
 # n entries.
 function name_place {
-    regs rbx t0 : *NameTable
-          r12 arr0 : **u8
+    regs rbx table0 : *NameTable
+          r12 second0 : **u8
           r13 name : reads *u8
           rax s : i64
           rcx slots : *i32
 
     preserve rbx, r12, r13 {
-        mov t, t0
-        mov arr, arr0
-        mov nm, name
-        add t0.n_own, n                # of both lists
+        mov table, table0
+        mov second, second0
+        mov wanted, name
+        add table0.n_own, n                # of both lists
         if name = 0 {
             mov -1, place
             return
         }
-        if t0.slots = 0 {
-            preserve rdx, r8-r10 { call fill_names(t0, arr0, n) }
+        if table0.slots = 0 {
+            preserve rdx, r8-r10 { call fill_names(table0, second0, n) }
         }
-        if n != t0.count { trap }      # a list has changed since
-        mov name_slot(t0, arr0, name), s
-        mov t0.slots, slots
+        if n != table0.count { trap }      # a list has changed since
+        mov name_slot(table0, second0, name), s
+        mov table0.slots, slots
         mov slots[s], place
         dec place
     }
@@ -5403,57 +5403,57 @@ function name_place {
 
 function find_const {
     regs rbx prog : *Prog
-          r12 arr : **u8
-          r13 t : *NameTable
-          rax k : i64
+          r12 imported : **u8
+          r13 table : *NameTable
+          rax index : i64
           rcx raw : *u8
 
     preserve rbx, r12, r13 {
         mov p, prog
-        lea prog.names_c, t
-        mov prog.imp_c, arr
-        mov name_place(t, arr, prog.n_imp_c, nm), k
-        if k < 0 {
-            mov 0, ent
+        lea prog.names_c, table
+        mov prog.imp_c, imported
+        mov name_place(table, imported, prog.n_imp_c, name), index
+        if index < 0 {
+            mov 0, entry
             return
         }
-        if k < t.n_own {
-            imul t.wide, k
-            mov t.own, raw
-            add k, raw
+        if index < table.n_own {
+            imul table.wide, index
+            mov table.own, raw
+            add index, raw
         } else {
-            sub t.n_own, k
-            mov arr[k], raw
+            sub table.n_own, index
+            mov imported[index], raw
         }
-        mov raw as *ConstEntry, ent
+        mov raw as *ConstEntry, entry
     }
 }
 
 function find_shape {
     regs rbx prog : *Prog
-          r12 arr : **u8
-          r13 t : *NameTable
-          rax k : i64
+          r12 imported : **u8
+          r13 table : *NameTable
+          rax index : i64
           rcx raw : *u8
 
     preserve rbx, r12, r13 {
         mov p, prog
-        lea prog.names_s, t
-        mov prog.imp_s, arr
-        mov name_place(t, arr, prog.n_imp_s, nm), k
-        if k < 0 {
-            mov 0, ent
+        lea prog.names_s, table
+        mov prog.imp_s, imported
+        mov name_place(table, imported, prog.n_imp_s, name), index
+        if index < 0 {
+            mov 0, entry
             return
         }
-        if k < t.n_own {
-            imul t.wide, k
-            mov t.own, raw
-            add k, raw
+        if index < table.n_own {
+            imul table.wide, index
+            mov table.own, raw
+            add index, raw
         } else {
-            sub t.n_own, k
-            mov arr[k], raw
+            sub table.n_own, index
+            mov imported[index], raw
         }
-        mov raw as *StructDef, ent
+        mov raw as *StructDef, entry
     }
 }
 
@@ -5475,57 +5475,57 @@ function type_shape {
 
 function find_var {
     regs rbx prog : *Prog
-          r12 arr : **u8
-          r13 t : *NameTable
-          rax k : i64
+          r12 imported : **u8
+          r13 table : *NameTable
+          rax index : i64
           rcx raw : *u8
 
     preserve rbx, r12, r13 {
         mov p, prog
-        lea prog.names_d, t
-        mov prog.imp_d, arr
-        mov name_place(t, arr, prog.n_imp_d, nm), k
-        if k < 0 {
-            mov 0, ent
+        lea prog.names_d, table
+        mov prog.imp_d, imported
+        mov name_place(table, imported, prog.n_imp_d, name), index
+        if index < 0 {
+            mov 0, entry
             return
         }
-        if k < t.n_own {
-            imul t.wide, k
-            mov t.own, raw
-            add k, raw
+        if index < table.n_own {
+            imul table.wide, index
+            mov table.own, raw
+            add index, raw
         } else {
-            sub t.n_own, k
-            mov arr[k], raw
+            sub table.n_own, index
+            mov imported[index], raw
         }
-        mov raw as *DataEntry, ent
+        mov raw as *DataEntry, entry
     }
 }
 
 function find_memo {
     regs rbx prog : *Prog
-          r12 arr : **u8
-          r13 t : *NameTable
-          rax k : i64
+          r12 imported : **u8
+          r13 table : *NameTable
+          rax index : i64
           rcx raw : *u8
 
     preserve rbx, r12, r13 {
         mov p, prog
-        lea prog.names_b, t
-        mov prog.imp_b, arr
-        mov name_place(t, arr, prog.n_imp_b, nm), k
-        if k < 0 {
-            mov 0, ent
+        lea prog.names_b, table
+        mov prog.imp_b, imported
+        mov name_place(table, imported, prog.n_imp_b, name), index
+        if index < 0 {
+            mov 0, entry
             return
         }
-        if k < t.n_own {
-            imul t.wide, k
-            mov t.own, raw
-            add k, raw
+        if index < table.n_own {
+            imul table.wide, index
+            mov table.own, raw
+            add index, raw
         } else {
-            sub t.n_own, k
-            mov arr[k], raw
+            sub table.n_own, index
+            mov imported[index], raw
         }
-        mov raw as *BufEntry, ent
+        mov raw as *BufEntry, entry
     }
 }
 
@@ -7940,10 +7940,10 @@ function check_globals {
           r12 base : *ConstEntry
           r13 i : i64
           r14 j : i64
-          r15 nm : reads *u8
+          r15 name : reads *u8
           rbp cur : *ConstEntry
-          rdi t : *NameTable
-          rsi arr : **u8
+          rdi table : *NameTable
+          rsi imported : **u8
     stack path0 : *u8
           n : i64
           line : i64
@@ -7964,17 +7964,17 @@ function check_globals {
             cmp n, i
             jge break
             lea base[i], cur
-            mov cur.name, nm
+            mov cur.name, name
             mov cur.line, line
-            call keep_reserved(path0, line, nm)
-            mov find_decl(prog, nm), dc
+            call keep_reserved(path0, line, name)
+            mov find_decl(prog, name), dc
             if dc != 0 {
                 inc i
                 continue
             }
-            lea prog.names_c, t
-            mov prog.imp_c, arr
-            mov name_place(t, arr, prog.n_imp_c, nm), j
+            lea prog.names_c, table
+            mov prog.imp_c, imported
+            mov name_place(table, imported, prog.n_imp_c, name), j
             if j < i {
                 lea base[j], cur
                 mov cur.line, first via rax
@@ -7984,10 +7984,10 @@ function check_globals {
                 }
                 if cross = 1 {
                     mov show_path(syscall_file), where
-                    call eprint(path0, ":", first, ": error: ", nm, " is already declared, in ", where, " on line ", line, "\n    The system call declarations come with every program, and their names are taken.  Give yours another name.\n")
+                    call eprint(path0, ":", first, ": error: ", name, " is already declared, in ", where, " on line ", line, "\n    The system call declarations come with every program, and their names are taken.  Give yours another name.\n")
                     call leave(1)
                 }
-                call already_line(path0, line, nm, first)
+                call already_line(path0, line, name, first)
             }
             inc i
         }
@@ -8744,15 +8744,15 @@ function check_decl {
 function body_place {
     regs rbx prog : *Prog
           r12 name : reads *u8
-          rdi t : *NameTable
-          rsi arr : **u8
+          rdi table : *NameTable
+          rsi second : **u8
 
     preserve rbx, r12 {
         mov p, prog
-        mov nm, name
-        lea prog.names_h, t
-        mov prog.body as **u8, arr
-        mov name_place(t, arr, prog.n_body, name), place
+        mov wanted, name
+        lea prog.names_h, table
+        mov prog.body as **u8, second
+        mov name_place(table, second, prog.n_body, name), place
     }
 }
 
@@ -8764,7 +8764,7 @@ function check_bodies {
           r15 j : i64
           rbp fn : *FuncDef
     stack n : i64
-          nm : reads *u8
+          name : reads *u8
           line : i64
           y : i64
           dc : *Decl
@@ -8780,31 +8780,31 @@ function check_bodies {
             cmp n, i
             jge break
             mov bodies[i], fn
-            mov fn.name, nm
+            mov fn.name, name
             mov fn.line, line
-            mov find_decl(prog, nm), dc
+            mov find_decl(prog, name), dc
             mov hit_lib, libn via rax
             if dc != 0 {
                 if libn != 0 {
-                    call eprint(path0, ":", line, ": error: ", nm, " is a public function of the ", libn, " library\n    Give your function another name.\n")
+                    call eprint(path0, ":", line, ": error: ", name, " is a public function of the ", libn, " library\n    Give your function another name.\n")
                     call leave(1)
                 }
             }
             if dc != 0 {
                 mov dc.is_c, y via rax
                 if y != 0 {
-                    call eprint(path0, ":", line, ": error: ", nm, " is a C function, so it has no body here\n    Its code is in the C library.  Remove this body.\n")
+                    call eprint(path0, ":", line, ": error: ", name, " is a C function, so it has no body here\n    Its code is in the C library.  Remove this body.\n")
                     call leave(1)
                 }
             }
-            mov body_place(prog, nm), j
+            mov body_place(prog, name), j
             if j < i {
                 mov bodies[j], fn
-                call eprint(path0, ":", line, ": error: function ", nm, " already has a body, on line ", fn.line, "\n    Remove one of them.\n")
+                call eprint(path0, ":", line, ": error: function ", name, " already has a body, on line ", fn.line, "\n    Remove one of them.\n")
                 call leave(1)
             }
             if dc = 0 {
-                call eprint(path0, ":", line, ": error: ", nm, " is not declared\n    Declare it in the functions section first, such as: ", nm, "()\n")
+                call eprint(path0, ":", line, ": error: ", name, " is not declared\n    Declare it in the functions section first, such as: ", name, "()\n")
                 call leave(1)
             }
             inc i
@@ -8819,12 +8819,12 @@ function check_functions {
           r14 i : i64
           r15 j : i64
           rbp dc : *Decl
-          rdi t : *NameTable
-          rsi arr : **u8
+          rdi table : *NameTable
+          rsi imported : **u8
     stack n : i64
           line : i64
           y : i64
-          nm : reads *u8
+          name : reads *u8
           libn : *u8
 
     preserve rbx, rbp, r12-r15 {
@@ -8872,14 +8872,14 @@ function check_functions {
             cmp n, i
             jge break
             lea base[i], dc
-            mov dc.name, nm
+            mov dc.name, name
             mov dc.line, line
-            lea prog.names_f, t
-            mov prog.imp_f, arr
-            mov name_place(t, arr, prog.n_imp_f, nm), j
+            lea prog.names_f, table
+            mov prog.imp_f, imported
+            mov name_place(table, imported, prog.n_imp_f, name), j
             if j < i {
                 lea base[j], dc
-                call eprint(path0, ":", line, ": error: ", nm, " is already declared, on line ", dc.line, "\n    Remove this line.\n")
+                call eprint(path0, ":", line, ": error: ", name, " is already declared, on line ", dc.line, "\n    Remove this line.\n")
                 call leave(1)
             }
             inc i
@@ -8930,18 +8930,18 @@ function check_functions {
                 inc i
                 continue
             }
-            mov dc.name, nm
-            if body_place(prog, nm) >= 0 {
+            mov dc.name, name
+            if body_place(prog, name) >= 0 {
                 inc i
                 continue
             }
             mov dc.line, line
-            mov eq(nm, "start"), y
+            mov eq(name, "start"), y
             if y = 1 {
                 call eprint(path0, ":", line, ": error: start has no body\n    Add it to the code section:\n    function start {\n        call exit(0)\n    }\n")
                 call leave(1)
             }
-            call eprint(path0, ":", line, ": error: ", nm, " has no body\n    Add it to the code section:\n    function ", nm, " {\n        ...\n    }\n")
+            call eprint(path0, ":", line, ": error: ", name, " has no body\n    Add it to the code section:\n    function ", name, " {\n        ...\n    }\n")
             call leave(1)
         }
         mov prog.n_declaration, n
