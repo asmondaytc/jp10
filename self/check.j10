@@ -1157,6 +1157,9 @@ functions
     find_shape(rdi p: *Prog, rsi nm: reads *u8)
         returns rax ent: *StructDef
         changes rcx, rdx, rsi, rdi, r11
+    type_shape(rdi p: *Prog, rsi ty: *Type)
+        returns rax ent: *StructDef
+        changes rcx, rdx, rsi, rdi, r11
     find_var(rdi p: *Prog, rsi nm: reads *u8)
         returns rax ent: *DataEntry
         changes rcx, rdx, rsi, rdi, r11
@@ -5454,6 +5457,22 @@ function find_shape {
     }
 }
 
+# The struct of a type: the one its own file means by the name.  So it is looked up
+# once, in the file that declares the type, and a file that comes to it through a field
+# may have no struct of that name, or another one.
+function type_shape {
+    regs rbx ty0 : *Type
+
+    preserve rbx {
+        mov ty, ty0
+        mov ty0.shape, ent
+        if ent != 0 { return }
+        if ty0.sname = 0 { return }
+        mov find_shape(p, ty0.sname), ent
+        mov ent, ty0.shape
+    }
+}
+
 function find_var {
     regs rbx prog : *Prog
           r12 name : reads *u8
@@ -6061,8 +6080,7 @@ function type_align {
           r14 inner : *Type
           r15 shape : *StructDef
           rbp bits : i64
-    stack nm : reads *u8
-          rem : i64
+    stack rem : i64
 
     preserve rbx, rbp, r12-r15 {
         mov p, prog
@@ -6078,8 +6096,7 @@ function type_align {
             return
         }
         if k = 's' {
-            mov ty0.sname, nm
-            mov find_shape(prog, nm), shape
+            mov type_shape(prog, ty0), shape
             mov 1, n
             if shape != 0 { mov shape.align, n }
             return
@@ -6096,8 +6113,7 @@ function type_size {
           r14 inner : *Type
           r15 shape : *StructDef
           rbp elem : i64
-    stack nm : reads *u8
-          cnt : i64
+    stack cnt : i64
           rem : i64
 
     preserve rbx, rbp, r12-r15 {
@@ -6117,8 +6133,7 @@ function type_size {
             return
         }
         if k = 's' {
-            mov ty0.sname, nm
-            mov find_shape(prog, nm), shape
+            mov type_shape(prog, ty0), shape
             mov 0, n
             if shape != 0 { mov shape.size, n }
             return
@@ -6992,7 +7007,7 @@ function check_fields {
         mov at, at0
         mov prog.path, path0
         mov ty.sname, sname via rax
-        mov find_shape(prog, sname), shape
+        mov type_shape(prog, ty), shape
         mov shape.fields, f
         mov f.name, first via rax
         mov v0.line, line via rax
@@ -7634,7 +7649,7 @@ function resolve_type {
         }
         if k = 's' {
             mov ty0.sname, nm
-            mov find_shape(prog, nm), shape
+            mov type_shape(prog, ty0), shape
             if shape = 0 {
                 mov ty0.line, line
                 call eprint(path0, ":", line, ": error: ", nm, " is not a type\n    Types are i8 ... i64, u8 ... u64, pointers, arrays, and the structs in the struct section.\n")
@@ -10868,7 +10883,7 @@ function step {
                     call leave(1)
                 }
                 mov t.sname, sname via rax
-                mov find_shape(prog, sname), sh
+                mov type_shape(prog, t), sh
                 if sh != 0 { call layout_struct(prog, sh) }
                 mov 0, found
                 mov 0, off
@@ -14399,6 +14414,8 @@ function same_type {
           rb : i64
           ca : i64
           cb : i64
+          sa : *StructDef
+          sb : *StructDef
 
     preserve rbx, r12-r15 {
         mov a, a0
@@ -14457,6 +14474,13 @@ function same_type {
             return
         }
         if k = 's' {
+            mov a0.shape, sa
+            mov b0.shape, sb
+            if sa != 0 && sb != 0 {        # two structs may have one name, in two files
+                if sa = sb { mov 1, ans }
+                mov ans, yes
+                return
+            }
             mov a0.sname, na
             if na = 0 { lea t_empty, na }
             mov b0.sname, nb
@@ -19646,7 +19670,6 @@ function private_shape {
           r12 ty0 : *Type
           r13 k : i64
           r14 sh : *StructDef
-          r15 nm : reads *u8
 
     preserve rbx, r12-r15 {
         mov p, prog
@@ -19655,9 +19678,7 @@ function private_shape {
             if ty0 = 0 { break }
             mov ty0.letter, k
             if k = 's' {
-                mov ty0.sname, nm
-                if nm = 0 { lea t_empty, nm }
-                mov find_shape(prog, nm), sh
+                mov type_shape(prog, ty0), sh
                 if sh != 0 {
                     mov sh.is_public, k
                     if k = 0 {
@@ -38504,7 +38525,7 @@ function start_walk {
             return
         }
         if ty0.letter = 's' {
-            mov find_shape(p0, ty0.sname), shape
+            mov type_shape(p0, ty0), shape
             mov 0, i
             loop {
                 cmp shape.nfields, i

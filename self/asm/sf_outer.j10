@@ -1,0 +1,13 @@
+library sf_outer
+use sf_inner
+
+struct  public Out { a: i64, in: In, many: In[2], to: *In }
+
+functions
+    public in_of(rdi o: *Out)
+        returns rax *In
+    public set_in(rdi i: *In)
+
+code
+function in_of { return o.to }
+function set_in { mov 5, i.q }

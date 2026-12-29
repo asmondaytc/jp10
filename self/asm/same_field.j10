@@ -1,0 +1,28 @@
+# A field whose type is a struct of a library that the file with the field in its code
+# does not use, and where that file has another struct of the same name.
+program same_field
+use sf_inner
+use sf_outer
+use sf_user
+use print
+
+buffers o : Out
+
+functions
+    start()
+
+code
+function start {
+    regs  rdi r : *Out
+          rbx n : i64
+          rdi i : *In
+
+    lea o, r
+    mov use_both(r, 7), n
+    call print(n, " ", o.many[1].q, " ", o.in.r[2], "\n")
+    lea o.in, i
+    mov i, o.to
+    call set_in(i)
+    call print(o.in.q, " ", sizeof(Out), " ", offsetof(Out, many), "\n")
+    call exit(0)
+}

@@ -1,0 +1,6 @@
+# The struct In of this file, which self/asm/same_field.j10 comes to through a field.
+library sf_inner
+
+const   public DEEP = 3
+
+struct  public In { p: *u8, q: i64, r: i32[DEEP] }

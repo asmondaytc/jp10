@@ -1,0 +1,15 @@
+# Two structs named In: the one of this file is not the one that in_of gives.
+library same_field_bad
+use sf_outer
+
+struct  In { q: i64 }
+
+functions
+    public f(rbx o: *Out)
+        changes rax, rdi
+
+code
+function f {
+    regs  rdi i : *In
+    mov in_of(o), i
+}

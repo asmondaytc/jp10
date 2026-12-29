@@ -109,6 +109,7 @@ struct  public Expr {
             letter: i64
             ro: i64
             count: i64                   # filled by the checker for an array
+            shape: *StructDef            # filled by the checker for a struct
         }
         public Access {
             is_index: i64

@@ -1,0 +1,33 @@
+# A struct In of its own, and it does not use sf_inner.
+library sf_user
+use sf_outer
+
+struct  In { q: i64, z: i64[5], p: *u8, r: i8 }
+        Holds { x: In, o: Out }
+
+data    out : Out = { a = 1, in = { q = 2, r = { 1, 2, 3 } } }
+        own : In = { q = 3, z = { 1, 2, 3, 4, 5 } }
+
+buffers mine : Holds
+        some : Out[3]
+
+functions
+    public use_both(rdi o: *Out, rsi n: i64)
+        returns rax i64
+        changes rdx, rdi, mine, some, out, own
+
+code
+function use_both {
+    regs  rdx t : *In
+    mov n, o.in.q
+    mov n, mine.o.in.q
+    mov n, mine.x.q
+    mov n, o.many[1].q
+    mov 4, o.in.r[2]
+    mov 4, own.r
+    mov n, some[2].in.q
+    mov n, out.many[0].q
+    lea own, t
+    mov n, t.q
+    return o.in.q
+}
