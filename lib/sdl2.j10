@@ -1,7 +1,7 @@
 #############################################################
 ##  sdl2.j10: written by jp10 header from SDL2/SDL.h
 #############################################################
-# Made from: sdl2 2.32.74
+# Made from: sdl2 2.32.76
 # Made by: jp10 header sdl2 SDL2/SDL.h sdl2
 # Do not change this file: jp10 header --again FILE makes it again,
 # for the version installed.  Lines written by hand go in a second
@@ -309,8 +309,8 @@ const   public SIZEOF_VOIDP = 8
         public SDL_WINDOW_LACKS_SHAPE = -3
         public SDL_MAJOR_VERSION = 2
         public SDL_MINOR_VERSION = 32
-        public SDL_PATCHLEVEL = 74
-        public SDL_COMPILEDVERSION = 5274
+        public SDL_PATCHLEVEL = 76
+        public SDL_COMPILEDVERSION = 5276
         public SDL_INIT_TIMER = 0x1
         public SDL_INIT_AUDIO = 0x10
         public SDL_INIT_VIDEO = 0x20

@@ -1,6 +1,6 @@
 # self/check without C
 
-A design paper for 2.0, of December 25, 2026, brought up to date on December 26, after `ask` and the failed writes were built, and again on that day after four reviews. All of it is built but "The 2.0 switch", of December 28. What it says of “today” is how things were before. The last section has what Ted decided.
+A design paper for 2.0, of December 25, 2026, brought up to date on December 26, after `ask` and the failed writes were built, and again on that day after four reviews. All of it is built, also "The 2.0 switch", of December 28. What it says of “today” is how things were before. The last section has what Ted decided.
 
 Decided already: `self/check` stops using C before 2.0 is released. To consider: a guardian, a parent that blocks the signals, waits, and removes the work folder however the child that does the work has ended. **It is what this paper proposes,** and it was tried: see "The trial".
 
@@ -563,7 +563,7 @@ All six steps are done. They came after `ask`, and before the instruction table 
 
 ## The 2.0 switch
 
-Decided by Ted on December 28, 2026. It is being built, in the order at the end.
+Decided by Ted on December 28, 2026, and built that day, in the order at the end.
 
 **From 2.0, `jp10` is the translator written in JP10,** `self/check`. The one in C is installed beside it as `jp10-seed`. It is there to build `self/check`, and for nothing else. The gate goes on comparing the two.
 
@@ -615,7 +615,7 @@ A tag, and a release on GitHub with three files:
 2. The one file of allowed differences, and the gate that reads it. No output changes. **Done.**
 3. The names, the version, `learn`, `make install`, and the tests and documents that name them. This is the commit after which `jp10` is `self/check`. **Done.**
 4. The script that packs the release, tried from its tarballs alone, with nothing of the project beside them. **Done.**
-5. The gate, `broken.sh` and a full `make test`, on the last commit. Then a report, and the push, the tag and the release on GitHub, each at a word of Ted's.
+5. The gate, `broken.sh` and a full `make test`, on the last commit. Then a report, and the push, the tag and the release on GitHub, each at a word of Ted's. **Done:** `v2.0` is `e9091e2`.
 
 ## Decided by Ted
 
