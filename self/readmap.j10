@@ -1,7 +1,7 @@
 ######################################################################
 ##  readmap.j10: the line map of a program, read, for jp10 time
 ######################################################################
-# self/LINEMAP.md says what is in a map, and docs/papers/profiler.md what for.
+# docs/papers/linemap.md says what is in a map, and docs/papers/profiler.md what for.
 #
 # read_map reads one, and line_of, func_of and loop_of find an address in it, by
 # halves.  count_at counts a sample for all three.  A loop's count is its own until

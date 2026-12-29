@@ -6,7 +6,7 @@
 # What was read is written again, and is the same to the byte.  Each address of the map of
 # self/check is found by halves, and compared with a picture made without any search: each
 # range painted over its own addresses, one after another.  Then maps that are none: cut
-# off after each byte, each byte changed, and each rule of self/LINEMAP.md broken once.
+# off after each byte, each byte changed, and each rule of docs/papers/linemap.md broken once.
 # self/broken.sh gives a TRANSLATOR to try: the libraries beside it are tested.
 
 cd "$(dirname "$0")/.." || exit 2

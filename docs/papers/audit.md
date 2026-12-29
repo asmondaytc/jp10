@@ -169,7 +169,7 @@ The paper on `ask` runs `jp10 upgrade` on the files of `self/`, in a commit of i
 
 A struct is right where two lists have to be changed together. A list with one column has nothing to gain.
 
-**The jump phrases,** left for the audit by `SLICE3.md`. `jump_condition` in `check.j10` is 284 lines. It writes for `jp10 regs` what a jump means: `n is less than 5`, `n has none of the bits of 5`. Each phrase is three lines of code: which jump, which words, `return`.
+**The jump phrases,** left for the audit by slice 3. `jump_condition` in `check.j10` is 284 lines. It writes for `jp10 regs` what a jump means: `n is less than 5`, `n has none of the bits of 5`. Each phrase is three lines of code: which jump, which words, `return`.
 
 ```
 struct  Phrase { before: reads *u8, between: reads *u8, after: reads *u8 }
@@ -182,7 +182,7 @@ data    after_cmp : Phrase[16] = {
 - One list for each way the flags were set: by a compare, by `test`, by a result, by `fit`, and the overflow and the "not a number" of any. A jump's `same` is the place in it, so `je` and `jz` have one row.
 - **A place that no program reaches** has a row of zeros, and a `trap` for it.
 - What stays code is which list it is, and the two texts for `jp` where both values are one.
-- `SLICE3.md` has two more: the scan for `via` (66 words), and `has_jump` (68). The table itself saves 587 of its words.
+- Slice 3 left two more: the scan for `via` (66 words), and `has_jump` (68). The table itself saves 587 of its words.
 - **`src/` has the same phrases as code,** and keeps them. So the two stay independent, as with the instruction table.
 
 **Proof:** `regs` on the programs of `self/grid.sh`, every instruction with every jump, against `./jp10`; and a copy for each row with one word changed, which has to be caught.

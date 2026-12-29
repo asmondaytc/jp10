@@ -8,27 +8,32 @@ Approved by Ted on December 24, 2026. It is in C on main, in `f3ac36d`, `eacf0bf
 
 One entry to a line. Fields have one space between. The first word says what the entry is. A name or a path is the last field and goes on to the end of the line, so it may have spaces.
 
+This is the whole map of `tests/sum.j10`:
+
 ```
 jplmap 1
-id 78ba684a06f8aba6d1e30e7fc02cbe7b7dfc731f
+id a0fbc8d9fc8acc41ce7f4a29b6f2c9557e88093f
 build plain
-file 1 394 6c0c89d3b1937034 sum.j10
-file 2 38690 97f2b79fa8a61d07 /home/ted/development/jp10-self/lib/print.j10
-func 401000 40100e 1 11 17 total
-func 40100e 401047 1 19 30 start
-func 401047 40105c 2 172 178 print_text
-...
-loop 401005 40100d 1 13 16 total_loop1
-loop 401013 40103b 1 24 28 start_loop1 rounds
-line 401000 401005 1 12
-line 401005 401008 1 14
-line 401008 40100b 1 15
-line 40100b 40100d 1 16
-line 40100d 40100e 1 17
-line 40100e 401013 1 23
-line 401013 40101d 1 25
-...
-end 132
+file 1 365 74135985782b0bf2 sum.j10
+func 401000 40103b 1 10 23 start
+loop 401006 401016 1 14 18 start_loop1
+line 401000 401006 1 13
+line 401006 40100d 1 15
+line 40100d 401010 1 16
+line 401010 401014 1 17
+line 401014 401016 1 18
+line 401016 401021 1 20
+line 401021 40102f 1 21
+line 40102f 40103b 1 22
+end 11
+```
+
+`tests/map/loops.j10` also has a library and loops with names of their own. Some of its lines:
+
+```
+file 2 40547 bc6e56a88d98865a /home/me/jp10/lib/print.j10
+func 4010a4 4010b9 2 221 227 print_text
+loop 401005 401027 1 20 33 count_loop1 outer
 ```
 
 | Entry | Fields |
@@ -56,7 +61,7 @@ end 132
 
 `ld --build-id=sha1`, and `gcc -Wl,--build-id=sha1` for a program that uses C: gcc has it on in some systems and not in others. The translator reads the ID back from the program and writes it in the map. A profiler compares the two, and refuses a map that is of another program.
 
-Measured on `sum`: 80 bytes more, and no address moves. The same source, built twice in the same folder, has the same ID. In another folder it has another one, since the folder is in the debug information.
+Measured on `sum`: 88 bytes more, and no address moves. The same source, built twice in the same folder, has the same ID. In another folder it has another one, since the folder is in the debug information.
 
 The ID is of the program, and the checksums are of the source. Changing a word in a comment gives a program with the same ID. The checksum is what shows it.
 
@@ -130,15 +135,18 @@ A section directive inside a `.macro` or `.rept` is passed over: it comes and go
 
 They write a map like any other, and `build` says which they are. Profiling one measures the tests too, so a profiler should say so.
 
-With `--check` a test that fails goes to code after the function. It has the line it tests, so the line has two ranges:
+With `--check` a test that fails goes to code after the function. It has the line it tests, so the line has two ranges, as 15 and 16 of `tests/sum.j10` do:
 
 ```
-line 401005 40100a 1 14
-line 40100a 40100f 1 15
-line 40100f 401011 1 16
-line 401011 401012 1 17
-line 401012 401025 1 14
-line 401025 401038 1 15
+line 401006 40100f 1 15
+line 40100f 401014 1 16
+line 401014 401018 1 17
+line 401018 40101a 1 18
+line 40101a 401025 1 20
+line 401025 401033 1 21
+line 401033 40103f 1 22
+line 40103f 40104f 1 15
+line 40104f 40105f 1 16
 ```
 
 The routine they all go to has no line. It is a function of file 0, `func ... ... 0 0 0 jp10.check_fail`, and has no `line` entries.
@@ -160,7 +168,7 @@ A test build's own code counts for the line it stands at, as in the debug inform
   - The old program and its map are removed together, just before `ld` starts, or `gcc` for a program that uses C. The program goes first, as a map alone does no harm.
   - From there until the new map is in its place, whatever stops the build leaves neither, also when `ld` had already written the program: it fails, is missing or is killed, a signal stops `jp10`, or the map cannot be made.
 - The new one is written beside it under another name, `sum.jplmap.XXXXXX`, and then renamed. Its permissions are those of any new file.
-- There is no option to leave it out. `self/check`'s is 1 MB, for a program of 0.7 MB and 1 MB of source. `sum`'s is 3 KB.
+- There is no option to leave it out. On December 29, 2026 `self/check`'s is 1.2 MB, for a program of 0.8 MB and 2.2 MB of source with its libraries. `sum`'s is 372 bytes.
 
 ## The messages
 
@@ -198,11 +206,11 @@ The same message has the path of the `.o` or the program, and one of these, for 
 ## How the gate proves the two are the same
 
 1. **The same bytes.** `self/atest.sh` builds every program with both translators, plain, with `--check`, in the test build, and with `--check` in the test build. It compares the `.s`, the program and the map, byte for byte. Both build in the same folder under the same name, so the ID is the same too, or something is wrong.
-2. **The right bytes.** Two translators can agree and both be wrong. `tests/mapcheck.sh` compares a map with tools that know nothing of it: lines with `objdump --dwarf=decodedline`, functions with `nm -S`, loops with the labels of `as --keep-locals`, the ID with `readelf -n`, and checksums with the XXH64 in C of `tests/tools/hashagree`. It also looks at the order, that no two ranges share an address, and that a function's lines cover it. It runs in `make check` for `./jp10`, and in the gate for `self/check`, there on a few programs: point 1 has the rest.
+2. **The right bytes.** Two translators can agree and both be wrong. `tests/mapcheck.sh` compares a map with tools that know nothing of it: lines with `objdump --dwarf=decodedline`, functions with `nm -S`, loops with the labels of `as --keep-locals`, the ID with `readelf -n`, and checksums with the XXH64 in C of `tests/tools/hashagree`. It also looks at the order, that no two ranges share an address, and that a function's lines cover it. It runs in `make check` and `make test` on `./jp10`, which is `self/check` since 2.0, `make test` with many more programs. The gate runs it on `self/check` too, on a few programs, and point 1 holds the map of `./jp10-seed` to the same bytes.
 3. **When it goes wrong.** A map written by hand, a folder that cannot be written to, a failing `as` and `ld`, a signal, and an `asm` block that changes section: the same files left, the same message and the same status from both.
 4. **That the tests can fail.** Rows in `self/broken.sh` and `.mut` files in `tests/`: an end one too far, a loop's label for another's, a library's file number, a checksum of one byte less, the ID of the program before.
 
-Point 2 was tried by hand on `sum` and `self/check`: all 34,524 line entries and 1,052 functions agree.
+Point 2 was tried by hand on `self/check` too, on December 29, 2026, in all four builds: its map has 41,685 `line`, 1,364 `func` and 1,075 `loop` entries in the plain build, and all agree. `tests/mapcheck.sh` still ends with a failure there, "the .s without the table still has some of it": the translator has the names of the labels and of the table in texts of its own.
 
 ## Decided by Ted
 

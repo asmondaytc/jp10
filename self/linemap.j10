@@ -1,7 +1,7 @@
 ######################################################################
 ##  linemap.j10: the line map beside a program, for check.j10
 ######################################################################
-# self/LINEMAP.md says what is in it.  The translator does not know an
+# docs/papers/linemap.md says what is in it.  The translator does not know an
 # address: as and ld decide.  So it puts a label at each .loc, and at the end
 # of the .s a table of how far each label is from the first function.  ld
 # leaves the table out.  It is read from the .o, and where start is from the
