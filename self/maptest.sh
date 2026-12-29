@@ -632,12 +632,16 @@ for prog in maps checked; do
     is "$prog: a map by hand, written again" "$(cat "$t/known")" "$("$t/$prog" show "$t/hand")"
     is "$prog: each address of it" "114 addresses, 3 functions, 6 loops, 5 lines" "$("$t/$prog" every "$t/hand")"
     "$t/$prog" cut "$t/hand" > "$t/$prog.cut" 2>&1 &
-    "$t/$prog" spoil "$t/hand" > "$t/$prog.spoil" 2>&1 &
+    { "$t/$prog" spoil "$t/hand" > "$t/$prog.spoil" 2>&1; echo $? > "$t/$prog.end"; } &
 done
 wait
 size=$(($(wc -c < "$t/hand")))
 for prog in maps checked; do
     is "$prog: cut off after each byte" "the whole: 0" "$(cat "$t/$prog.cut")"
+    # (a map that is read wrong can end it with a trap, and then it has counted nothing)
+    status=$(cat "$t/$prog.end")
+    is "$prog: it comes to its end with each byte changed" 0 "$status"
+    [ "$status" -eq 0 ] || continue
     set -- $(cat "$t/$prog.spoil")
     is "$prog: each byte changed ($*)" "$((size * 6)) yes" "$(($1 + $5)) $([ "$1" -gt 0 ] && [ "$5" -gt "$1" ] && echo yes)"
 done
