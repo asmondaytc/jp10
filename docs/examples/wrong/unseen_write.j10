@@ -6,7 +6,7 @@ data    total : i64 = 0
         where : *i64 = 0
 
 functions
-    keep(rdi p: *i64)
+    keep(rdi place: *i64)
         changes where
     bump()
         uses    where
@@ -15,21 +15,21 @@ functions
 
 code
 function keep {
-    mov p, where
+    mov place, where
 }
 
 function bump {
-    regs  rcx p : *i64
+    regs  rcx place : *i64
 
-    mov where, p
-    add 5, p[0]
+    mov where, place
+    add 5, place[0]
 }
 
 function start {
-    regs  rdi p : *i64
+    regs  rdi place : *i64
 
-    lea total, p
-    call keep(p)
+    lea total, place
+    call keep(place)
     call bump()
     call print(total, "\n")
     call exit(0)

@@ -7,12 +7,12 @@ functions
 
 code
 function start {
-    regs  rax id : i32
+    regs  rax child : i32
 
     call print_text("ready ")
-    mov ask fork(), id
-    if id < 0 { call exit(1) }
-    if id > 0 { mov ask wait4(id, 0, 0, 0), _ }
+    mov ask fork(), child
+    if child < 0 { call exit(1) }
+    if child > 0 { mov ask wait4(child, 0, 0, 0), _ }
     call print_end()                # both write what was held
     call exit(0)
 }

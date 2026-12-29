@@ -4,16 +4,16 @@ use print
 use bitops
 
 struct  Shape { name: reads *u8, area: i64, sides: i32, color: u32 }
-        Key   { sym: u32, mods: u32, does: i64 }
+        Key   { symbol: u32, held: u32, does: i64 }
         Page  { rows: i64, top: i64 }
 
 data    total : i64 = 0
         grid  : i64[3] = { 1, 5, 3 }
         best  : i64[3] = { 1, 9, 9 }
         keys  : Key[3] = {
-            { sym = 's', mods = 4, does = 1 },
-            { sym = 'o', mods = 4, does = 2 },
-            { sym = 'z', mods = 5, does = 3 } }
+            { symbol = 's', held = 4, does = 1 },
+            { symbol = 'o', held = 4, does = 2 },
+            { symbol = 'z', held = 5, does = 3 } }
         worth : i64[10] = { 0, 1, 1, 2, 3, 5, 8, 13, 21, 34 }
 
         calls : i64 = 0
@@ -23,53 +23,53 @@ buffers page  : Page
         shape : Shape
 
 text    hello = "room 42\n"
-        t_one = " file\n"
-        t_many = " files\n"
+        one_file = " file\n"
+        many_files = " files\n"
 
 functions
-    triple(rdi n: i64)
+    triple(rdi number: i64)
         returns rax i64
         changes rcx
-    tally(rdi n: i64)
+    tally(rdi number: i64)
         changes total
     greet()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-    sum(rdi n: i64)
+    sum(rdi number: i64)
         returns rax i64
         changes rcx
-    is_digit(rdi c: u8)
+    is_digit(rdi letter: u8)
         returns rax i64
-    digits(rsi p: reads *u8)
+    digits(rsi letters: reads *u8)
         returns rdx found: i64
         changes rax, rcx, rdi
-    scroll(rbx s: *Page)
-    show(rbx s: reads *Page)
+    scroll(rbx view: *Page)
+    show(rbx view: reads *Page)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-    clear(rdi p: *u8, rsi n: i64)
+    clear(rdi place: *u8, rsi count: i64)
         changes rsi
-    first(rdi n: i64)
+    first(rdi number: i64)
         returns rax i64
-    even(rdi n: i64)
-        returns rax i64
-        changes rdi, calls
-    odd(rdi n: i64)
+    even(rdi number: i64)
         returns rax i64
         changes rdi, calls
-    same(rdi a: reads *Page, rsi b: reads *Page)
+    odd(rdi number: i64)
+        returns rax i64
+        changes rdi, calls
+    same(rdi left: reads *Page, rsi right: reads *Page)
         returns rax i64
         changes rcx
     whoami()
         returns rax i32
         changes rcx, r11
         asks    getpid
-    is_small(rdi n: i64)
+    is_small(rdi number: i64)
         returns rax i64
-    both(rdi n: i64)
+    both(rdi number: i64)
         returns rax yes: i64
-    files(rdi n: i64)
+    files(rdi number: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     add_some()
-        returns rax n: i64
+        returns rax added: i64
         uses    some
         changes rcx, rdx
     two_of_us()
@@ -79,15 +79,15 @@ functions
 
 code
 function triple {
-    regs  rcx x : i64
+    regs  rcx product : i64
 
-    mov n, x
-    imul 3, x
-    return x
+    mov number, product
+    imul 3, product
+    return product
 }
 
 function tally {
-    add n, total
+    add number, total
     if total > 100 { mov 0, total }
 }
 
@@ -96,98 +96,98 @@ function greet {
 }
 
 function sum {
-    regs  rbx s : i64
+    regs  rbx tripled : i64
 
     preserve rbx {
-        mov triple(n), s
-        add 1, s
-        return s
+        mov triple(number), tripled
+        add 1, tripled
+        return tripled
     }
 }
 
 function is_digit {
-    if c >= '0' && c <= '9' { return 1 }
+    if letter >= '0' && letter <= '9' { return 1 }
     return 0
 }
 
 function digits {
-    regs  rcx k   : i64
-          rdi c   : u8
-          rax yes : i64
+    regs  rcx i      : i64
+          rdi letter : u8
+          rax yes    : i64
 
-    mov 0, k
+    mov 0, i
     mov 0, found
     loop {
-        mov p[k], c
-        if c = 0 { break }
-        mov is_digit(c), yes        # k, p and found live on
+        mov letters[i], letter
+        if letter = 0 { break }
+        mov is_digit(letter), yes   # i, letters and found live on
         add yes, found
-        inc k
+        inc i
     }
 }
 
 function scroll {
-    inc s.top
+    inc view.top
 }
 
 function show {
-    call print(s.top, " of ", s.rows, "\n")
+    call print(view.top, " of ", view.rows, "\n")
 }
 
 function clear {
     loop {
-        cmp 0, n
+        cmp 0, count
         je break
-        dec n
-        mov 0, p[n]
+        dec count
+        mov 0, place[count]
     }
 }
 
 function first {
-    return n
+    return number
 }
 
 function even {
-    regs  rax x : i64
+    regs  rax answer : i64
 
-    if n = 0 { return 1 }
-    dec n
-    mov odd(n), x
-    return x
+    if number = 0 { return 1 }
+    dec number
+    mov odd(number), answer
+    return answer
 }
 
 function odd {
-    regs  rax x : i64
+    regs  rax answer : i64
 
     inc calls
-    if n = 0 { return 0 }
-    dec n
-    mov even(n), x
-    return x
+    if number = 0 { return 0 }
+    dec number
+    mov even(number), answer
+    return answer
 }
 
 function same {
-    regs  rcx k : i64
+    regs  rcx rows : i64
 
-    mov a.rows, k
-    if k = b.rows { return 1 }
+    mov left.rows, rows
+    if rows = right.rows { return 1 }
     return 0
 }
 
 function whoami {
-    regs  rax id : i32
+    regs  rax pid : i32      # process id
 
-    mov ask getpid(), id
-    return id
+    mov ask getpid(), pid
+    return pid
 }
 
 function is_small {
-    if n < 10 { return 1 }
+    if number < 10 { return 1 }
     return 0
 }
 
 function both {
-    if is_small(n) = 0 {
+    if is_small(number) = 0 {
         mov 0, yes
         return
     }
@@ -197,111 +197,113 @@ function both {
 function files {
     regs  rsi word : reads *u8
 
-    lea t_many, word
-    if n = 1 { lea t_one, word }
-    call print(n, word)
+    lea many_files, word
+    if number = 1 { lea one_file, word }
+    call print(number, word)
 }
 
 function add_some {
-    regs  rcx i : i64
-          rdx x : i64
+    regs  rcx i    : i64
+          rdx item : i64
 
     mov 0, i
-    mov 0, n
+    mov 0, added
     loop {
         cmp 4, i
         jge break
-        mov some[i], x
+        mov some[i], item
         inc i                       # here, and not at the end
-        if x = 0 { continue }
-        add x, n
+        if item = 0 { continue }
+        add item, added
     }
 }
 
 function two_of_us {
-    regs  rax id : i32
+    regs  rax child : i32
 
     call print_text("ready\n")
     call print_end()                # before the fork: nothing is held
-    mov ask fork(), id
-    if id < 0 { call exit(1) }
-    if id = 0 { call exit(0) }
-    mov ask wait4(id, 0, 0, 0), _
+    mov ask fork(), child
+    if child < 0 { call exit(1) }
+    if child = 0 { call exit(0) }
+    mov ask wait4(child, 0, 0, 0), _
 }
 
 function start {
-    regs  rbx s     : *Page
-          rdi spot  : *Page
-          rdi bytes : *u8
-          rsi t     : reads *u8
-          r12 k     : i32
-          r12 j     : i64
-          r13 x     : i64
-          r14 key   : *Key
-          r15 c     : u8
-          rbp bits  : u64
-          rbp n     : i64
+    regs  rbx view    : *Page
+          rdi spot    : *Page
+          rdi bytes   : *u8
+          rsi message : reads *u8
+          r12 i       : i64
+          r12 place   : i64
+          r12 j       : i32
+          r13 result  : i64
+          r13 value   : i64
+          r14 key     : *Key
+          r15 letter  : u8
+          rbp bits    : u64
+          rbp number  : i64
 
-    mov sum(4), x
-    call print(x, "\n")
+    mov sum(4), result
+    call print(result, "\n")
     call tally(3)
     call print(total, "\n")
     call greet()
-    lea hello, t
-    mov digits(t), x
-    call print(x, "\n")
-    mov first(6), x
-    call print(x, "\n")
+    lea hello, message
+    mov digits(message), result
+    call print(result, "\n")
+    mov first(6), result
+    call print(result, "\n")
 
-    lea page, s
-    mov 9, s.rows
-    call scroll(s)
-    call show(s)
+    lea page, view
+    mov 9, view.rows
+    call scroll(view)
+    call show(view)
 
     lea page, spot
     mov spot as *u8, bytes
     call clear(bytes, sizeof(Page))
     call print(page.rows, "\n")
 
-    mov 0, j
+    mov 0, i
     loop {
-        lea keys[j], key
-        if key.sym = 'o' { call print("does ", key.does, "\n") }
-        inc j
-        cmp 3, j
+        lea keys[i], key
+        if key.symbol = 'o' { call print("does ", key.does, "\n") }
+        inc i
+        cmp 3, i
     } jl
 
-    mov '7', c
-    mov 0, x
-    if c >= '0' && c <= '9' { mov worth[c - '0'], x }
-    call print(x, "\n")
+    mov '7', letter
+    mov 0, value
+    if letter >= '0' && letter <= '9' { mov worth[letter - '0'], value }
+    call print(value, "\n")
 
-    mov -5, n
-    cmp 0, n
+    mov -5, number
+    cmp 0, number
     jge { call print("below 0\n") }
 
     mov 40, bits
-    mov 3, j
-    if bit_test(bits, j) = 1 { call print("bit ", j, " is on\n") }
+    mov 3, place
+    if bit_test(bits, place) = 1 { call print("bit ", place, " is on\n") }
 
-    mov 1, k
-    mov grid[k], x
-    if x < best[k] { call print("less\n") }
+    mov 1, j
+    mov grid[j], value
+    if value < best[j] { call print("less\n") }
 
     mov 4, shape.sides
     call print(shape.sides, "\n")
 
-    mov even(5), x
-    call print(x, " ", calls, "\n")
+    mov even(5), result
+    call print(result, " ", calls, "\n")
     if whoami() > 0 { call print("some number\n") }
     lea page, spot
     if same(spot, spot) = 1 { call print("same\n") }
-    mov both(50), x
-    call print(x, "\n")
+    mov both(50), result
+    call print(result, "\n")
     call files(1)
     call files(2)
-    mov add_some(), x
-    call print(x, "\n")
+    mov add_some(), result
+    call print(result, "\n")
     call two_of_us()
     call exit(0)
 }

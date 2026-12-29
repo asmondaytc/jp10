@@ -3,36 +3,36 @@ program return_after
 use print
 
 functions
-    triple(rdi n: i64)
+    triple(rdi number: i64)
         returns rax i64
         changes rcx
-    sum(rdi n: i64)
+    sum(rdi number: i64)
         returns rax i64
         changes rcx
     start()
 
 code
 function triple {
-    regs  rcx x : i64
+    regs  rcx product : i64
 
-    mov n, x
-    imul 3, x
-    return x
+    mov number, product
+    imul 3, product
+    return product
 }
 
 function sum {
-    regs  rbx s : i64
+    regs  rbx tripled : i64
 
     preserve rbx {
-        mov triple(n), s
+        mov triple(number), tripled
     }
-    return s
+    return tripled
 }
 
 function start {
-    regs  rax x : i64
+    regs  rax result : i64
 
-    mov sum(4), x
-    call print(x, "\n")
+    mov sum(4), result
+    call print(result, "\n")
     call exit(0)
 }

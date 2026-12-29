@@ -7,10 +7,10 @@ functions
 
 code
 function start {
-    regs  rbp n : i64
+    regs  rbp number : i64
 
-    mov -5, n
-    test n, n
+    mov -5, number
+    test number, number
     jns { call print("below 0\n") }
     call exit(0)
 }

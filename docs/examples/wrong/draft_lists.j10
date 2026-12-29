@@ -3,24 +3,24 @@ program draft_lists
 use print
 
 functions
-    triple(rdi n: i64)
+    triple(rdi number: i64)
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11
     start()
 
 code
 function triple {
-    regs  rcx x : i64
+    regs  rcx product : i64
 
-    mov n, x
-    imul 3, x
-    return x
+    mov number, product
+    imul 3, product
+    return product
 }
 
 function start {
-    regs  rax x : i64
+    regs  rax result : i64
 
-    mov triple(4), x
-    call print(x, "\n")
+    mov triple(4), result
+    call print(result, "\n")
     call exit(0)
 }

@@ -2,17 +2,17 @@
 program row_argument
 use print
 
-struct  Key  { sym: u32, mods: u32, does: i64 }
-data    keys : Key[2] = { { sym = 's', does = 1 }, { sym = 'o', does = 2 } }
+struct  Key  { symbol: u32, held: u32, does: i64 }
+data    keys : Key[2] = { { symbol = 's', does = 1 }, { symbol = 'o', does = 2 } }
 
 functions
     start()
 
 code
 function start {
-    regs  r12 j : i64
+    regs  r12 i : i64
 
-    mov 1, j
-    call print("does ", keys[j].does, "\n")
+    mov 1, i
+    call print("does ", keys[i].does, "\n")
     call exit(0)
 }
