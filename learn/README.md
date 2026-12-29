@@ -17,7 +17,7 @@ Small C files, each with its JP10 beside it, in this order:
 | 11 | `bits.c` | and, or, xor and shifts, such as counting the bits that are set |
 | 12 | `primes.c` | one file with six functions that call each other |
 
-Until `jp10 learn` exists (part 2), the `.j10` files are written by hand
+The `.j10` files were written by hand, before `jp10 learn` was built,
 from gcc 16.2's output with the options in PLAN.md, chapter 11, "jp10
 learn".  Each is a library, as the C has no `main`, and passes `jp10
 check`.

@@ -16,7 +16,7 @@ jp10 learn FILE.c -- -DDEBUG=1 -Iinclude -std=c99
 
 Everything after `--` goes to gcc, as you would give it to build the file: `-D`, `-I`, `-std`. It goes before learn's own options, so the code is always gcc's `-Og` code, which is the code learn reads; a `-O2` there changes nothing.
 
-- It needs gcc and objdump, which JP10 already needs. It was made with gcc 16.2 and objdump 2.47.50.
+- It needs gcc, which `jp10` itself needs only for C from 2.0 on, and objdump, which comes with `as` and `ld`. It was made with gcc 16.2 and objdump 2.47.50.
 - C that does not compile shows gcc's own messages, and the status is 1.
 - When it refuses a function, it says so at the end, names them, and the status is 1. Everything it did write is still printed.
 - What it prints is a library, `library count` for `count.c`, as the C has no `start`. It passes `jp10 check` with nothing to say.
