@@ -12,10 +12,10 @@ cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
 export TMPDIR="$PWD/self/scratch" LC_ALL=C
 J=$PWD/${1:-self/check}
-C=$PWD/jp10
+C=$PWD/jp10-seed
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
 t=$(mktemp -d "$TMPDIR/a.XXXXXX") || exit 2
@@ -35,11 +35,12 @@ tab=$(printf '\t')
 # The form: a kind that is known, with its fields, and no line twice.
 grep -v '^#' "$allowed_list" > "$t/rows"
 is "the lines have their form" "" "$(awk -F '\t' '
-    BEGIN { want["more"] = 2; want["usage"] = 3; want["words"] = 5; want["less"] = 4 }
+    BEGIN { want["more"] = 2; want["usage"] = 3; want["words"] = 5; want["less"] = 4; want["gone"] = 4 }
     !($1 in want) || NF != want[$1] || seen[$0]++ { print; next }
     { for (k = 1; k <= NF; k++) if ($k == "") { print; next } }' "$t/rows")"
-is "a line of the usage and a message belong to a command that is more" "" \
-    "$(awk -F '\t' '$1 == "more" { more[$2] = 1; next } $1 != "less" && !($2 in more)' "$t/rows" "$t/rows")"
+is "a line belongs to a command that only one of the two has" "" \
+    "$(awk -F '\t' '$1 == "more" { more[$2] = 1; next } $1 == "less" { less[$2] = 1; next }
+        $1 == "gone" ? !($2 in less) && $2 != "seed" : !($2 in more)' "$t/rows" "$t/rows")"
 
 # The usage: each line once here, and not in the C one; without them the two are the same.
 "$C" > "$t/c.out" 2> "$t/c.usage"; cs=$?
@@ -72,6 +73,9 @@ while IFS="$tab" read -r kind name one two three; do
         usage)
             is "the usage here has, once: $one" 1 "$(grep -cxF -- "$one" "$t/j.usage")"
             is "the usage of the C one has not: $one" 0 "$(grep -cxF -- "$one" "$t/c.usage")" ;;
+        gone)
+            is "the usage of the C one has, once: $two" 1 "$(grep -cxF -- "$two" "$t/c.usage")"
+            is "the usage here has not: $two" 0 "$(grep -cxF -- "$two" "$t/j.usage")" ;;
         words)
             # (the arguments are words without spaces in them)
             "$C" $one > "$t/c.out" 2> "$t/c.err"; cs=$?

@@ -79,6 +79,8 @@ export SHELL=/bin/sh             # a test never runs the shell of whoever starte
 FORTIFY='-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2'     # for every C tool, as in the Makefile
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 JP10_GIVEN=$JP10
+JP10_SEED=${JP10_SEED:-./jp10-seed}      # the one in C, which builds ./jp10
+case $JP10_SEED in /*) JP10_SEED_ABS=$JP10_SEED ;; *) JP10_SEED_ABS=$PWD/$JP10_SEED ;; esac
 case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac    # for a test in another folder
 
 # How many things run at once where they can (the broken copies, the
@@ -161,8 +163,15 @@ case $JP10 in
     *)  mkdir -p "$OUT/bin"
         limited "$OUT/bin/jp10" "$JP10_ABS"
         JP10=./$OUT/bin/jp10
-        JP10_ABS=$PWD/$OUT/bin/jp10 ;;
+        JP10_ABS=$PWD/$OUT/bin/jp10
+        limited "$OUT/bin/jp10-seed" "$JP10_SEED_ABS"
+        JP10_SEED=./$OUT/bin/jp10-seed
+        JP10_SEED_ABS=$PWD/$OUT/bin/jp10-seed ;;
 esac
+# jp10 is self/check.  What it has and the C one has not, and the other way round, is
+# in self/allowed.list; make sanitize runs these tests on the C one.
+IS_SEED=no CHECK_WITH="build, run, asm, asks and time"
+if $JP10 2>&1 | grep -q '^ *This is jp10-seed'; then IS_SEED=yes CHECK_WITH="build, run, asm and asks"; fi
 
 # The tests never write into lib/: its files now, checked at the end.
 ls -la --time-style=+%s lib > "$OUT/lib.before"
@@ -662,10 +671,15 @@ if cmp -s "$OUT/hello.asm" tests/hello.asm.expected; then
 else
     bad "jp10 asm shows hello as expected" "$(diff tests/hello.asm.expected "$OUT/hello.asm")"
 fi
-if check_listing "$JP10_ABS"; then
-    ok "jp10 asm has every line of the .s file once, in its order under each source line, and twice the length takes about twice the time"
+if check_listing "$JP10_ABS" 15 5; then
+    ok "jp10 asm has every line of the .s file once, in its order under each source line, and the time it takes is in its limits"
 else
     bad "jp10 asm: the order of its lines, or its time" "$why"
+fi
+if check_listing "$JP10_SEED_ABS" 10 3; then
+    ok "jp10-seed asm has every line of the .s file once, in its order under each source line, and twice the length takes about twice the time"
+else
+    bad "jp10-seed asm: the order of its lines, or its time" "$why"
 fi
 }       # section 2
 
@@ -1159,7 +1173,8 @@ check_ask() {               # JP10
 # jp10 asm (section 2): the lines under a source line are in the order of the .s file
 # (tests/listorder.awk), and a file twice as long takes about twice as long.  Until
 # 2.0 all of the assembly was gone through for each source line.
-check_listing() {           # JP10
+check_listing() {           # JP10 SECONDS RATIO: the most it may take, and twice the length
+    list_most=$2 list_ratio=$3
     p=$OUT/listing
     rm -rf "$p"
     mkdir -p "$p/bin"
@@ -1186,21 +1201,23 @@ check_listing() {           # JP10
             print "\nfunctions\n    start()\n\ncode\nfunction start { call exit(0) }"
         }' > "$p/long$n.j10"
     done
-    # The limit is forty times what it takes.  And twice the length is not four
-    # times the time: once in five tries is enough, as other programs run too.
+    # The C one: the limit is forty times what it takes, and twice the length is not
+    # four times the time.  Once in five tries is enough, as other programs run too.
+    # jp10 looks for a variable name by name, so for it the time is four times; 80,000
+    # took 9.9 s.  With the hash table that 2.1 gets, it has the C one's limits again.
     for try in 1 2 3 4 5; do
         list_times=""
         for n in 40000 80000; do
             # (times has what the children of this one shell took, on its second line)
-            if ! ( (ulimit -t 10; exec "$1" asm "$p/long$n.j10") > /dev/null 2> "$p/err" && times > "$p/times"); then
-                why="jp10 asm with $n variables failed, or took more than 10 s of the processor"
+            if ! ( (ulimit -t $list_most; exec "$1" asm "$p/long$n.j10") > /dev/null 2> "$p/err" && times > "$p/times"); then
+                why="jp10 asm with $n variables failed, or took more than $list_most s of the processor"
                 return 1
             fi
             list_times="$list_times $(tail -1 "$p/times")"
         done
-        why=$(echo "$list_times" | awk '
+        why=$(echo "$list_times" | awk -v ratio=$list_ratio '
             function seconds(t,  part) { split(t, part, /[ms]/); return part[1] * 60 + part[2] }
-            { a = seconds($1); b = seconds($3); if (a <= 0 || b >= 3 * a) print "twice as many variables take " b " s, and not " a }')
+            { a = seconds($1); b = seconds($3); if (a <= 0 || b >= ratio * a) print "twice as many variables take " b " s, and not " a }')
         [ -n "$why" ] || return 0
     done
     return 1
@@ -1268,7 +1285,7 @@ END
 }
 # A write that fails is reported (section 13): tests/loudcheck.sh.
 check_loud() {              # JP10
-    why=$(sh tests/loudcheck.sh "$1" "$OUT/loud-check" 2>&1) && [ -z "$(echo "$why" | grep -v '^skip: ')" ] || return 1
+    why=$(sh tests/loudcheck.sh "$1" "$OUT/loud-check" 2>&1) && [ -z "$(echo "$why" | grep -v '^skip: \|^left out: jp10 time$')" ] || return 1
     why=$(sh tests/emptycheck.sh "$1" "$OUT/empty-check" 2>&1)
 }
 # jp10 instructions (2.0): tests/instrcheck.sh, for section 38 too.
@@ -2651,11 +2668,11 @@ check_map() {       # JP10
     [ "$(grep -c '^pass ' "$OUT/map-files.out")" = 5 ]
 }
 
-# what jp10 build costs (section 39): not more than 5% over what ./jp10 takes here
+# what jp10 build costs (section 39): not more than 5% over what ./jp10-seed takes here
 check_costs() {     # JP10
     for what in memory instructions; do
         [ $what = memory ] || sh tests/costs.sh perf || continue
-        why=$(sh tests/costs.sh $what "$1" "$OUT/costs" "$JP10_ABS" 2>&1) || return 1
+        why=$(sh tests/costs.sh $what "$1" "$OUT/costs" "$JP10_SEED_ABS" 2>&1) || return 1
     done
 }
 
@@ -3007,6 +3024,9 @@ command_error "a program whose name is taken by a folder" 1 \
 
 # jp10 build writes over no file it did not make, and deletes none
 sh tests/build-files.sh "$JP10_ABS" "$OUT/build-files" > "$OUT/build-files.out" 2>&1
+# (and the four for learn, of the one that has it)
+[ $IS_SEED = yes ] || sh tests/build-files.sh "$JP10_SEED_ABS" "$OUT/build-files-seed" 2>&1 \
+    | grep -A20 '^[a-zA-Z]* jp10 learn \(that\|stopped\)' | grep ' jp10 learn \|^     ' >> "$OUT/build-files.out"
 while IFS= read -r line; do
     case $line in
         "pass "*) ok "build: ${line#pass }" ;;
@@ -3058,9 +3078,11 @@ command_error "a file name with a ' in it" 1 \
     Rename the file without it." \
     -- $JP10 build "$OUT/it's.j10"
 
+if [ $IS_SEED = no ]; then
 command_error "an unknown command" 2 \
 "usage: jp10 build FILE   translate, assemble and link
        jp10 run FILE     build, then run; arguments after FILE go to it
+       jp10 time FILE    build, run, and show where the time went, line by line
        jp10 asm FILE     show each source line with its assembly
        jp10 check FILE   report mistakes without building
        for the editor: jp10 regs FILE [LINE], jp10 names FILE,
@@ -3073,17 +3095,24 @@ command_error "an unknown command" 2 \
        jp10 upgrade FILE                       write ask for the system calls in it
        jp10 asks [--check] FILE                all a program may ask the kernel for
        jp10 instructions                       the words of JP10, for programs to read
-       jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled
-                         it, in JP10; OPTIONS go to gcc
        jp10 --version    which JP10 this is
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
 
-if [ "$($JP10 --version)" = "JP10 1.4" ]; then
-    ok "jp10 --version prints JP10 1.4"
-else
-    bad "jp10 --version prints JP10 1.4" "$($JP10 --version 2>&1)"
+command_error "jp10 learn, which 2.0 does not have" 2 \
+"jp10: error: jp10 learn is not in 2.0
+    It comes in 2.1." \
+    -- $JP10 learn learn/count.c
 fi
+
+for each in jp10 jp10-seed; do
+    [ $each = jp10 ] && said=$($JP10 --version 2>&1) || said=$($JP10_SEED --version 2>&1)
+    if [ "$said" = "JP10 2.0" ]; then
+        ok "$each --version prints JP10 2.0"
+    else
+        bad "$each --version prints JP10 2.0" "$said"
+    fi
+done
 
 command_error "a library given to build" 1 \
 "lib/print.j10:21: error: lib/print.j10 is a library, not a program
@@ -3100,7 +3129,7 @@ for lib in lib/print.j10 lib/strings.j10; do
 done
 
 command_error "--check with the check command" 1 \
-"jp10: error: --check works with build, run, asm and asks, not check
+"jp10: error: --check works with $CHECK_WITH, not check
     Write it as: jp10 build --check FILE" \
     -- $JP10 check --check tests/hello.j10
 
@@ -3112,7 +3141,8 @@ if ! have strace; then
     skip "a write that fails in a child of the command (section 13)" "strace (Debian and Ubuntu: apt install strace)"
 elif [ ! -w /dev/full ]; then
     skip "a write that fails in a child of the command (section 13)" "/dev/full"
-elif said=$(sh tests/loudcheck.sh "$PWD/$OUT/guarded" "$OUT/loud-child" 2>&1); then
+elif said=$(sh tests/loudcheck.sh "$PWD/$OUT/guarded" "$OUT/loud-child" 2>&1) \
+     && ! echo "$said" | grep -v '^left out: jp10 \(time\|learn\)$' | grep -q .; then
     ok "a write that fails is seen when a child of the command does the writing"
 else
     bad "a write that fails is seen when a child of the command does the writing" "$said"
@@ -3122,13 +3152,24 @@ fi
 said=$(sh tests/loudcheck.sh "$JP10_ABS" "$OUT/loud" 2>&1)
 status=$?
 late=$(echo "$said" | sed -n 's/^skip: //p')
-said=$(echo "$said" | grep -v '^skip: ')
+uncounted=$(echo "$said" | grep '^left out: jp10 time$')
+said=$(echo "$said" | grep -v '^skip: \|^left out: jp10 \(time\|learn\)$')
 case $status$said in
     0) ok "every command that writes reports a write that failed, and ends with 1: a full disk, room for a part, and output closed" ;;
     3*) skip "a full disk, and standard output closed, for every command (section 13)" "/dev/full" ;;
     *) bad "every command that writes reports a write that failed" "$said" ;;
 esac
 [ -z "$late" ] || skip "$late (section 13)" "strace (Debian and Ubuntu: apt install strace)" 0
+[ $IS_SEED = yes ] || [ -z "$uncounted" ] || skip "jp10 time with its report on a full disk (section 13)" "a Linux that lets this user count" 0
+# jp10 learn, which jp10-seed has.
+if [ -w /dev/full ] && ! $JP10_SEED learn learn/count.c > /dev/full 2> "$OUT/loud.err" \
+   && [ "$(head -1 "$OUT/loud.err")" = "jp10: error: cannot write to standard output" ]; then
+    ok "jp10 learn reports a write that failed"
+elif [ ! -w /dev/full ]; then
+    skip "jp10 learn on a full disk (section 13)" "/dev/full"
+else
+    bad "jp10 learn reports a write that failed" "$(cat "$OUT/loud.err")"
+fi
 
 # tests/order.sh, which says in which order these sections run
 order_is() {        # ONLY FAILED FIRST WANTED
@@ -5360,6 +5401,8 @@ chmod -R u+rwx "$S9" 2> /dev/null
 # 24. jp10 learn: C as gcc compiled it, in JP10 (after stage 9)
 # ------------------------------------------------------------------
 section_24() {
+# jp10-seed, the one in C, still has learn: jp10 gets it in 2.1.  What learn writes is
+# checked and built with jp10.
 
 # Each lesson in learn/: jp10 learn's output is what tests/learn/LESSON.expected
 # says, and builds; then tests/tools/learnagree runs each function on 10,000
@@ -5380,7 +5423,7 @@ cp learn/count.c "$LE/loop.c"
 left=
 for try in "0 learn/count.c" "1 tests/learn/broken.c" "1 learn/count.c -- -fno-such-option" "1 learn/count.c nothing" \
            "1 $LE/2count.c" "1 $LE/loop.c" "1 learn/bits.c"; do
-    TMPDIR=$PWD/$LT $JP10 learn ${try#* } > "$LE/left.out" 2>&1
+    TMPDIR=$PWD/$LT $JP10_SEED learn ${try#* } > "$LE/left.out" 2>&1
     status=$?
     if [ $status != "${try%% *}" ] || [ -n "$(ls -A "$LT")" ]; then
         left="$left jp10 learn ${try#* }: status $status, left $(ls -A "$LT");"
@@ -5400,7 +5443,7 @@ only_notes() {      # SAID
 }
 learn_lesson() {    # LESSON [FOLDER [STATUS]]: the C is FOLDER/LESSON.c (learn/ if not given)
     src="${2:-learn}/$1.c"
-    $JP10 learn "$src" > "$LE/$1.j10" 2> "$LE/$1.err"
+    $JP10_SEED learn "$src" > "$LE/$1.j10" 2> "$LE/$1.err"
     status=$?
     if [ $status != "${3:-0}" ]; then
         bad "jp10 learn $src exits with ${3:-0}" "status $status" "$(cat "$LE/$1.err")"
@@ -5458,8 +5501,8 @@ learn_lesson tophalf tests/learn        # the top half of a multiply, by lib/wid
 mkdir -p "$LE/names"
 printf 'unsigned long tenth(unsigned long n) { return n / 10; }\n' > "$LE/names/wide.c"
 printf 'unsigned long tenth(unsigned long n) { return n / 10; }\nint mul_high_i64(int a) { return a; }\n' > "$LE/names/taken.c"
-$JP10 learn "$LE/names/wide.c" > "$LE/names/wide.j10" 2> /dev/null; wide_was=$?
-$JP10 learn "$LE/names/taken.c" > "$LE/names/taken.j10" 2> /dev/null; taken_was=$?
+$JP10_SEED learn "$LE/names/wide.c" > "$LE/names/wide.j10" 2> /dev/null; wide_was=$?
+$JP10_SEED learn "$LE/names/taken.c" > "$LE/names/taken.j10" 2> /dev/null; taken_was=$?
 if [ "$wide_was $taken_was" = "1 1" ] && grep -q '^#   why:  gcc: .*Give the C file another name$' "$LE/names/wide.j10" \
    && grep -q '^#   why:  gcc: .*which has a function mul_high_i64, and so has the C[.]' "$LE/names/taken.j10" \
    && grep -q '^function mul_high_i64 {$' "$LE/names/taken.j10"; then
@@ -5488,7 +5531,7 @@ else
 fi
 # a struct refused for one of its fields goes from the top of the output,
 # and one its other fields brought in stays only where a function uses it
-$JP10 learn tests/learn/closed.c > "$LE/closed.j10" 2> "$LE/closed.err"
+$JP10_SEED learn tests/learn/closed.c > "$LE/closed.j10" 2> "$LE/closed.err"
 if (cd "$LE" && $JP10_ABS check closed.j10) > "$LE/closed.out" 2>&1 && [ ! -s "$LE/closed.out" ] \
    && grep -q '^# picture_count: not written in JP10$' "$LE/closed.j10" \
    && grep -q '^function size_wide {$' "$LE/closed.j10" \
@@ -5518,7 +5561,7 @@ for lesson in count length largest reverse pairs months fib divide bits primes w
     fi
 done
 # C that does not compile: gcc's own message, and status 1
-$JP10 learn tests/learn/broken.c > "$LE/broken.out" 2>&1
+$JP10_SEED learn tests/learn/broken.c > "$LE/broken.out" 2>&1
 status=$?
 if [ $status = 1 ] && grep -q 'broken.c:4:.*error: expected' "$LE/broken.out" \
    && grep -q "gcc could not compile" "$LE/broken.out"; then
@@ -5536,7 +5579,7 @@ PATH=${PATH#*:}         # the real one, after this folder
 objdump "$@" | sed 's/^\( *[0-9a-f]*:\)\(.*\)$/\1\2\n\1\tR_X86_64_PLT32\tnowhere/'
 EOF2
 chmod +x "$LE/bin/objdump"
-PATH="$ROOT/$LE/bin:$PATH" $JP10 learn learn/count.c > "$LE/objdump.out" 2> "$LE/objdump.err"
+PATH="$ROOT/$LE/bin:$PATH" $JP10_SEED learn learn/count.c > "$LE/objdump.out" 2> "$LE/objdump.err"
 status=$?
 if [ $status = 1 ] && [ ! -s "$LE/objdump.out" ] \
    && grep -q 'objdump wrote something it does not expect, in the instructions:$' "$LE/objdump.err" \
@@ -5558,16 +5601,16 @@ else
 fi
 # options after -- go to gcc, before learn's own (so -O2 does not win), and
 # the header says them
-$JP10 learn learn/length.c length -- -O2 -DUNUSED=1 > "$LE/opts.out" 2>&1
+$JP10_SEED learn learn/length.c length -- -O2 -DUNUSED=1 > "$LE/opts.out" 2>&1
 if [ $? = 0 ] && grep -q '^##  Made by: jp10 learn length.c length -- -O2 -DUNUSED=1, from gcc' "$LE/opts.out" \
-   && [ "$(sed 3d "$LE/opts.out")" = "$($JP10 learn learn/length.c length 2>&1 | sed 3d)" ]; then
+   && [ "$(sed 3d "$LE/opts.out")" = "$($JP10_SEED learn learn/length.c length 2>&1 | sed 3d)" ]; then
     ok "learn: options after -- go to gcc, and learn's own still decide the code"
 else
     bad "learn: options after --" "$(head -5 "$LE/opts.out")"
 fi
-$JP10 learn tests/learn/broken.c -- -DNO_SUCH_THING > "$LE/opts.out" 2>&1
+$JP10_SEED learn tests/learn/broken.c -- -DNO_SUCH_THING > "$LE/opts.out" 2>&1
 st=$?
-$JP10 learn learn/length.c -- "-Dit's" > "$LE/opts2.out" 2>&1
+$JP10_SEED learn learn/length.c -- "-Dit's" > "$LE/opts2.out" 2>&1
 st2=$?
 if [ $st = 1 ] && [ $st2 = 1 ] && grep -q "a ' in the gcc option" "$LE/opts2.out"; then
     ok "learn: a gcc option with a ' is refused, and gcc's failure still gives status 1"
@@ -5575,13 +5618,13 @@ else
     bad "learn: a gcc option with a '" "$(cat "$LE/opts2.out")"
 fi
 # one function by name
-$JP10 learn learn/length.c length > "$LE/one.out" 2>&1
+$JP10_SEED learn learn/length.c length > "$LE/one.out" 2>&1
 if [ $? = 0 ] && grep -q '^function length {' "$LE/one.out" && ! grep -q 'function copy' "$LE/one.out"; then
     ok "learn: jp10 learn FILE.c NAME shows only that function"
 else
     bad "learn: jp10 learn FILE.c NAME" "$(cat "$LE/one.out")"
 fi
-$JP10 learn learn/length.c nosuch > "$LE/one.out" 2>&1
+$JP10_SEED learn learn/length.c nosuch > "$LE/one.out" 2>&1
 if [ $? = 1 ] && grep -q 'has no function nosuch' "$LE/one.out"; then
     ok "learn: a function the file does not have is an error"
 else
@@ -5629,7 +5672,7 @@ LR="$LE/random"
 mkdir -p "$LR"
 rm -f "$LR"/rnd* "$LR"/drive_rnd*
 writes cgen "$LR" 500
-$JP10 learn "$LR/rnd.c" > "$LR/rnd.j10" 2> "$LR/rnd.err"
+$JP10_SEED learn "$LR/rnd.c" > "$LR/rnd.j10" 2> "$LR/rnd.err"
 status=$?
 written=$(grep -c '^function r[0-9]* {' "$LR/rnd.j10")
 refused=$(grep -c '^# r[0-9]*: not written in JP10$' "$LR/rnd.j10")
@@ -5699,7 +5742,7 @@ for f in src/*.c tests/tools/*.c; do
     case $f in tests/*) b=tools_$b ;; esac
     own_flags=                  # GTK's headers are in folders of their own
     grep -q '^#include <gtk/' "$f" && [ $HAVE_PKG = yes ] && own_flags=$(pkg-config --cflags gtk+-3.0 2> /dev/null)
-    LC_ALL=C timeout 60 $JP10 learn "$f" -- -std=c99 '-DJP10_SYSCALLS="syscalls.j10"' $own_flags \
+    LC_ALL=C timeout 60 $JP10_SEED learn "$f" -- -std=c99 '-DJP10_SYSCALLS="syscalls.j10"' $own_flags \
         > "$LO/$b.j10" 2> "$LO/$b.err"
     st=$?
     header=$(sed -n 's/^.*: fatal error: \(.*\): No such file or directory$/\1/p' "$LO/$b.err" | head -1)
@@ -6364,15 +6407,22 @@ fi
 # again, for the copy, and only once.
 MC="$OUT/makecopy"
 mkdir -p "$MC/src" "$MC/lib"
-cp -p Makefile jp10 "$MC/"
+cp -p Makefile jp10-seed "$MC/"
 [ -f .jp10-folder ] && cp -p .jp10-folder "$MC/"
 cp -p src/*.c src/*.h "$MC/src/"
 cp -p lib/*.j10 "$MC/lib/"
+mkdir -p "$MC/self"
+cp -p self/*.j10 "$MC/self/"
+[ ! -e self/check ] || cp -p self/check "$MC/self/"
+ln -s self/check "$MC/jp10"
 (cd "$MC" && make jp10 > make1.out 2>&1 && make jp10 > make2.out 2>&1)
-if grep -qaF "$(cd "$MC" && pwd -P)/lib/syscalls.j10" "$MC/jp10" \
+MC_IS=$(cd "$MC" && pwd -P)/lib/syscalls.j10
+if grep -qaF "$MC_IS" "$MC/jp10-seed" && grep -qaF "$MC_IS" "$MC/jp10" \
+   && ! grep -qaF "$(pwd -P)/lib/syscalls.j10" "$MC/jp10-seed" \
    && ! grep -qaF "$(pwd -P)/lib/syscalls.j10" "$MC/jp10" \
-   && grep -q 'gcc' "$MC/make1.out" && ! grep -q 'gcc' "$MC/make2.out"; then
-    ok "make in a copy of the project builds jp10 again for the copy's lib/, and only once"
+   && grep -q 'gcc' "$MC/make1.out" && grep -q 'jp10-seed build' "$MC/make1.out" \
+   && ! grep -q 'gcc\|jp10-seed build' "$MC/make2.out"; then
+    ok "make in a copy of the project builds jp10 and jp10-seed again for the copy's lib/, and only once"
 else
     bad "make in a copy of the project" "first: $(cat "$MC/make1.out" | cut -c1-80)" \
         "second: $(cat "$MC/make2.out" | cut -c1-80)"

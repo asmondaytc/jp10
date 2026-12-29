@@ -110,7 +110,7 @@ memory|instructions)
         print ""
         exit (more > percent) ? 1 : (percent == 25) ? 3 : 0 }' ;;
 limits)
-    [ -x ./jp10 ] || die "make jp10 first"
+    [ -x ./jp10 ] || die "run make first"
     can_count || die "perf cannot count instructions here"
     prepare "$PWD/jp10" tests/out/costs-limits
     memory=$(count memory "$PWD/jp10") && instructions=$(count instructions "$PWD/jp10") || die "$memory $instructions"

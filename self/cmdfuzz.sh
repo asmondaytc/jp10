@@ -1,5 +1,5 @@
 #!/bin/sh
-# self/cmdfuzz.sh - the command line and the build of ./jp10 and self/check,
+# self/cmdfuzz.sh - the command line and the build of ./jp10-seed and self/check,
 # on random cases.
 #
 #   sh self/cmdfuzz.sh KIND [COUNT] [SEED]
@@ -23,7 +23,7 @@ top=$PWD
 # One case, for xargs below
 if [ "${1:-}" = --one ]; then
     cd "$2" || exit 2
-    for t in "$top/jp10" "$top/self/check"; do
+    for t in "$top/jp10-seed" "$top/self/check"; do
         n=${t##*/}
         rm -rf w tmp
         mkdir w tmp
@@ -39,10 +39,10 @@ if [ "${1:-}" = --one ]; then
     allowed_in=$top/self
     . "$top/self/allowed.sh"
     sed "$allowed" check.out > check.same && mv check.same check.out
-    if ! cmp -s jp10.out check.out; then
+    if ! cmp -s jp10-seed.out check.out; then
         echo "differs $2"
     else
-        echo "same $(grep '^status ' jp10.out | head -n 1)"
+        echo "same $(grep '^status ' jp10-seed.out | head -n 1)"
     fi
     rm -rf w tmp
     exit 0
@@ -113,7 +113,7 @@ function start {
     call exit(0)
 }
 END
-if [ "$kind" = file ]; then ./jp10 build "$tmp/w/hello.j10" || exit 2; fi
+if [ "$kind" = file ]; then ./jp10-seed build "$tmp/w/hello.j10" || exit 2; fi
 bytes=0
 [ ! -f "$tmp/w/hello" ] || bytes=$(wc -c < "$tmp/w/hello")
 tables=0

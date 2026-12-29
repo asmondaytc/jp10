@@ -1,5 +1,5 @@
 #!/bin/sh
-# self/dtest.sh - the command line of self/check against ./jp10's.
+# self/dtest.sh - the command line of self/check against ./jp10-seed's.
 #
 #   sh self/dtest.sh [TRANSLATOR]
 #
@@ -13,11 +13,11 @@
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
 export TMPDIR="${TMPDIR:-self/scratch}"
-C=$PWD/jp10
+C=$PWD/jp10-seed
 J=$PWD/${1:-self/check}
 if [ -z "${JP10_BUILT:-}" ] && [ $# = 0 ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 d=$(mktemp -d)
 trap 'chmod -R u+rwx "$d"; rm -rf "$d"' EXIT
@@ -312,7 +312,7 @@ function start {
     call exit(0)
 }
 END
-if ./jp10 build "$D/look/check.j10" > "$D/look/said" 2>&1; then
+if ./jp10-seed build "$D/look/check.j10" > "$D/look/said" 2>&1; then
     cases=$((cases + 1))
     got=$("$D/look/check" 2>&1; echo "status $?")
     if [ "$got" != "0 1 3 -1 -1 -1
@@ -515,7 +515,7 @@ place() {       # WHAT: hello is a file of the user's; it stays as it is
     rm -f "$W/hello"
 }
 rm -f "$W/hello"
-./jp10 build "$W/hello.j10"
+./jp10-seed build "$W/hello.j10"
 cp "$W/hello" "$D/whole"
 strip "$W/hello"
 place "a program without its symbols"
@@ -585,7 +585,8 @@ not_root "the command line: a program in the way that cannot be read" || :
 allowed_names less | sed 's/.*/^FAIL jp10 & /' > "$D/less"
 yet=$(grep -c -f "$D/less" "$D/bf.out")
 grep '^FAIL ' "$D/bf.out" | grep -v -f "$D/less" > "$D/bf.bad"
-cat "$D/bf.bad"
+# (each with the lines under it, which say why)
+awk 'NR == FNR { bad[$0] = 1; next } /^[^ ]/ { on = $0 in bad } on' "$D/bf.bad" "$D/bf.out"
 fail=$((fail + $(wc -l < "$D/bf.bad")))
 echo "build-files $(grep -c '^pass ' "$D/bf.out")"
 echo "not-yet $yet"

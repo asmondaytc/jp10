@@ -5,7 +5,7 @@
 #
 # What is wanted is written down here and in self/vals/, from the paper on
 # starting values, and random structs are compared with what gcc makes of the same
-# values.  The messages, and the .s, have to be those of ./jp10 too.  self/fuzz.sh
+# values.  The messages, and the .s, have to be those of ./jp10-seed too.  self/fuzz.sh
 # vals compares the two on random values, right and wrong.
 # DTEST_FIRST=1 stops at the first failure.
 
@@ -13,10 +13,10 @@ cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
 export TMPDIR="$PWD/self/scratch"
 tr=$PWD/${1:-self/check}
-c=$PWD/jp10
+c=$PWD/jp10-seed
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
 
@@ -47,10 +47,10 @@ END
 chmod +x "$t/bin/as"
 # assembly FILE OUT: the .s of a build, and what the build says
 assembly() { AS_SAVE=$2 PATH="$t/bin:$PATH" "$tr" build "$1" 2>&1; }
-# as_c NAME FILE: ./jp10 writes the same .s, which is OUT of the last assembly
+# as_c NAME FILE: ./jp10-seed writes the same .s, which is OUT of the last assembly
 as_c() {
     AS_SAVE=$t/c.s PATH="$t/bin:$PATH" "$c" build "$2" > "$t/c.said" 2>&1
-    is "$1, as ./jp10" "same" "$(cmp "$t/c.s" "$3" > /dev/null 2>&1 && cmp -s "$t/c.said" "$t/said" && echo same)"
+    is "$1, as ./jp10-seed" "same" "$(cmp "$t/c.s" "$3" > /dev/null 2>&1 && cmp -s "$t/c.said" "$t/said" && echo same)"
     rm -f "$t/c.s"
 }
 
@@ -139,7 +139,7 @@ wrong() {
     program "$2" > "$t/w.j10"
     got=$(cd "$t" && "$tr" check w.j10 2>&1)
     is "$1" "1 w.j10:$3: error: $4" "$? $got"
-    is "$1, as ./jp10" "$(cd "$t" && "$c" check w.j10 2>&1)" "$got"
+    is "$1, as ./jp10-seed" "$(cd "$t" && "$c" check w.j10 2>&1)" "$got"
 }
 right() {
     program "$2" > "$t/w.j10"
@@ -358,9 +358,9 @@ function start {
 END
 lines() { (cd "$t/u" && "$tr" users "$1" . 2>&1) | grep -o 'uses\.j10:[0-9]*' | cut -d : -f 2 | sort -nu | tr '\n' ' '; }
 for name in size Item more top; do
-    is "users $name, as ./jp10" "$(cd "$t/u" && "$c" users $name . 2>&1; echo $?)" "$(cd "$t/u" && "$tr" users $name . 2>&1; echo $?)"
+    is "users $name, as ./jp10-seed" "$(cd "$t/u" && "$c" users $name . 2>&1; echo $?)" "$(cd "$t/u" && "$tr" users $name . 2>&1; echo $?)"
 done
-is "names, as ./jp10" "$(cd "$t" && "$c" names w.j10 2>&1; echo $?)" "$(cd "$t" && "$tr" names w.j10 2>&1; echo $?)"
+is "names, as ./jp10-seed" "$(cd "$t" && "$c" names w.j10 2>&1; echo $?)" "$(cd "$t" && "$tr" names w.j10 2>&1; echo $?)"
 is "users of a constant" "7 18 19 " "$(lines size)"
 is "users of a struct" "8 9 " "$(lines Item)"
 

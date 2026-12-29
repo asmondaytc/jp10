@@ -1,14 +1,14 @@
 #!/bin/sh
-# self/etest.sh - else if, and the warning about a long one, against ./jp10.
+# self/etest.sh - else if, and the warning about a long one, against ./jp10-seed.
 #
 #   sh self/etest.sh [TRANSLATOR]
 #
-# else if is exactly else { if }.  Each program is given to ./jp10 with else { if } on
+# else if is exactly else { if }.  Each program is given to ./jp10-seed with else { if } on
 # the same lines, and to both with else if, and the .s, the program and the map have
 # to be the same, in all four builds: main's programs in tests/elseif too, and with
 # them the debug information as objdump reads it.  Random programs of chains come from
 # self/elseif/chains.awk, which also says where the warning belongs.  The messages are
-# written down here, from the paper on else if, and held against ./jp10 too.
+# written down here, from the paper on else if, and held against ./jp10-seed too.
 # DTEST_FIRST=1 stops at the first failure.
 
 cd "$(dirname "$0")/.." || exit 2
@@ -18,7 +18,7 @@ root=$PWD
 tr=$PWD/${1:-self/check}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
 
@@ -51,7 +51,7 @@ exec /usr/bin/as "$@"
 END
 chmod +x "$t/bin/as"
 
-# ---- Both ways of writing it, in by/p.j10 and hand/p.j10; c is ./jp10 on by/p.j10
+# ---- Both ways of writing it, in by/p.j10 and hand/p.j10; c is ./jp10-seed on by/p.j10
 
 both_ways() {
     for mode in plain check test both; do
@@ -64,7 +64,7 @@ both_ways() {
         for d in hand c by; do
             (cd "$t/one" && rm -f p p.s p.jplmap && cp "../$d/p.j10" . \
                 && if [ $d != by ]; then
-                    AS_SAVE=p.s PATH="$t/bin:$PATH" JP10_TEST_BUILD=$junk "$root/jp10" build $flag p.j10
+                    AS_SAVE=p.s PATH="$t/bin:$PATH" JP10_TEST_BUILD=$junk "$root/jp10-seed" build $flag p.j10
                 else
                     AS_SAVE=p.s PATH="$t/bin:$PATH" JP10_TEST_BUILD=$junk "$tr" build $flag p.j10
                 fi > whole 2>&1
@@ -79,7 +79,7 @@ both_ways() {
             n=$((n + 1))
             cmp -s "$t/c/$f" "$t/by/$f" && [ -s "$t/by/p" ] && continue
             failed=$((failed + 1))
-            echo "FAIL $1, $mode: $f, and ./jp10's"
+            echo "FAIL $1, $mode: $f, and ./jp10-seed's"
             [ "$f" = p ] || diff "$t/c/$f" "$t/by/$f" | head -n 6
             [ -z "${DTEST_FIRST:-}" ] || exit 1
         done
@@ -215,10 +215,10 @@ function start {
 END
     } > "$t/p.j10"
 }
-# What it says of p.j10, or that ./jp10 says something else
+# What it says of p.j10, or that ./jp10-seed says something else
 says() {
-    (cd "$t" && "$root/jp10" check p.j10 > c.said 2>&1; "$tr" check p.j10 > j.said 2>&1
-     cmp -s c.said j.said && cat j.said || { echo "not what ./jp10 says:"; cat c.said j.said; })
+    (cd "$t" && "$root/jp10-seed" check p.j10 > c.said 2>&1; "$tr" check p.j10 > j.said 2>&1
+     cmp -s c.said j.said && cat j.said || { echo "not what ./jp10-seed says:"; cat c.said j.said; })
 }
 in_f '    if n = 1 {' '        mov 1, r' '    } else loop {' '    }'
 is "else loop" "p.j10:17: error: expected { or if after else, found 'loop'
@@ -279,7 +279,7 @@ sed 's/^        returns rax i64/&\n        changes rcx/' "$t/p.j10" > "$t/q.j10"
 got=$(says)
 sed 's/} else if \(.*\) {$/} else { if \1 {/; s/^    }$/    } }/' "$t/p.j10" > "$t/q.j10" && mv "$t/q.j10" "$t/p.j10"
 is "no value without a last else: refused" 1 "$(printf '%s\n' "$got" | grep -c ': error: ')"
-is "no value without a last else" "$(cd "$t" && "$root/jp10" check p.j10 2>&1)" "$got"
+is "no value without a last else" "$(cd "$t" && "$root/jp10-seed" check p.j10 2>&1)" "$got"
 
 # ---- The warning.  chain LINE...: f with it, from line 15.
 

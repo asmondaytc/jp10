@@ -1,5 +1,5 @@
 #!/bin/sh
-# self/ctest.sh - the JP10 checker against ./jp10 check.
+# self/ctest.sh - the JP10 checker against ./jp10-seed check.
 #
 #   sh self/ctest.sh
 #
@@ -9,7 +9,7 @@
 # libraries beside it, so both checkers find the same files.  A sibling
 # NAME.syscalls of the original program is the declarations file for
 # both.  Every file has to match on stdout, stderr and status, the ones that
-# ./jp10 refuses too: no difference is let through.  where, public and regs are
+# ./jp10-seed refuses too: no difference is let through.  where, public and regs are
 # compared the same way, on every one of those files, and so is notes.  where is run for a sample
 # of names from the file: one declaration, one function, one regs or stack name,
 # and one more, up to four.  A file with none still runs where once.  regs is run
@@ -28,9 +28,9 @@ if [ -z "${JP10_BUILT:-}" ]; then
     # JP10_BUILD_CHECK=1 builds with jp10 build --check. The ordinary run does not.
     if [ -n "${JP10_BUILD_CHECK:-}" ]; then
         echo "jp10 build --check"
-        ./jp10 build --check self/check.j10 || exit 2
+        ./jp10-seed build --check self/check.j10 || exit 2
     else
-        ./jp10 build self/check.j10 || exit 2
+        ./jp10-seed build self/check.j10 || exit 2
     fi
 fi
 
@@ -135,12 +135,12 @@ while IFS= read -r path; do
     base=${path%.j10}
     run=$(stage_of "$path")
     if [ -f "$base.syscalls" ]; then
-        JP10_SYSCALLS="$base.syscalls" ./jp10 check "$run" > "$tmp/c.out" 2> "$tmp/c.err"
+        JP10_SYSCALLS="$base.syscalls" ./jp10-seed check "$run" > "$tmp/c.out" 2> "$tmp/c.err"
         cs=$?
         JP10_SYSCALLS="$base.syscalls" ./self/check check "$run" > "$tmp/j.out" 2> "$tmp/j.err"
         js=$?
     else
-        ./jp10 check "$run" > "$tmp/c.out" 2> "$tmp/c.err"
+        ./jp10-seed check "$run" > "$tmp/c.out" 2> "$tmp/c.err"
         cs=$?
         ./self/check check "$run" > "$tmp/j.out" 2> "$tmp/j.err"
         js=$?
@@ -149,7 +149,7 @@ while IFS= read -r path; do
     [ "$cs" -ne 0 ] || accepted=$((accepted + 1))
     if [ "$cs" -eq "$js" ] && cmp -s "$tmp/c.out" "$tmp/j.out" && cmp -s "$tmp/c.err" "$tmp/j.err"; then
         if [ -f "$base.syscalls" ]; then export JP10_SYSCALLS="$base.syscalls"; fi
-        ./jp10 notes "$run" > "$tmp/c.out" 2> "$tmp/c.err"
+        ./jp10-seed notes "$run" > "$tmp/c.out" 2> "$tmp/c.err"
         cs=$?
         ./self/check notes "$run" > "$tmp/j.out" 2> "$tmp/j.err"
         js=$?
@@ -321,12 +321,12 @@ while IFS= read -r path; do
         line=${spec%% *}
         name=${spec#* }
         if [ -f "$base.syscalls" ]; then
-            JP10_SYSCALLS="$base.syscalls" ./jp10 where "$run" "$line" "$name" > "$tmp/c.out" 2> "$tmp/c.err"
+            JP10_SYSCALLS="$base.syscalls" ./jp10-seed where "$run" "$line" "$name" > "$tmp/c.out" 2> "$tmp/c.err"
             cs=$?
             JP10_SYSCALLS="$base.syscalls" ./self/check where "$run" "$line" "$name" > "$tmp/j.out" 2> "$tmp/j.err"
             js=$?
         else
-            ./jp10 where "$run" "$line" "$name" > "$tmp/c.out" 2> "$tmp/c.err"
+            ./jp10-seed where "$run" "$line" "$name" > "$tmp/c.out" 2> "$tmp/c.err"
             cs=$?
             ./self/check where "$run" "$line" "$name" > "$tmp/j.out" 2> "$tmp/j.err"
             js=$?
@@ -336,12 +336,12 @@ while IFS= read -r path; do
         fi
     done < "$tmp/sample"
     if [ -f "$base.syscalls" ]; then
-        JP10_SYSCALLS="$base.syscalls" ./jp10 public "$run" > "$tmp/c.out" 2> "$tmp/c.err"
+        JP10_SYSCALLS="$base.syscalls" ./jp10-seed public "$run" > "$tmp/c.out" 2> "$tmp/c.err"
         cs=$?
         JP10_SYSCALLS="$base.syscalls" ./self/check public "$run" > "$tmp/j.out" 2> "$tmp/j.err"
         js=$?
     else
-        ./jp10 public "$run" > "$tmp/c.out" 2> "$tmp/c.err"
+        ./jp10-seed public "$run" > "$tmp/c.out" 2> "$tmp/c.err"
         cs=$?
         ./self/check public "$run" > "$tmp/j.out" 2> "$tmp/j.err"
         js=$?
@@ -362,12 +362,12 @@ while IFS= read -r path; do
     base=${path%.j10}
     run=$(stage_of "$path")
     if [ -f "$base.syscalls" ]; then
-        JP10_SYSCALLS="$base.syscalls" ./jp10 regs "$run" > "$tmp/c.out" 2> "$tmp/c.err"
+        JP10_SYSCALLS="$base.syscalls" ./jp10-seed regs "$run" > "$tmp/c.out" 2> "$tmp/c.err"
         cs=$?
         JP10_SYSCALLS="$base.syscalls" ./self/check regs "$run" > "$tmp/j.out" 2> "$tmp/j.err"
         js=$?
     else
-        ./jp10 regs "$run" > "$tmp/c.out" 2> "$tmp/c.err"
+        ./jp10-seed regs "$run" > "$tmp/c.out" 2> "$tmp/c.err"
         cs=$?
         ./self/check regs "$run" > "$tmp/j.out" 2> "$tmp/j.err"
         js=$?

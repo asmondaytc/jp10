@@ -1,5 +1,6 @@
 # Built by make
 /jp10
+/jp10-seed
 /jp10-sanitize
 
 # Beside each program that is built: its line map

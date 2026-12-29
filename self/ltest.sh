@@ -13,7 +13,7 @@ export TMPDIR="$PWD/self/scratch"
 tr=$PWD/${1:-self/check}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
 
@@ -224,11 +224,11 @@ for f in far csort rawmove rawaway gone; do
 done
 # A name tests/mapcheck.sh cannot read in what objdump says; and the paths of the map.
 for f in 's u\m' far; do
-    ./jp10 build "$odd/$f.j10"
+    ./jp10-seed build "$odd/$f.j10"
     mv "$odd/$f.jplmap" "$t/c.map"
     mv "$odd/$f" "$t/c.prog"
     "$tr" build "$odd/$f.j10"
-    is "$f, and ./jp10's" "" "$(cmp "$t/c.prog" "$odd/$f" 2>&1; cmp "$t/c.map" "$odd/$f.jplmap" 2>&1)"
+    is "$f, and ./jp10-seed's" "" "$(cmp "$t/c.prog" "$odd/$f" 2>&1; cmp "$t/c.map" "$odd/$f.jplmap" 2>&1)"
 done
 # A text between a block that leaves .text and the one that comes back: JP10
 # writes .text after it.  Then .previous is .rodata, up to the next text.

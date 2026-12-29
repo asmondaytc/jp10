@@ -14,7 +14,7 @@ export TMPDIR="$PWD/self/scratch"
 tr=$PWD/${1:-self/check}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
 make -s tests/tools/stopat || exit 2
@@ -189,8 +189,8 @@ function start {
     call exit(0)
 }
 END
-./jp10 build --check "$t/rep.j10" > "$t/built" 2>&1 && mv "$t/rep" "$t/checked" || { unbuilt rep.j10 "$t/built"; exit 1; }
-./jp10 build "$t/rep.j10" > "$t/built" 2>&1 || { unbuilt rep.j10 "$t/built"; exit 1; }
+./jp10-seed build --check "$t/rep.j10" > "$t/built" 2>&1 && mv "$t/rep" "$t/checked" || { unbuilt rep.j10 "$t/built"; exit 1; }
+./jp10-seed build "$t/rep.j10" > "$t/built" 2>&1 || { unbuilt rep.j10 "$t/built"; exit 1; }
 # (a warning says nothing of what a broken copy does)
 [ $# -ne 0 ] || is "the program of this test builds without a word" "" "$(cat "$t/built")"
 

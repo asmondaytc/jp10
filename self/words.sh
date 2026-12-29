@@ -44,7 +44,7 @@ ended() {       # STATUS WHAT
 "$tr" instructions > "$t/words"
 got=$?
 if ! ended "$got" "$tr instructions"; then
-    echo "self/words.sh: $tr instructions failed; build it with ./jp10 build self/check.j10" >&2
+    echo "self/words.sh: $tr instructions failed; build it with ./jp10-seed build self/check.j10" >&2
     exit 2
 fi
 

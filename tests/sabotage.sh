@@ -74,7 +74,7 @@ LIST
 one_case() {    # N SECTION WHAT HOW
     d=$WORK/$1
     mkdir "$d"
-    tar -cf - --exclude=./.git --exclude=./tests/out --exclude=./jp10 --exclude=./.jp10-folder . | (cd "$d" && tar -xf -)
+    tar -cf - --exclude=./.git --exclude=./tests/out --exclude=./jp10 --exclude=./jp10-seed --exclude=./self/check --exclude=./self/scratch --exclude=./.jp10-folder . | (cd "$d" && tar -xf -)
     cd "$d" || return
     make jp10 > /dev/null 2>&1
     jp10=./jp10

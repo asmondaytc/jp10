@@ -247,13 +247,14 @@ use gtk3                                 # windows, buttons, text: docs/gtk.md
 | `jp10 build FILE` | Makes the program beside the source, and its line map, `NAME.jplmap` |
 | `jp10 build --check FILE` | The same, and stops on bad indexes, overflow, shift and rotate counts and division; the heap in guard mode |
 | `jp10 run FILE ARGS...` | Builds and runs |
+| `jp10 time FILE ARGS...` | Builds, runs, and shows where the time went, line by line; `--all` shows every line |
 | `jp10 asm FILE` | Shows the assembly under each line |
 | `jp10 check FILE` | Only reports mistakes; FILE may be a library |
 | `jp10 notes FILE` | What the program has and does not need: the `3 notes` after a build |
 | `jp10 users NAME [FOLDER ...]` | Where a library's public NAME is used |
 | `jp10 public LIBRARY` | A library's public declarations |
 | `jp10 instructions` | Its instructions, jumps and other words, for programs to read |
-| `jp10 learn FILE.c` | C as gcc compiled it, in JP10 |
+| `jp10-seed learn FILE.c` | C as gcc compiled it, in JP10; `jp10` gets it in 2.1 |
 | `jp10 header NAME HEADER [PKG]` | A description file for a C library |
 | `jp10 header --again FILE` | That description file again, for the version installed |
-| `jp10 --version` | `JP10 1.4`. Code you have written keeps building; `jp10 upgrade` handles the rare change that affects it |
+| `jp10 --version` | `JP10 2.0`. Code you have written keeps building; `jp10 upgrade` handles the rare change that affects it |

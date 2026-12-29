@@ -4,7 +4,7 @@
 #   sh self/otest.sh [TRANSLATOR]
 #
 # number_of against atoi, env_text against getenv, what jp10 users says when a file
-# cannot be read against ./jp10, which has strerror, and the names of new files and
+# cannot be read against ./jp10-seed, which has strerror, and the names of new files and
 # folders: a name that is there is never taken.  The paper is docs/papers/drop-c.md, "The small ones".
 # self/broken.sh gives a TRANSLATOR to try.
 
@@ -14,7 +14,7 @@ export TMPDIR="$PWD/self/scratch"
 tr=$PWD/${1:-self/check}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
 t=$(mktemp -d "$TMPDIR/o.XXXXXX") || exit 2
@@ -183,7 +183,7 @@ int main(int argc, char **argv)
 }
 END
 gcc -O1 -o "$t/ref" "$t/ref.c" || exit 2
-./jp10 build "$t/p/small.j10" > "$t/said" 2>&1 || { unbuilt small.j10 "$t/said"; exit 2; }
+./jp10-seed build "$t/p/small.j10" > "$t/said" 2>&1 || { unbuilt small.j10 "$t/said"; exit 2; }
 
 "$t/ref" texts > "$t/texts"
 "$t/ref" numbers < "$t/texts" > "$t/want"
@@ -300,7 +300,7 @@ timeout 10 strace -f -o /dev/null -P "$3/shut.j10" -e trace=open,openat \
     -e "inject=open,openat:error=$4" "$1" users greet "$3" 2>&1 | grep '^cannot read ' > "$3/../$2.$4"
 END
     { seq 1 133; echo 135; echo 136; } > "$t/errors"
-    for one in "./jp10 c" "$tr j"; do
+    for one in "./jp10-seed c" "$tr j"; do
         # shellcheck disable=SC2086
         xargs -P 4 -n 1 sh "$t/said1" $one "$t/u" < "$t/errors"
     done

@@ -1,5 +1,5 @@
 #!/bin/sh
-# self/qtest.sh - a call inside a test, against ./jp10.
+# self/qtest.sh - a call inside a test, against ./jp10-seed.
 #
 #   sh self/qtest.sh [TRANSLATOR]
 #
@@ -9,11 +9,11 @@
 #     if r = 1 { ... }
 # with r in the function's own register, and a && of them the same as one if in
 # another.  So random programs from self/calltest/two.awk are written both ways, and
-# ./jp10 is given both: the long one has to give the same instructions, and the short
+# ./jp10-seed is given both: the long one has to give the same instructions, and the short
 # one the same .s, program, line map and messages, to the byte.  So do main's own random
 # programs, tests/calltest/random.awk.  self/calltest/truth.awk makes programs with ||,
 # parentheses and else if, and works out what they have to say.  The messages are
-# written down here, from the paper on a call in a test, and held against ./jp10 too.
+# written down here, from the paper on a call in a test, and held against ./jp10-seed too.
 # DTEST_FIRST=1 stops at the first failure.
 
 cd "$(dirname "$0")/.." || exit 2
@@ -23,7 +23,7 @@ root=$PWD
 tr=$PWD/${1:-self/check}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
 
@@ -65,9 +65,9 @@ chmod +x "$t/bin/as"
 cut_said() { sed '/^[0-9]* notes*$/d; s/p\.j10:\([0-9]*\)[0-9]:/p.j10:\1x:/g; s/ line \([0-9]*\)[0-9]\([ ,]\)/ line \1x\2/g; s/ line \([0-9]*\)[0-9]$/ line \1x/'; }
 # The modes of a build: JUNK FLAG
 modes='0: 0:--check 1: 1:--check'
-# as_c NAME MODE: by/p.j10, to the byte what ./jp10 makes of it, in the same folder
+# as_c NAME MODE: by/p.j10, to the byte what ./jp10-seed makes of it, in the same folder
 as_c() {
-    for who in "$root/jp10" "$tr"; do
+    for who in "$root/jp10-seed" "$tr"; do
         # shellcheck disable=SC2086
         (cd "$t/by" && rm -f p p.s p.jplmap && AS_SAVE=p.s PATH="$t/bin:$PATH" JP10_TEST_BUILD=${2%:*} "$who" build ${2#*:} p.j10 > said 2>&1; echo $? >> said
          [ "$who" = "$tr" ] || { rm -f ../c/*; for f in said p p.s p.jplmap; do [ ! -f $f ] || cp $f ../c/; done; })
@@ -76,7 +76,7 @@ as_c() {
     for f in said p p.s p.jplmap; do
         [ -f "$t/c/$f" ] || [ -f "$t/by/$f" ] || continue
         cmp "$t/c/$f" "$t/by/$f" > "$t/cmp" 2>&1 && continue
-        echo "FAIL $1, mode $2: ./jp10 has another $f: $(cat "$t/cmp")"
+        echo "FAIL $1, mode $2: ./jp10-seed has another $f: $(cat "$t/cmp")"
         fail "$1"
         break
     done
@@ -86,7 +86,7 @@ both_ways() {
         as_c "$1" "$mode"
         flag=${mode#*:}
         # shellcheck disable=SC2086
-        (cd "$t/hand" && rm -f p p.s && AS_SAVE=p.s PATH="$t/bin:$PATH" JP10_TEST_BUILD=${mode%:*} "$root/jp10" build $flag p.j10 2>&1 | cut_said > said)
+        (cd "$t/hand" && rm -f p p.s && AS_SAVE=p.s PATH="$t/bin:$PATH" JP10_TEST_BUILD=${mode%:*} "$root/jp10-seed" build $flag p.j10 2>&1 | cut_said > said)
         sed '$d' "$t/by/said" | cut_said > "$t/by/cut" && mv "$t/by/cut" "$t/by/said"
         n=$((n + 1))
         if ! cmp -s "$t/hand/said" "$t/by/said"; then
@@ -433,8 +433,8 @@ END
 line=$(in_f 'HERE'; grep -n HERE "$t/p.j10" | cut -d: -f1)
 : > "$t/other"
 says_all() {
-    (cd "$t" && "$root/jp10" check p.j10 > c.said 2>&1; "$tr" check p.j10 > said 2>&1
-     cmp -s c.said said || { echo "FAIL ./jp10 says another thing:"; diff c.said said | head -n 6; } >> other
+    (cd "$t" && "$root/jp10-seed" check p.j10 > c.said 2>&1; "$tr" check p.j10 > said 2>&1
+     cmp -s c.said said || { echo "FAIL ./jp10-seed says another thing:"; diff c.said said | head -n 6; } >> other
      cat said)
 }
 # Without the warnings: t lists more than most of these need.
@@ -567,7 +567,7 @@ state() { (cd "$t" && "$tr" regs p.j10 2>&1) | awk -F '\t' -v at="$1" '$1 == "at
 is "regs before the if" good "$(state $((line + 1)))"
 is "regs after the if" destroyed "$(state $((line + 2)))"
 in_f '    if k = 1 && nope(cells[1], what) = 1 { }'
-is "names" "$(sed 's/if k = 1 .. nope(cells\[1\], what) = 1 { }/mov nope(cells[1], what), o/' "$t/p.j10" > "$t/hand/p.j10"; cd "$t/hand" && "$root/jp10" names p.j10 2>&1)" "$(cd "$t" && "$tr" names p.j10 2>&1)"
+is "names" "$(sed 's/if k = 1 .. nope(cells\[1\], what) = 1 { }/mov nope(cells[1], what), o/' "$t/p.j10" > "$t/hand/p.j10"; cd "$t/hand" && "$root/jp10-seed" names p.j10 2>&1)" "$(cd "$t" && "$tr" names p.j10 2>&1)"
 cat > "$t/onlylib.j10" << 'END'
 library onlylib
 text    word = "yes"
@@ -600,7 +600,7 @@ is "no warning for a chain with calls" "" "$(says_all)"
 
 n=$((n + 1))
 cat "$t/other"
-[ ! -s "$t/other" ] || fail "what ./jp10 says"
+[ ! -s "$t/other" ] || fail "what ./jp10-seed says"
 
 echo "calltest-checked $n"
 echo "calltest-same $same"

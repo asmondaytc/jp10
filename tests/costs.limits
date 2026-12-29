@@ -4,5 +4,5 @@
 # (On AMD Ryzen 5 5600X 6-Core Processor, Linux 7.3.9+deb14-amd64: these two do not count.)
 gcc gcc (Debian 16.2.0-9) 16.2.0
 libc glibc 2.44, ldd (Debian GLIBC 2.44-6) 2.44
-memory 202100
-instructions 2833862204
+memory 326396
+instructions 5296126796

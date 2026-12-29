@@ -14,7 +14,7 @@ export TMPDIR="$PWD/self/scratch"
 tr=$PWD/${1:-self/check}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
 t=$(mktemp -d "$TMPDIR/z.XXXXXX") || exit 2
@@ -471,8 +471,8 @@ hand() {    # CASE WANT
     # With the heap in guard mode, which stops at the first byte past a piece.
     is "records by hand, --check: $1" "0 $2" "$("$t/checked" "$1" > "$t/said" 2>&1; echo "$? $(cat "$t/said")")"
 }
-./jp10 build --check "$t/ring.j10" > "$t/built" 2>&1 && mv "$t/ring" "$t/checked" || { unbuilt ring.j10 "$t/built"; exit 1; }
-./jp10 build "$t/ring.j10" > "$t/built" 2>&1 || { unbuilt ring.j10 "$t/built"; exit 1; }
+./jp10-seed build --check "$t/ring.j10" > "$t/built" 2>&1 && mv "$t/ring" "$t/checked" || { unbuilt ring.j10 "$t/built"; exit 1; }
+./jp10-seed build "$t/ring.j10" > "$t/built" 2>&1 || { unbuilt ring.j10 "$t/built"; exit 1; }
 # (a warning says nothing of what a broken copy does)
 [ $# -ne 0 ] || is "the program of this test builds without a warning" "" "$(grep -v ' notes\{0,1\}$' "$t/built")"
 hand kinds "lost 0 maps 0 read all
@@ -607,7 +607,7 @@ memory 0" ]; then
     skip "real samples" "leave to count cycles: /proc/sys/kernel/perf_event_paranoid at most 1"
 else
     for prog in work asks; do
-        ./jp10 build "$t/$prog.j10" > "$t/built" 2>&1 || cat "$t/built"
+        ./jp10-seed build "$t/$prog.j10" > "$t/built" 2>&1 || cat "$t/built"
         "$t/ring" live "$t/$prog" > "$t/$prog.said" 2>&1
         is "$prog: how it begins and ends" "open 0 hidden 0 clock 0
 memory 0

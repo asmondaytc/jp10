@@ -30,7 +30,7 @@ Every feature has to pass that rule. JP10 has one published scratch register, `r
 
 - The language is JP10, the command is `jp10`, and source files end in `.j10`
 - It is its own project, separate from nasmkit
-- The translator is written in C and outputs GAS in AT&T format
+- The translator outputs GAS in AT&T format. Since 2.0 it is written in JP10 (`self/check.j10`); the one in C, `jp10-seed`, builds it, and the gate compares the two
 - Lite XL and the debugger work with it
 - It covers plain terminal, SDL (graphics, input and sound) and GTK programs. ncurses is not supported: `term` does what full-screen programs need
 - Calling C is there to reach what already exists. A library that programs use often is written in JP10 in time, and when a JP10 library replaces a C one, the C one becomes its test
@@ -979,6 +979,7 @@ Each step is its own C file and uses only the output of the step before it. Chan
 | `jp10 build FILE` | Translate, assemble and link |
 | `jp10 build --check FILE` | The same, with array limits, signed overflow, shift counts and heap overruns tested while the program runs |
 | `jp10 run FILE ARGS...` | Build, then run, passing on the arguments after the file |
+| `jp10 time [--all] [--check] FILE ARGS...` | Build, run, and show each line's share of the processor time, on standard error (2.0, `docs/papers/profiler.md`). Not in `jp10-seed`, the translator in C |
 | `jp10 asm FILE` | Show each source line with the assembly it became |
 | `jp10 check FILE` | Report mistakes without building; the editor uses this. FILE may be a library (stage 7) |
 | `jp10 regs FILE [LINE]` | What each register, stack number and the flags hold just before that line runs, or before every line (stage 6) |
@@ -995,7 +996,7 @@ Each step is its own C file and uses only the output of the step before it. Chan
 - The program starts at the symbol `start`: `ld -e start`. Strings written in the code get local labels, `.Lstr1`, `.Lstr2`; text entries keep their own names.
 - `jp10 run` ends with the program's exit status.
 - With `--check`, a library NAME is read from `NAME_check.j10` instead, when the built-in folder has one: `heap_check.j10` is the heap's guard mode, and `arena_check.j10` fills new pieces with junk (chapter 8). Its first line is still `library NAME`, and it declares the same public names; a test checks that.
-- `--check` works with `build`, `run` and `asm`. A failed test prints, on stderr, a line such as `count.j10:14: check: index -1 is outside buf, which has 65536 items`, `count.j10:9: check: add overflows an i32` or `count.j10:20: check: shift count 40 is too large for an i32`, and exits with status 101.
+- `--check` works with `build`, `run`, `time` and `asm`. A failed test prints, on stderr, a line such as `count.j10:14: check: index -1 is outside buf, which has 65536 items`, `count.j10:9: check: add overflows an i32` or `count.j10:20: check: shift count 40 is too large for an i32`, and exits with status 101.
 - It tests signed `add`, `sub`, `neg`, `inc`, `dec` and `imul` whose flags no `jo` or `jno` uses (an `i8` `imul` by comparing its result), variable indexes into arrays whose length is known, and variable shift counts that are negative or not below the type's size.
 - It also tests division: `count.j10:12: check: division by 0`, and for `idiv` the lowest number divided by -1, `count.j10:12: check: idiv overflows an i32`, naming the type of the number divided.
 - The tests change no register, flag or stack value the program can see: the flags are kept with `pushfq` and `popfq`, stack operands allow for those bytes, and the call stack information for gdb follows them.
@@ -1042,14 +1043,14 @@ count.j10:14: error: big does not fit in toInt
 
 ### Building it on a new computer
 
-`self/check` is JP10 written in JP10, and uses no C (`docs/papers/drop-c.md`). A translator that is written in its own language needs one from before to build it. Here that is its own assembly, `self/check.s`:
+`jp10` is JP10 written in JP10, `self/check`, and uses no C (`docs/papers/drop-c.md`). A translator that is written in its own language needs one from before to build it. Here that is its own assembly, `self/check.s`:
 
-1. `sh self/first.sh write`, after a `make`, makes `self/check.s`, with `./jp10` or another translator. It is exactly what `as` receives.
+1. `sh self/first.sh write`, after a `make`, makes `self/check.s`, with `./jp10-seed` or another translator. It is exactly what `as` receives.
 2. `sh self/first.sh build`, on the new computer, puts that folder's `lib/` in, and assembles and links a first translator. That one builds `self/check.j10`, and the result builds it again. The two have to be the same to the byte, or it fails.
 
 The new computer needs `as`, `ld` and `sh`, and `sed`, `cmp`, `cp`, `mv`, `rm`, `mkdir`, `chmod` and `dirname`. No C compiler, no `make` and no earlier `jp10`.
 
-`self/check.s` is not committed, as `write` makes it again at any time. **Each release includes it.** How it is packed is still open.
+`self/check.s` is not committed, as `write` makes it again at any time. **Each release includes it,** in the tarball of the source (`docs/papers/drop-c.md`, "The 2.0 switch").
 
 ## 7. Debugger and Lite XL
 
@@ -1837,11 +1838,11 @@ Rename the program's one; the message names it. Only a function clashes with a s
 - Fixed in the tests (found on Ubuntu 24.04 as root, Dec 23, 2026): `screenagree` gave `realpath` a buffer of 600 bytes, less than the `PATH_MAX` it may fill, and Ubuntu's gcc, which has `_FORTIFY_SOURCE` on by itself, stopped it. Every C tool of the tests is now built with `-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2`, and a test checks that. bash's prompt in jpterm's tests is set with `PS1`, as root's own has a `#`.
 - Settled (Ted, Dec 23, 2026): Shift and the number pad in jpterm. With Num Lock on, xterm follows the keyboard data (`xkeyboard-config`): before 2.48, as in Ubuntu 24.04's 2.41, Shift turns the pad's digits into Home, Up and so on; from 2.48 on it changes nothing. jpterm always does the second, and stays so: the old table of keys it reads does not hold that rule, and following it would take the XKB key types. The 22 keys that differ with older data are in `tests/jpterm/pad.older`, and the layout tests take them for right only with such a version.
 
-**Notes for the next version** (after 1.4).
+**Notes for version 2.0** (`jp10 --version` prints `JP10 2.0`).
 
 *The 2.0 note.* The 1.x promise held for all of 1.x, apart from new system call names that clashed with a program's own functions (listed in `PLAN.md` from the start); `ask` ends that for good. 2.0 makes one planned change: a system call is written with `ask`, and `call` on one is an error, but for `call exit`. JP10 now shows what a program asks of the kernel. `jp10 upgrade` makes the change for you. From 2.0 on the promise is the one in chapter 1.
 
-*Every program 1.4 built that it refuses, so far:* one that makes a system call with `call`, `mov`, `return` or in a test, without `ask` (`jp10 upgrade` changes it, the libraries first; `call exit` stays); one that has `trap` or `ud2` as a name; one whose `div` or `idiv` puts both answers in one place, written in two ways; and one with a `fit` from a whole number into an `f32` or `f64`. None in the project did. Rename the second; give the third two places. **The fourth is a mistake of the translator,** in 1.4 and before: `fit n, d` built, and copied the bits, so with 7 in `n`, `d` was 3.5e-323. Write `cvtsi2sd n, d`, or `cvtsi2ss` for an `f32`, without the `je`; a `u64` goes into an `i64` by `fit` first. `jp10 upgrade` shows every such line and changes none, as only you know what was meant (chapter 4).
+*Every program 1.4 built that it refuses:* one that makes a system call with `call`, `mov`, `return` or in a test, without `ask` (`jp10 upgrade` changes it, the libraries first; `call exit` stays); one that has `trap` or `ud2` as a name; one whose `div` or `idiv` puts both answers in one place, written in two ways; and one with a `fit` from a whole number into an `f32` or `f64`. None in the project did. Rename the second; give the third two places. **The fourth is a mistake of the translator,** in 1.4 and before: `fit n, d` built, and copied the bits, so with 7 in `n`, `d` was 3.5e-323. Write `cvtsi2sd n, d`, or `cvtsi2ss` for an `f32`, without the `je`; a `u64` goes into an `i64` by `fit` first. `jp10 upgrade` shows every such line and changes none, as only you know what was meant (chapter 4).
 
 - **Deprecated: `asm` blocks.** They still work in 2.0, and a later release removes them. They are outside the compatibility promise: there is no upgrade path and no fix. `check`, `build`, `run` and `asm` end with one note that says how many a program has and where. JP10's own `lib/` still has 11, in `heap`, `heap_check`, `arena` and `arena_check`. They wait for two language forms, a pointer's address as a number and `int3`, and are not in the note. `jp10 learn` writes none any more: for a one-operand `mul` or `imul` it calls `lib/wide.j10`, and preserves what the call destroys beside gcc's instruction, where it is still needed. So some functions it refused are written now.
 - New: the library `wide`, with `mul_high_u64` and `mul_high_i64`: the high 64 bits of a 64 by 64 bit multiply, in plain JP10, for what a one-operand `mul` or `imul` in an `asm` block did. **A program that has a library of its own called `wide` is refused** ("there are two wide libraries"): use JP10's, or rename yours and its `library` line. `sdl2` did the same in 1.2.
@@ -1856,12 +1857,16 @@ Rename the program's one; the message names it. Only a function clashes with a s
 - New: `ask` and `asks` (chapters 3 and 5, `docs/papers/ask.md`). A system call is made with `ask`, and a function lists those it makes. A function may have the name of a system call, but for `exit`. `lib/`, the apps, the games and every program here were changed by `jp10 upgrade`, with the same instructions as before. A result of the kernel that nothing reads gives a warning, and so does an `asm` block with a `syscall` that does not say what it asks for.
 - New: `jp10 upgrade FILE` and `jp10 asks FILE` (chapter 5), and in `jp10 notes` the kind `asks never asked`. `jp10 public` shows `asks` last on a function's line.
 - New: `jp10 instructions` (`docs/papers/instructions.md`) prints what `jp10` knows of its instructions, jumps and other words. It has no table: `src/instr.c` asks the lists of `src/parse.c` and the functions the checks use themselves. On a full disk it says so and ends with 1.
+- New: `jp10 time FILE ARGS...` (`docs/papers/profiler.md`) builds and runs a program, and shows the share of the processor time that each function, loop and line had, with the part spent in Linux. It takes samples with `perf_event_open` and finds their lines in the `.jplmap`; it does not need the `perf` program. It is in `self/check.j10` only: `jp10-seed`, the translator in C, does not have it. Its first use was the name lookup of `self/check`: `check` of `mdedit` went from 6.5 s of processor time to 0.5.
 - Fixed (Dec 26, 2026): a command whose output could not be written, on a full disk or with it closed, ended with 0 and said nothing, so a listing or a description file in a file could be cut short unseen. Now each says so and ends with 1 (`check_output` in `src/common.c`, at every way out, as GNU's `close_stdout`). `jp10 upgrade` adds that the file was upgraded all the same. A standard file that is closed, 0, 1 or 2, is held by `/dev/null`, opened the wrong way round: reading or writing it gives `EBADF` as before, and no other file takes its number. The program of `jp10 run` gets it so too; what it can notice is that the number is taken.
 - Fixed (Dec 26, 2026): `jp10 header` wrote a library with nothing in it, and ended with 0, for a header it took nothing from. Now it refuses, and writes nothing; `--again` keeps the old file. A header found through a folder without its whole name, such as `CPATH=.`, is one of them, and the message says what to give instead.
 - New: `print_failed()` and `eprint_failed()` in `print`: the first error since the program started, or 0, which no later print sets back. So a program can ask once, at its end, whether all it printed was written. A program that uses `print` and has a function of its own with one of these names has to rename it.
 - Changed (Dec 26, 2026, Ted): `print` tries a write again when a signal interrupted it (`EINTR`), as GNU's `safe_write` does. Until now it gave that as an error, and dropped the rest of the line.
 - New system calls, in `lib/syscalls.j10`: `access`, `kill`, `setpgid`, `prctl`, `mkdir` and `unlinkat`, for `self/check` without C (`docs/papers/drop-c.md`), and `perf_event_open`, for the profiler (`docs/papers/profiler.md`). A program may still have functions with these names.
-- New: `self/check`, JP10 written in JP10, uses no C any more, and `sh self/first.sh build` makes it on a new computer from `self/check.s` with `as` and `ld` (chapter 6, `docs/papers/drop-c.md`). **A release has to include `self/check.s`,** made by `sh self/first.sh write` from the version that is released: it is not in the repository.
+- **`jp10` is the translator written in JP10,** `self/check` in the project (Ted, Dec 28, 2026; `docs/papers/drop-c.md`, "The 2.0 switch"). The one in C is installed beside it as `jp10-seed`: it is there to build `jp10`, and takes every program and command it took. `self/allowed.list` has all that the two do differently, and the gate allows nothing else. **`jp10` is slower than `jp10-seed` on programs with very many names:** 20,000 variables take 1.2 s and 20,000 functions 6.5 s of the processor, where 1,000 take under 0.05 s. 2.1 mends that.
+- **`jp10 learn` is not in 2.0.** It comes in 2.1; `jp10-seed learn` does it until then.
+- Changed: `make install` without `DIR` puts `jp10` and `jp10-seed` in `/usr/local/bin`, and `lib/`, the editor plugin and the source of `jp10` in `/usr/local/share/jp10`. With `DIR=FOLDER` all of it goes in that folder, as before. A `DIR` that is not the path built into `jp10` is refused, such as one with a space in it.
+- `jp10` uses no C, and `sh self/first.sh build` makes it on a new computer from `self/check.s` with `as` and `ld` (chapter 6, `docs/papers/drop-c.md`). **A release has to include `self/check.s`,** made by `sh self/first.sh write` from the version that is released: it is not in the repository.
 - Changed (Dec 26, 2026): `error_text` in `files` has C's words for every error from 1 to 134, but for 41 and 58, which C has none for. It had 62 of them, and said "Unknown error" for the others. **So what a program prints can change:** where it said "Unknown error" for a full quota, it says "Disk quota exceeded" now. A program or a test that looks for the old words has to look at the number instead.
 - New: in Lite XL, the names of the system calls are offered after `ask`.
 - Fixed (Dec 27, 2026): `jp10 learn`, `header` and `users` left their folder in `TMPDIR` when Linux refused to start a process, as they started `rm` to remove it. Now `jp10` removes the files itself.

@@ -1,6 +1,6 @@
 #!/bin/sh
 # self/stest.sh - what the lists of functions that call each other do not need, and
-# which two places are one, against ./jp10.
+# which two places are one, against ./jp10-seed.
 #
 #   sh self/stest.sh [TRANSLATOR]
 #
@@ -20,7 +20,7 @@ export TMPDIR="$PWD/self/scratch"
 tr=$PWD/${1:-self/check}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
 
@@ -36,7 +36,7 @@ fail() {
 # same NAME FILE
 same() {
     n=$((n + 1))
-    ./jp10 check "$2" > "$t/c.said" 2>&1
+    ./jp10-seed check "$2" > "$t/c.said" 2>&1
     cs=$?
     timeout 20 "$tr" check "$2" > "$t/j.said" 2>&1
     [ $? = $cs ] && cmp -s "$t/c.said" "$t/j.said" && return

@@ -1512,11 +1512,13 @@ done
 [ $olds -gt 10 ] && [ $news -gt 0 ] || is "stopped" "old files and new ones" "$olds and $news"
 
 # The command line
+with="build, run, asm and asks"
+! "$jp10" 2>&1 | grep -q '^ *jp10 time FILE' || with="build, run, asm, asks and time"
 "$jp10" upgrade --check one.j10 > out 2> err
-is "upgrade --check" "1 jp10: error: --check works with build, run, asm and asks, not upgrade
+is "upgrade --check" "1 jp10: error: --check works with $with, not upgrade
     Write it as: jp10 build --check FILE" "$? $(cat out err)"
 "$jp10" check --check one.j10 > out 2> err
-is "check --check" "1 jp10: error: --check works with build, run, asm and asks, not check
+is "check --check" "1 jp10: error: --check works with $with, not check
     Write it as: jp10 build --check FILE" "$? $(cat out err)"
 "$jp10" > out 2> err
 is "the usage" "       jp10 notes

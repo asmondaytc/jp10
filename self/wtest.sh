@@ -15,7 +15,7 @@ export TMPDIR="$PWD/self/scratch"
 tr=$PWD/${1:-self/check}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
 t=$(mktemp -d "$TMPDIR/w.XXXXXX") || exit 2
@@ -32,22 +32,11 @@ is() {      # WHAT WANT GOT
     [ -z "${DTEST_FIRST:-}" ] || exit 1
 }
 
-# The commands that only the C one has are in the usage here too, and say so
-# (self/allowed.list, and self/allowtest.sh for what they say).
-# tests/loudcheck.sh tests what the usage has, so it gets a usage without them; it names
-# what it leaves out, and that has to be these and no more.
-# (jp10 time writes nothing to standard output: self/timetest.sh has what it cannot write)
+# tests/loudcheck.sh tests what the usage has, and names what it leaves out: that has to
+# be the commands that only the C one has (self/allowed.list), and no more.
 . self/allowed.sh
 later=$(allowed_names less)
-{ allowed_names less; allowed_names more; } | sed 's/.*/jp10 & /' > "$t/not"
-cat > "$t/jp10" << END
-#!/bin/sh
-[ \$# = 0 ] || exec "$tr" "\$@"
-"$tr" 2>&1 | grep -v -f "$t/not" >&2
-exit 2
-END
-chmod +x "$t/jp10"
-said=$(sh tests/loudcheck.sh "$t/jp10" "$t/loud" 2>&1)
+said=$(sh tests/loudcheck.sh "$tr" "$t/loud" 2>&1)
 status=$?
 # In one piece with its own way to say that strace is not there.
 has strace "what a first write that fails does, with room for the rest" || said=$(echo "$said" | grep -v '^skip: ')
@@ -73,7 +62,7 @@ function start {
     call exit(8)
 }
 END
-for each in ./jp10 "$tr"; do
+for each in ./jp10-seed "$tr"; do
     "$each" run "$t/reads.j10" > "$t/said" 2>&1 <&-
     is "$each run, with standard input closed" "7 " "$? $(cat "$t/said")"
     "$each" run "$t/reads.j10" > "$t/said" 2>&1 < /dev/null
@@ -96,7 +85,7 @@ function start {
     call exit(fd)
 }
 END
-for each in ./jp10 "$tr"; do
+for each in ./jp10-seed "$tr"; do
     "$each" run "$t/number.j10" > /dev/null <&-
     is "$each run, with standard input closed: a file's number is over 2" 1 $(($? > 2))
     "$each" run "$t/number.j10" > /dev/null 2>&-

@@ -1,12 +1,12 @@
 #!/bin/sh
-# self/ttest.sh - trap, against ./jp10 and the paper on it.
+# self/ttest.sh - trap, against ./jp10-seed and the paper on it.
 #
 #   sh self/ttest.sh [TRANSLATOR]
 #
 # Every program of the project is given to both with a trap for each call exit(...),
 # as it is, with --check and in the test build.  How a program ends with a trap, and
 # the messages, are written down here, from docs/papers/trap.md, and held against
-# ./jp10 too.  self/atest.sh has self/asm/forms.j10 and self/asm/cforms.j10, the .s,
+# ./jp10-seed too.  self/atest.sh has self/asm/forms.j10 and self/asm/cforms.j10, the .s,
 # the program and the line map.
 #
 # JP10_PART="K N" takes every Nth of the project's files from the Kth, and part 0
@@ -19,7 +19,7 @@ root=$PWD
 tr=$PWD/${1:-self/check}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
 part=${JP10_PART:-0 1}
@@ -51,14 +51,14 @@ trapped() {
 agree() {
     ln=
     [ -f "$root/${1%.j10}.syscalls" ] && ln=$root/${1%.j10}.syscalls
-    (cd "$t/j" && JP10_SYSCALLS=$ln JP10_TEST_BUILD=$3 "$root/jp10" $2 "$1") > "$t/c.out" 2> "$t/c.err"
+    (cd "$t/j" && JP10_SYSCALLS=$ln JP10_TEST_BUILD=$3 "$root/jp10-seed" $2 "$1") > "$t/c.out" 2> "$t/c.err"
     cs=$?
     (cd "$t/j" && JP10_SYSCALLS=$ln JP10_TEST_BUILD=$3 "$tr" $2 "$1") > "$t/j.out" 2> "$t/j.err"
     js=$?
     n=$((n + 1))
     if [ "$cs" -ne "$js" ] || ! cmp -s "$t/c.out" "$t/j.out" || ! cmp -s "$t/c.err" "$t/j.err"; then
         failed=$((failed + 1))
-        echo "FAIL $1, $2, junk $3: status $js, and ./jp10's is $cs"
+        echo "FAIL $1, $2, junk $3: status $js, and ./jp10-seed's is $cs"
         diff "$t/c.err" "$t/j.err" | head -n 4
         diff "$t/c.out" "$t/j.out" | head -n 6
         [ -z "${DTEST_FIRST:-}" ] || exit 1
@@ -77,7 +77,7 @@ xargs grep -l 'call exit(' < "$t/all" \
     | awk -v part="$part" 'BEGIN { split(part, p, " ") } (NR - 1) % p[2] == p[1]' > "$t/files"
 while IFS= read -r f; do
     agree "$f" asm 0 || continue
-    # self/check.j10 in the test build takes ./jp10 minutes to list.
+    # self/check.j10 in the test build takes ./jp10-seed minutes to list.
     if [ "$f" = self/check.j10 ]; then agree "$f" "asm --check" 0; else agree "$f" "asm --check" 1; fi
 done < "$t/files"
 
@@ -204,7 +204,7 @@ in_start() {
 # What check says of p.j10, and its status
 says() {
     (cd "$t" && "$tr" check p.j10 2>&1; echo $?) > "$t/p.said"
-    (cd "$t" && "$root/jp10" check p.j10 2>&1; echo $?) | cmp -s - "$t/p.said" || echo "not as ./jp10:"
+    (cd "$t" && "$root/jp10-seed" check p.j10 2>&1; echo $?) | cmp -s - "$t/p.said" || echo "not as ./jp10-seed:"
     cat "$t/p.said"
 }
 own='    Put each statement on a line of its own.'
@@ -301,7 +301,7 @@ same_as_exit() {
     sed 's/trap/call exit(1)/' "$t/p.j10" > "$t/q.j10"
     mv "$t/q.j10" "$t/p.j10"
     is "$1: refused" 1 "$(printf '%s\n' "$got" | tail -n 1)"
-    is "$1" "$(cd "$t" && "$root/jp10" check p.j10 2>&1; echo $?)" "$got"
+    is "$1" "$(cd "$t" && "$root/jp10-seed" check p.j10 2>&1; echo $?)" "$got"
 }
 same_as_exit "after n > 9 { trap } a mov does not fit" << 'END'
 program p

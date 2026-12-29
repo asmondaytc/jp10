@@ -4,7 +4,7 @@ This guide builds eleven programs, each adding a few ideas. It assumes you have 
 
 ## 1. Hello
 
-First get `jp10`: in the JP10 folder, `make`, then `make install DIR=~/jp10` and add that folder to `PATH` (the README says what you need, and what is optional).
+First get `jp10`: in the JP10 folder, `make`, then `sudo make install`. Or `make install DIR=$HOME/jp10`, and add that folder to `PATH`. The README says what you need, and what is optional.
 
 Type this into `hello.j10`:
 
@@ -699,6 +699,25 @@ For a window, keys and sound, go on with [SDL](sdl.md): it calls C in the same w
 **It builds, but gives the wrong answer.** Try `jp10 build --check`. It stops on a bad index, an overflow, a shift that is too large or a division that cannot work, and names the line.
 
 **It says `2 notes`.** The program is built, and nothing is wrong. Two things in it have no use, such as a function that nothing calls or a variable that nothing reads. `jp10 notes tool.j10` lists them, each with its line.
+
+**It is right, but slow.** `jp10 time` runs a program and shows which lines the processor worked on. Give it enough work, such as a large file for `wc`:
+
+```text
+$ jp10 time tests/wc.j10 < big.txt
+```
+
+The first column of the report is each line's share of the time:
+
+```text
+ 96.3%            count
+ 96.3%              loop count_loop1
+ 12.3%                27          cmp '\n', c
+  9.6%                28          jne { add 1, lines }           # not a new line: skip
+ 20.7%                29          if c = ' ' || (c >= 9 && c <= 13) {
+ 28.8%                30              mov 0, inside
+```
+
+So nearly all of it is in the loop of `count`, and that is the place to work on. Trust the share of a loop more than that of one line: a line's time can show at the line beside it. If Linux does not allow it, the message says what to do.
 
 **It still makes no sense.** Run `gdb ./tool`, then `break tool.j10:20` and `run`. `next` goes one line of your source at a time, and `info registers` shows the registers.
 

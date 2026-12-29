@@ -14,12 +14,12 @@ export TMPDIR="$PWD/self/scratch"
 J=$PWD/${1:-self/check}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD JP10_NO_GUARD
 make -s tests/tools/stopat || exit 2
 STOPAT=$PWD/tests/tools/stopat
-C=$PWD/jp10
+C=$PWD/jp10-seed
 t=$(mktemp -d "$TMPDIR/time.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
 mkdir "$t/tmp"
@@ -353,7 +353,7 @@ usage=$("$J" 2>&1)
 is "jp10 time without a file" "$usage
 2" "$("$J" time 2>&1; echo $?)"
 is "jp10 time with flags and no file: as build" "$("$J" build --check 2>&1; echo $?)" "$("$J" time --all --check 2>&1; echo $?)"
-# (the rest is that of ./jp10: self/allowtest.sh)
+# (the rest is that of ./jp10-seed: self/allowtest.sh)
 is "the usage has its line, once" '       jp10 time FILE    build, run, and show where the time went, line by line' \
     "$(echo "$usage" | grep 'jp10 time')"
 is "--check with another command" "jp10: error: --check works with build, run, asm, asks and time, not names" \

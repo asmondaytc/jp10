@@ -20,7 +20,7 @@ gcc -std=c99 -Wall -Wextra -pedantic -O2 -I self/cparse -o self/cparse/parse \
     self/cparse/dump.c self/cparse/parse.c self/cparse/read.c self/cparse/common.c || exit 2
 
 echo "building the JP10 parser"
-./jp10 build self/parse.j10 || exit 2
+./jp10-seed build self/parse.j10 || exit 2
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

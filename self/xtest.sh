@@ -1,6 +1,6 @@
 #!/bin/sh
 # self/xtest.sh - loops in loops, things 5,000 deep in each other, and div with
-# decimals: against ./jp10, which had the fixes for them first.
+# decimals: against ./jp10-seed, which had the fixes for them first.
 #
 #   sh self/xtest.sh [TRANSLATOR]
 #
@@ -9,7 +9,7 @@
 # translator gets 2 s of the processor.  Random loops come from
 # self/deep/loops.awk.  Blocks, parentheses, signs and sums may be 5,000 deep, and
 # so may constants and structs that need each other (self/deep/nested.awk), all with
-# the 8 MB of stack Linux gives.  What ./jp10 has not got yet, behind a switch, is
+# the 8 MB of stack Linux gives.  What ./jp10-seed has not got yet, behind a switch, is
 # held to the same messages, written down here.
 # DTEST_FIRST=1 stops at the first failure.  A translator that takes all its processor
 # time ends with 152, and self/broken.sh reads that in SPENT (see bound in
@@ -21,7 +21,7 @@ export TMPDIR="$PWD/self/scratch"
 J=${1:-self/check}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
 ulimit -S -s 8192
@@ -43,13 +43,13 @@ same() {
     what=$1 secs=$2
     shift 2
     n=$((n + 1))
-    ./jp10 "$@" > "$d/c.out" 2> "$d/c.err"
+    ./jp10-seed "$@" > "$d/c.out" 2> "$d/c.err"
     cs=$?
     (ulimit -c 0; ulimit -S -t "$secs"; exec "./$J" "$@") > "$d/j.out" 2> "$d/j.err"
     js=$?
     spent $js "$what"
     [ $cs = $js ] && cmp -s "$d/c.out" "$d/j.out" && cmp -s "$d/c.err" "$d/j.err" && return
-    bad "$what, $1: status $js, and ./jp10's is $cs"
+    bad "$what, $1: status $js, and ./jp10-seed's is $cs"
     diff "$d/c.err" "$d/j.err" | head -n 4
 }
 
@@ -59,7 +59,7 @@ same "18 loops" 2 asm tests/loops18.j10
 awk -v k=loop -v n=100 -f self/deep/nested.awk > "$d/p.j10"
 same "100 loops" 5 check "$d/p.j10"
 # Each loop is settled once, and the walk that reports does not settle it again: seconds
-# if it did.  ./jp10 still does, so it is not asked here.
+# if it did.  ./jp10-seed still does, so it is not asked here.
 awk -v k=loop -v n=1000 -f self/deep/nested.awk > "$d/p.j10"
 n=$((n + 1))
 (ulimit -c 0; ulimit -S -t 2; exec "./$J" check "$d/p.j10") > "$d/j.out" 2> "$d/j.err"

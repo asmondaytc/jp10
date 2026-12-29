@@ -3,7 +3,7 @@
 #
 #   sh self/btest.sh [TRANSLATOR]
 #
-# ./jp10 builds self/check.j10, that program builds it again, and so does the
+# ./jp10-seed builds self/check.j10, that program builds it again, and so does the
 # second one.  The three programs have to be the same to the byte, and their line
 # maps and what they say, the count of its notes, too.  self/atest.sh compares what the first two builds write; only here does
 # a copy that self/check built do any work.  All in a folder of its own, as other
@@ -33,13 +33,13 @@ build() {
     mv "$d/said" "$d/$1.said" || exit 1
     mv "$d/check" "$d/$1" && mv "$d/check.jplmap" "$d/$1.map" || exit 1
 }
-build 1 ./jp10
+build 1 ./jp10-seed
 build 2 "${1:-$d/1}"
 build 3 "$d/2"
 for n in 2 3; do
     for what in "" .map .said; do
         cmp "$d/1$what" "$d/$n$what" && continue
-        echo "FAIL self/check.j10: build $n is not the same as ./jp10's"
+        echo "FAIL self/check.j10: build $n is not the same as ./jp10-seed's"
         fail=$((fail + 1))
     done
 done

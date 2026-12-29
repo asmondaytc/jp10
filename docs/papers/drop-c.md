@@ -571,6 +571,8 @@ Decided by Ted on December 28, 2026. It is being built, in the order at the end.
 
 **The seed refuses nothing,** as the gate compares every command of the two. Its usage and the documentation say what it is for.
 
+**What people get is slower on very many names.** `jp10` looks for a variable, a buffer or a constant name by name: 80,000 buffers take 9.9 s of the processor, and the seed 0.5. 1,000 take under 0.05 s. The test for it allows `jp10` 15 s, and the seed 10 as before. The fix comes in 2.1.
+
 **Both print `JP10 2.0`** for `--version`.
 
 **`jp10 learn` is not in 2.0.** The seed keeps it, and its tests run on the seed. The release notes list it, and `jp10` says, with status 2:
@@ -594,10 +596,14 @@ A tag, and a release on GitHub with three files:
 | File | What it is |
 |---|---|
 | the source, a tarball | the project at the tag, with `self/check.s` in it |
-| the program, a tarball for x86-64 Linux | `jp10` and its `lib/`. `jp10` is static: it needs no library of C on the computer, only its own `lib/`, and `as` and `ld` to build |
+| the program, a tarball for x86-64 Linux | `bin/jp10` and `share/jp10/lib`, to be unpacked in `/usr/local`. `jp10` is static: it needs no library of C on the computer, only its own `lib/`, and `as` and `ld` to build |
 | `SHA256SUMS` | the checksums of the two |
 
-**It is built for one folder, `/usr/local/share/jp10`,** with the libraries in `/usr/local/share/jp10/lib`, as `make install DIR=/usr/local/share/jp10` puts them. `jp10` has the whole path of its `lib/` in it, and so has its debug information. Tried on December 28: moved to another folder it says `cannot open .../lib/syscalls.j10`, and two builds of one source in two folders have different bytes. So the tarball is unpacked there, and the release notes say so. That `jp10` looks for `lib/` beside itself waits for 2.1.
+**It is built for one folder, `/usr/local/share/jp10`,** with the libraries in `/usr/local/share/jp10/lib`, as a plain `make install` puts them. That puts `jp10` and `jp10-seed` in `/usr/local/bin`, and `lib/`, the editor plugin and the source of `jp10` in `/usr/local/share/jp10`.
+
+**`make install DIR=FOLDER`** puts everything in one folder of your own, and builds both programs again for it, as the whole path of `lib/` is built in. Before it writes anything it compares that path with the folder that `lib/` goes in. When they are not the same, as with a space in the name or a `~` that the shell left alone, it is refused, with both paths and the reason: that `jp10` could not find its `lib/`.
+
+`jp10` has the whole path of its `lib/` in it, and so has its debug information. Tried on December 28: moved to another folder it says `cannot open .../lib/syscalls.j10`, and two builds of one source in two folders have different bytes. So the tarball goes there, and the release notes say so. That `jp10` looks for `lib/` beside itself waits for 2.1.
 
 **Anyone can build it again** from `check.s`, with `as` and `ld` and no `jp10` from before, as in "Building it on a new computer", in the same folder, and compare the bytes. They depend on `as` and `ld` too, so the release notes give the version of both.
 
@@ -605,7 +611,7 @@ A tag, and a release on GitHub with three files:
 
 1. This section, approved. **Done.**
 2. The one file of allowed differences, and the gate that reads it. No output changes. **Done.**
-3. The names, the version, `learn`, `make install`, and the tests and documents that name them. This is the commit after which `jp10` is `self/check`.
+3. The names, the version, `learn`, `make install`, and the tests and documents that name them. This is the commit after which `jp10` is `self/check`. **Done.**
 4. The script that packs the release, tried from its tarballs alone, with nothing of the project beside them.
 5. The gate, `broken.sh` and a full `make test`, on the last commit. Then a report, and the push, the tag and the release on GitHub, each at a word of Ted's.
 

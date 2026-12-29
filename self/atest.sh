@@ -1,16 +1,16 @@
 #!/bin/sh
-# self/atest.sh - ./jp10 asm against self/check asm.
+# self/atest.sh - ./jp10-seed asm against self/check asm.
 #
 #   sh self/atest.sh
 #
 # The same files as self/ctest.sh: the listing, or the messages of a file that
-# ./jp10 refuses.  For a program the .s a build writes is compared too, and so are
+# ./jp10-seed refuses.  For a program the .s a build writes is compared too, and so are
 # the program and its line map.
 #
-# A file ./jp10 accepts is then compared again with --check, in the test build
+# A file ./jp10-seed accepts is then compared again with --check, in the test build
 # (JP10_TEST_BUILD=1), and with both.  "checked" counts those comparisons.
 # One is left out: the listing of self/check.j10 in the test build and with
-# both, which takes ./jp10 100 seconds each.  Its .s is compared.
+# both, which takes ./jp10-seed 100 seconds each.  Its .s is compared.
 
 cd "$(dirname "$0")/.." || exit 2
 
@@ -21,7 +21,7 @@ export TMPDIR=self/scratch
 if [ -z "${JP10_BUILT:-}" ]; then
     echo "building the JP10 checker"
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 
 tmp=$(mktemp -d)
@@ -126,9 +126,9 @@ exec /usr/bin/as "$@"
 EOF
 chmod +x "$tmp/bin/as"
 
-# The program and its line map, NAME and NAME.jplmap, as ./jp10 left them and as
+# The program and its line map, NAME and NAME.jplmap, as ./jp10-seed left them and as
 # ./self/check did: byte for byte the same.  tests/mapcheck.sh has what is right.
-# kept: those of ./jp10 are put aside, so that self/check makes both.
+# kept: those of ./jp10-seed are put aside, so that self/check makes both.
 kept() {
     rm -f "$tmp/c.prog" "$tmp/c.map"
     [ ! -f "${src%.j10}" ] || mv "${src%.j10}" "$tmp/c.prog"
@@ -177,7 +177,7 @@ modes() {
             fi
             rm -f "$tmp/c.s" "$tmp/j.s"
             JP10_TEST_BUILD=$junk JP10_SYSCALLS=$sys AS_SAVE=$tmp/c.s PATH="$tmp/bin:$PATH" \
-                ./jp10 $cmd $flag "$src" > "$tmp/c.out" 2> "$tmp/c.err"
+                ./jp10-seed $cmd $flag "$src" > "$tmp/c.out" 2> "$tmp/c.err"
             cs=$?
             [ "$cmd" = asm ] || kept
             JP10_TEST_BUILD=$junk JP10_SYSCALLS=$sys AS_SAVE=$tmp/j.s PATH="$tmp/bin:$PATH" \
@@ -219,10 +219,10 @@ while IFS= read -r path; do
     base=${path%.j10}
     run=$(stage_of "$path")
     if [ -f "$base.syscalls" ]; then
-        JP10_SYSCALLS="$base.syscalls" ./jp10 asm "$run" > "$tmp/c.out" 2> "$tmp/c.err"
+        JP10_SYSCALLS="$base.syscalls" ./jp10-seed asm "$run" > "$tmp/c.out" 2> "$tmp/c.err"
         cs=$?
     else
-        ./jp10 asm "$run" > "$tmp/c.out" 2> "$tmp/c.err"
+        ./jp10-seed asm "$run" > "$tmp/c.out" 2> "$tmp/c.err"
         cs=$?
     fi
     body=0
@@ -264,11 +264,11 @@ while IFS= read -r path; do
         src=$bdir/$(basename "$run")
         if [ -f "$base.syscalls" ]; then
             JP10_SYSCALLS="$base.syscalls" AS_SAVE=$tmp/c.s PATH="$tmp/bin:$PATH" \
-                ./jp10 build "$src" > "$tmp/c.bout" 2> "$tmp/c.berr"
+                ./jp10-seed build "$src" > "$tmp/c.bout" 2> "$tmp/c.berr"
             cbs=$?
         else
             AS_SAVE=$tmp/c.s PATH="$tmp/bin:$PATH" \
-                ./jp10 build "$src" > "$tmp/c.bout" 2> "$tmp/c.berr"
+                ./jp10-seed build "$src" > "$tmp/c.bout" 2> "$tmp/c.berr"
             cbs=$?
         fi
         kept

@@ -1,5 +1,5 @@
 #!/bin/sh
-# self/grid.sh - every instruction and every jump, against ./jp10.
+# self/grid.sh - every instruction and every jump, against ./jp10-seed.
 #
 #   sh self/grid.sh [TRANSLATOR]
 #
@@ -18,7 +18,7 @@ tr=$PWD/${1:-self/check}
 root=$PWD
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
 part=${JP10_PART:-0 1}
@@ -30,11 +30,11 @@ fail() { failed=$((failed + 1)); echo "FAIL $*"; }
 
 if [ "${part% *}" = 0 ]; then
     cp self/itable.j10 self/instr.j10 self/ptree.j10 self/scan.j10 "$t/"
-    ./jp10 build "$t/itable.j10" > "$t/said" 2>&1 || { cat "$t/said"; exit 2; }
+    ./jp10-seed build "$t/itable.j10" > "$t/said" 2>&1 || { cat "$t/said"; exit 2; }
     "$t/itable" > "$t/said" 2>&1 || fail "the tables of self/instr.j10: $(cat "$t/said")"
 
-    # jp10 instructions: the same as ./jp10's, and as tests/instrcheck.sh wants it.
-    ./jp10 instructions > "$t/c.words" 2>&1; echo $? >> "$t/c.words"
+    # jp10 instructions: the same as ./jp10-seed's, and as tests/instrcheck.sh wants it.
+    ./jp10-seed instructions > "$t/c.words" 2>&1; echo $? >> "$t/c.words"
     "$tr" instructions > "$t/j.words" 2>&1; echo $? >> "$t/j.words"
     cmp -s "$t/c.words" "$t/j.words" || fail "jp10 instructions: $(diff "$t/c.words" "$t/j.words" | sed -n 2,4p)"
     for p in format jumps words; do
@@ -53,7 +53,7 @@ if [ "${part% *}" = 0 ]; then
 fi
 
 mkdir "$t/p" "$t/c" "$t/j"
-./jp10 instructions > "$t/words" || exit 2
+./jp10-seed instructions > "$t/words" || exit 2
 awk -v out="$t/p" -f tests/instructions/programs.awk "$t/words" | cut -f 1,3 > "$t/list"
 awk -v out="$t/p" -f self/grid.awk "$t/words" >> "$t/list"
 # The same number every day: fewer is a script that broke, not a pass.
@@ -71,11 +71,11 @@ tell() {
     done < "$t/list" > "$2"
 }
 cd "$t/p" || exit 2
-tell "$root/jp10" "$t/c/all" &
+tell "$root/jp10-seed" "$t/c/all" &
 tell "$tr" "$t/j/all"
 wait
 taken=$(grep -c '^-- asm 0$' "$t/c/all")
-[ "$taken" -ge $((1900 / ${part#* })) ] || fail "only $taken programs are taken by ./jp10"
+[ "$taken" -ge $((1900 / ${part#* })) ] || fail "only $taken programs are taken by ./jp10-seed"
 if ! cmp -s "$t/c/all" "$t/j/all"; then
     for w in c j; do awk -v to="$t/$w" '/^== /{ if (f) close(f); f = to "/" $2 } { print > f }' "$t/$w/all"; done
     while IFS='	' read -r p what; do

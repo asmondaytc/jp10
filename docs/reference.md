@@ -1,6 +1,6 @@
 # JP10 reference
 
-This covers JP10 1.4, and what 2.0 adds so far, for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
+This covers JP10 2.0 for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
 
 **Code you have written keeps building, and keeps doing the same.** `jp10 --version` says which version you have. A change that affects existing code is rare, and then:
 
@@ -1018,6 +1018,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 build FILE` | Makes the program beside the source, without the `.j10`. A file of that name that jp10 did not make is refused, never written over; so is a program whose symbols `strip` removed, as nothing says any more who made it. Beside the program goes its line map, `NAME.jplmap` (section 26) |
 | `jp10 build --check FILE` | Adds tests that stop the program, name the line, and exit with status 101 |
 | `jp10 run FILE ARGS...` | Builds, runs, and passes on the exit status |
+| `jp10 time [--all] [--check] FILE ARGS...` | Builds, runs, and shows where the time went, line by line (below) |
 | `jp10 asm FILE` | Shows each of the program’s lines with its assembly |
 | `jp10 check FILE` | Reports mistakes without building. FILE may be a library |
 | `jp10 header NAME HEADER [PKG]` | Writes a description file for a C library (section 23) |
@@ -1028,12 +1029,51 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 upgrade FILE` | Writes `ask` for the system calls in FILE, a program or a library, and the `asks` lines that are then needed (below) |
 | `jp10 asks [--check] FILE` | All a program may ask the kernel for (below). FILE may be a library |
 | `jp10 instructions` | What JP10 knows of its words, for programs to read (below) |
-| `jp10 learn FILE.c [NAME] [-- OPTIONS]` | Each C function as gcc compiled it, in JP10, with its C beside it: for reading. OPTIONS go to gcc. See [learn.md](learn.md) |
-| `jp10 --version` | Prints the version, such as `JP10 1.4` |
+| `jp10 learn FILE.c [NAME] [-- OPTIONS]` | Each C function as gcc compiled it, in JP10, with its C beside it: for reading. OPTIONS go to gcc. See [learn.md](learn.md). Not in 2.0: it comes in 2.1, and until then `jp10-seed learn` does it |
+| `jp10 --version` | Prints the version, such as `JP10 2.0` |
 
-`--check` also works with `run`, `asm` and `asks`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift and rotate counts, and division, and it puts the heap in guard mode.
+`--check` also works with `run`, `time`, `asm` and `asks`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift and rotate counts, and division, and it puts the heap in guard mode.
 
 **When what it prints cannot be written,** as on a full disk, every command says `cannot write to standard output` and ends with 1, and so does one whose warnings are lost. A file that `jp10 upgrade` has changed by then stays changed, and it says that too. When standard input, output or error is closed, `/dev/null` takes its place, the wrong way round: reading and writing still fail, also in the program of `jp10 run`, and no file opened later gets the number.
+
+**Time.** `jp10 time FILE ARGS...` builds the program, runs it, and shows which lines the processor worked on. It is in the JP10 that is written in JP10 (`self/check.j10`); `jp10-seed`, the translator in C, does not have it.
+
+```text
+$ jp10 time tests/wc.j10 < big.txt
+3596800 73565600 406073600
+wc ran for 0.74 seconds and worked for 0.74: 3413 samples, one for each 1000000 cycles.
+
+ share   Linux
+100.0%    3.7%  tests/wc.j10
+ 96.3%            count
+ 96.3%              loop count_loop1
+ 12.3%                27          cmp '\n', c
+  9.6%                28          jne { add 1, lines }           # not a new line: skip
+ 20.7%                29          if c = ' ' || (c >= 9 && c <= 13) {
+ 28.8%                30              mov 0, inside
+                     ...
+  5.7%                33              jne {                      # already in a word: skip
+  0.1%                34                  mov 1, inside
+                     ...
+  7.0%                38          add 1, at
+ 11.0%                39          sub 1, left
+  1.1%                40      } jne                              # more bytes: go back
+  3.7%    3.7%    start
+  3.7%    3.7%      loop start_loop1
+  3.7%    3.7%        58          mov ask read(fd, buf, BUFSIZE), got
+```
+
+- **A sample** is taken each time the program has used 1,000,000 cycles of the processor, and a share is of all samples. Waiting, for a key or the disk, uses none.
+- **`Linux`** is the part of the share that was spent in Linux, for the line that asked. It is in the share, not added to it.
+- **Read a line together with its neighbours.** The processor works on many instructions at once, so a line's time can show at a line near it. The share of a loop or a function is right: with 1,000 samples, 10% is good to 2%. Below 1,000 the report says that they are too few; give the program more work.
+- **Compare on a quiet computer.** What else runs changes the shares too.
+- **Functions** are shown from 1% on, and lines and loops from 0.1%. `--all` shows every line of each file that has a sample. Libraries have a block of their own, and C's functions stand under their file, such as `libc.so.6`.
+- **Only the program itself is measured,** in its first thread, and no program that it starts.
+- **The program is left alone.** Its input and output are its own, and the report goes to standard error after it has ended. Ctrl+C ends the program, and the report still comes.
+- **The exit status** is the program's own, or 128 and the signal's number if a signal ended it, as with `jp10 run`. It is 1 instead in two cases: the program was not run, because the build failed, Linux allows no samples or the program could not be started; or it was run, whatever it ended with, but a warning or the report could not be written whole, as on a full disk or without memory. A 1 can also be the program's own; the message on standard error tells them apart.
+- **With `--check`** the tests are in the times, and the report says so.
+
+Linux has to allow it: `/proc/sys/kernel/perf_event_paranoid` has to be 2 or less. At 2 the report comes without the time in Linux. Above 2, as on Debian and Ubuntu, `jp10 time` builds the program, does not run it, and prints a command that allows it until the next restart.
 
 **Notes.** After `jp10 build`, a line such as `3 notes` says that the program has things in it without a use. `jp10 notes FILE` lists them as `FILE:LINE: KIND: NAME`: the program's own file first, then the libraries in its folder, by line. A note is no mistake and no warning, nothing is changed, and whether it should go is for you. With none, neither prints anything.
 
@@ -1106,7 +1146,7 @@ The number stays the same when a word, a new kind of line or a field at the end 
 
 ## 26. The line map
 
-`jp10 build sum.j10` makes the program `sum`, and beside it `sum.jplmap`: a text file that says which addresses came from which line, for a profiler or a tool of your own. `jp10 run` builds, so it writes one too. There is no option to leave it out.
+`jp10 build sum.j10` makes the program `sum`, and beside it `sum.jplmap`: a text file that says which addresses came from which line, for `jp10 time` (section 24), another profiler or a tool of your own. `jp10 run` and `jp10 time` build, so they write one too. There is no option to leave it out.
 
 One entry to a line, one space between the fields:
 

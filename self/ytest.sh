@@ -17,7 +17,7 @@ tr=$PWD/${1:-self/check}
 script=${2:-self/first.sh}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 # (first.sh clears these itself, which is tried below with each one set)
 unset JP10_TEST_BUILD JP10_SYSCALLS JP10_NO_GUARD LDEMULATION GNUTARGET LD_RUN_PATH
@@ -56,7 +56,7 @@ is "write, with self/check" "0 " "$(sh "$t/old/self/first.sh" write "$tr" 2>&1; 
 mv "$t/old/self/check.s" "$t/tr.s"
 
 part_0() {
-    is "write, with jp10" "0 " "$(sh "$t/old/self/first.sh" write "$root/jp10" 2>&1; echo "$? ")"
+    is "write, with jp10" "0 " "$(sh "$t/old/self/first.sh" write "$root/jp10-seed" 2>&1; echo "$? ")"
     is "both write the same .s" "" "$(cmp "$t/old/self/check.s" "$t/tr.s" 2>&1)"
     is "it has the folder of lib/ in two lines" 2 "$(grep '^	\.asciz	' "$t/tr.s" | grep -cF "\"$root/lib/")"
     # What is set in the environment does not get in.  This is all that jp10 reads there: a
@@ -103,12 +103,12 @@ part_1() {
     mv self/check self/check.jplmap ../mine/
     is "built here, and not in a folder of its own" 0 "$(bare ../mine/check build self/check.j10 > ../said 2>&1; echo $?)"
     is "it is the same, with all it says of its source" "" "$(cmp self/check ../mine/check 2>&1; cmp self/check.jplmap ../mine/check.jplmap 2>&1)"
-    # ./jp10 looks for lib/ in its own folder: only that differs, in the names of the files
-    if has objcopy "first.sh: what it builds is what ./jp10 builds"; then
-        "$root/jp10" build self/check.j10 > /dev/null 2>&1
+    # ./jp10-seed looks for lib/ in its own folder: only that differs, in the names of the files
+    if has objcopy "first.sh: what it builds is what ./jp10-seed builds"; then
+        "$root/jp10-seed" build self/check.j10 > /dev/null 2>&1
         objcopy -O binary -j .text self/check ../c.text
         objcopy -O binary -j .text ../mine/check ../j.text
-        is "it is what ./jp10 builds here" "" "$(cmp ../c.text ../j.text 2>&1)"
+        is "it is what ./jp10-seed builds here" "" "$(cmp ../c.text ../j.text 2>&1)"
     fi
 }
 

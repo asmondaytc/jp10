@@ -15,7 +15,7 @@ export TMPDIR="$PWD/self/scratch"
 tr=$PWD/${1:-self/check}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
 make -s tests/tools/stopat || exit 2
@@ -594,8 +594,8 @@ function start {
     call exit(0)
 }
 END
-./jp10 build --check "$t/maps.j10" > "$t/built" 2>&1 && mv "$t/maps" "$t/checked" || { unbuilt maps.j10 "$t/built"; exit 1; }
-./jp10 build "$t/maps.j10" > "$t/built" 2>&1 || { unbuilt maps.j10 "$t/built"; exit 1; }
+./jp10-seed build --check "$t/maps.j10" > "$t/built" 2>&1 && mv "$t/maps" "$t/checked" || { unbuilt maps.j10 "$t/built"; exit 1; }
+./jp10-seed build "$t/maps.j10" > "$t/built" 2>&1 || { unbuilt maps.j10 "$t/built"; exit 1; }
 # (a warning says nothing of what a broken copy does)
 [ $# -ne 0 ] || is "the program of this test builds without a warning" "" "$(grep -v ' notes\{0,1\}$' "$t/built")"
 
@@ -742,7 +742,7 @@ cp "$t/maps.j10" "$t/real.j10"
 sed -i 's/^program maps/program real/' "$t/real.j10"
 for how in "" --check; do
     for tests in 0 1; do
-        JP10_TEST_BUILD=$tests ./jp10 build $how "$t/real.j10" > "$t/built" 2>&1 || { unbuilt real.j10 "$t/built"; exit 1; }
+        JP10_TEST_BUILD=$tests ./jp10-seed build $how "$t/real.j10" > "$t/built" 2>&1 || { unbuilt real.j10 "$t/built"; exit 1; }
         known "$t/real.jplmap" "a map with '$how' and test $tests"
         sed -n 3p "$t/real.jplmap" >> "$t/kinds"
     done

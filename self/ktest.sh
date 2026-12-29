@@ -6,7 +6,7 @@
 # main's own tests, tests/askcheck.sh, which take any translator: every system call in
 # every place an ask may stand, the lists, the results that nothing checks, functions
 # that call each other, and asm blocks.  Those for jp10 upgrade and jp10 asks are in
-# self/gtest.sh.  The messages of tests/errors/ask*.j10 are held against ./jp10 too.  DTEST_FIRST=1 stops at the first part that fails.
+# self/gtest.sh.  The messages of tests/errors/ask*.j10 are held against ./jp10-seed too.  DTEST_FIRST=1 stops at the first part that fails.
 
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
@@ -14,7 +14,7 @@ export TMPDIR="$PWD/self/scratch"
 tr=$PWD/${1:-self/check}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 t=$(mktemp -d "$TMPDIR/k.XXXXXX") || exit 2
 trap 'chmod -R u+w "$t"; rm -rf "$t"' EXIT
@@ -33,10 +33,10 @@ for part in lists old exit names runs newer counter results circles blocks same;
     head -n 12 "$t/said"
     [ -z "${DTEST_FIRST:-}" ] || exit 1
 done
-# What is refused: the message is the one of ./jp10.
+# What is refused: the message is the one of ./jp10-seed.
 for file in tests/errors/ask*.j10 tests/errors/check_asm_uses_undeclared.j10; do
     n=$((n + 1))
-    ./jp10 check "$file" > "$t/c" 2>&1
+    ./jp10-seed check "$file" > "$t/c" 2>&1
     cs=$?
     "$tr" check "$file" > "$t/j" 2>&1
     [ $? = $cs ] && cmp -s "$t/c" "$t/j" && continue
@@ -51,14 +51,14 @@ mkdir "$t/two"
 while IFS= read -r line; do
     n=$((n + 1))
     printf 'program p\n\nfunctions\n    f()\n        returns rax i64\n    getpid()\n        returns rax i64\n    start()\n\ncode\nfunction f { return 1 }\nfunction getpid { return 2 }\nfunction start {\n    %b\n    call exit(0)\n}\n' "$line" > "$t/two/p.j10"
-    for one in "$PWD/jp10" "$tr"; do
+    for one in "$PWD/jp10-seed" "$tr"; do
         (cd "$t/two" && "$one" check p.j10 && "$one" notes p.j10) > "$t/${one##*/}.said" 2>&1
         echo "$?" >> "$t/${one##*/}.said"
     done
-    cmp -s "$t/jp10.said" "$t/${tr##*/}.said" && continue
+    cmp -s "$t/jp10-seed.said" "$t/${tr##*/}.said" && continue
     failed=$((failed + 1))
     echo "FAIL $line"
-    diff "$t/jp10.said" "$t/${tr##*/}.said" | head -n 6
+    diff "$t/jp10-seed.said" "$t/${tr##*/}.said" | head -n 6
     [ -z "${DTEST_FIRST:-}" ] || exit 1
 done << 'END'
 if getppid() = f() { trap }
@@ -81,7 +81,7 @@ END
 n=$((n + 1))
 printf 'library own\n\nfunctions\n    public getpid()\n        returns rax i64\n\ncode\nfunction getpid { return 2 }\n' > "$t/two/own.j10"
 printf 'program p\nuse own\n\nfunctions\n    start()\n\ncode\nfunction start {\n    mov ask getpid(), _\n    call exit(0)\n}\n' > "$t/two/p.j10"
-if [ "$(cd "$t/two" && "$tr" notes p.j10 2>&1)" != "$(root=$PWD; cd "$t/two" && "$root/jp10" notes p.j10 2>&1)" ]; then
+if [ "$(cd "$t/two" && "$tr" notes p.j10 2>&1)" != "$(root=$PWD; cd "$t/two" && "$root/jp10-seed" notes p.j10 2>&1)" ]; then
     failed=$((failed + 1))
     echo "FAIL a library with a getpid"
 fi

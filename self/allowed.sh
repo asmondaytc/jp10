@@ -19,6 +19,8 @@ allowed=$(awk -F '\t' '
     function put(s) { gsub(/[\\&\/]/, "\\\\&", s); return s }
     $1 == "usage" { print "/^" plain($3) "$/d" }
     $1 == "words" { print "s/^" plain($4) "/" put($5) "/" }
+    $1 == "gone" { if (!($3 in after)) order[++n] = $3; after[$3] = after[$3] "\\\n" put($4) }
+    END { for (k = 1; k <= n; k++) print "s/^" plain(order[k]) "$/&" after[order[k]] "/" }
 ' "$allowed_list")
 [ -n "$allowed" ] || { echo "self/allowed.sh: nothing was read from $allowed_list" >&2; exit 2; }
 

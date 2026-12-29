@@ -1,6 +1,6 @@
 #!/bin/sh
 # self/utest.sh - jp10 users and jp10 regs --probes of self/check against
-# ./jp10's.
+# ./jp10-seed's.
 #
 #   sh self/utest.sh [TRANSLATOR]
 #
@@ -12,11 +12,11 @@ cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
 export TMPDIR="${TMPDIR:-self/scratch}"
 ROOT=$PWD
-C=$PWD/jp10
+C=$PWD/jp10-seed
 J=$PWD/${1:-self/check}
 if [ -z "${JP10_BUILT:-}" ] && [ $# = 0 ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 d=$(mktemp -d)
 trap 'chmod -R u+rwx "$d"; rm -rf "$d"' EXIT
@@ -40,11 +40,11 @@ same() {
         ls -A "$TMPDIR" >> "$D/$n.out" 2> /dev/null
     done
     cases=$((cases + 1))
-    if ! cmp -s "$D/jp10.out" "$D/check.out" || ! cmp -s "$D/jp10.err" "$D/check.err"; then
+    if ! cmp -s "$D/jp10-seed.out" "$D/check.out" || ! cmp -s "$D/jp10-seed.err" "$D/check.err"; then
         fail=$((fail + 1))
         echo "FAIL $what"
-        diff "$D/jp10.err" "$D/check.err" | head -n 10
-        diff "$D/jp10.out" "$D/check.out" | head -n 10
+        diff "$D/jp10-seed.err" "$D/check.err" | head -n 10
+        diff "$D/jp10-seed.out" "$D/check.out" | head -n 10
         [ "$J" = "$ROOT/self/check" ] || exit 1
     fi
 }

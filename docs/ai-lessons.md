@@ -2,7 +2,7 @@
 
 Read [ai-start.md](ai-start.md) first: this page holds what it and the [reference](reference.md) do not say. Each lesson cost time while a terminal, an editor and several libraries were written in JP10. `make test` builds every example here: a right one runs, and a wrong one gives the message quoted with it.
 
-**Before anything else, run `make`.** Pulling new sources does not rebuild `./jp10`. An old one fails inside a library nobody touched, with something like `lib/print.j10:60: error: expected ( after asks, found 'write'`. That is the old translator and not your program.
+**Before anything else, run `make`.** Pulling new sources does not rebuild `./jp10`, nor `./jp10-seed`, which builds it. An old one fails inside a library nobody touched, with something like `lib/print.j10:60: error: expected ( after asks, found 'write'`. That is the old translator and not your program.
 
 ## Contracts
 

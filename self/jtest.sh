@@ -12,11 +12,11 @@
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
 ROOT=$PWD
-C=$PWD/jp10
+C=$PWD/jp10-seed
 J=$PWD/${1:-self/check}
 if [ -z "${JP10_BUILT:-}" ] && [ $# = 0 ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 make -s tests/tools/noreap tests/tools/stopat tests/tools/ptyrun || exit 2
 NOREAP=$PWD/tests/tools/noreap
@@ -747,7 +747,7 @@ part_start() {
         is "TERM: it ends by the signal, and nothing is left" "signal 15 none" "$(cat ended)$(state good)"
     ) &
     (
-        # 9 to the guardian: the child goes too, and the folder stays, as with ./jp10
+        # 9 to the guardian: the child goes too, and the folder stays, as with ./jp10-seed
         place nine
         tool as "echo \$\$ > '$p/left'" ': > up' 'exec sleep 60'
         sh -c "$numbered" sh "$J" build good.j10 > out 2>&1 &
@@ -760,7 +760,7 @@ part_start() {
         is "9 to the guardian" "137 1" "$? $(ls tmp | wc -l)"
         sleep 0.5
         is "9 to the guardian: the child" gone "$(runs "$child" && echo on || echo gone)"
-        kill -KILL "$(cat left)"            # with ./jp10 it runs on too
+        kill -KILL "$(cat left)"            # with ./jp10-seed it runs on too
     ) &
     (place run1; running --default-signal=TERM; running --block-signal=TERM) &
     for sig in HUP INT QUIT PIPE TERM; do
@@ -840,7 +840,7 @@ part_keys() {
 
 # ---- 10, 22, 23, 24. what Linux refuses, long names, and files of the user's --------------------
 # no_guard WHAT CALL WHEN COMMAND...: that call of the guardian's is refused.  Then no tool can be
-# started, and ./jp10, which cannot start one either, says the same.
+# started, and ./jp10-seed, which cannot start one either, says the same.
 no_guard() {
     what=$1; call=$2; when=$3
     shift 3
@@ -853,7 +853,7 @@ no_guard() {
         rm -f good good.jplmap
         [ ! -e again ] || cp again z.j10
     fi
-    # (./jp10 header --again and users leave their folder then: changeover.md)
+    # (./jp10-seed header --again and users leave their folder then: changeover.md)
     got=$(said_by j strace -o trace -e "trace=$call" -e "inject=$call:error=EAGAIN:when=$when" "$J" "$@")
     is "$what is refused: $*" "$want none" "$got $(state good)"
     is "$what is refused: $*, by the test" 1 "$(grep INJECTED trace | grep -c '^[sfp]\|MAP_SHARED|MAP_ANONYMOUS')"
@@ -954,7 +954,7 @@ part_refused() {
                     rm -f "$p/good" "$p/good.jplmap"
                 done
             )
-            is "a path of $n bytes, and a TMPDIR nearly as long" "$(cat path.jp10)" "$(cat "path.${J##*/}")"
+            is "a path of $n bytes, and a TMPDIR nearly as long" "$(cat path.jp10-seed)" "$(cat "path.${J##*/}")"
             (cd "$deep" && rm -r "$(printf "%0$((rest / 2))d" 1)")
         done
         rm -r "$p/deep"
@@ -1308,7 +1308,7 @@ function start {
     call leave(0)
 }
 END
-    ./jp10 build "$t/small/small.j10" > "$t/small/said" 2>&1 || { unbuilt small.j10 "$t/small/said"; exit 2; }
+    ./jp10-seed build "$t/small/small.j10" > "$t/small/said" 2>&1 || { unbuilt small.j10 "$t/small/said"; exit 2; }
     SMALL=$t/small/small
     "$SMALL" names > "$t/small/names"
 }
@@ -1585,7 +1585,7 @@ part_mistaken() {
     ' "$(dirname "$J")/check.j10" > "$t/copy/check.j10"
     # (three lines are looked for by their text: one that is not there is no copy to test)
     [ "$(grep -c '^        call mistaken([012])$' "$t/copy/check.j10")" = 3 ] || echo "the three calls are not in it" > "$t/copy/said"
-    if [ -s "$t/copy/said" ] || ! ./jp10 build "$t/copy/check.j10" > "$t/copy/said" 2>&1; then
+    if [ -s "$t/copy/said" ] || ! ./jp10-seed build "$t/copy/check.j10" > "$t/copy/said" 2>&1; then
         unbuilt "the copy with a mistake in it" "$t/copy/said" >> "$log"
         return
     fi
@@ -2003,7 +2003,7 @@ part_run() {
                 strace -f -o trace -e trace=rename -e inject=rename:error=EACCES "$tr" run good.j10 > "said.${tr##*/}" 2>&1
                 echo "$? $(state good)" >> "said.${tr##*/}"
             done
-            is "run, and the map cannot be written" "$(cat said.jp10)" "$(cat said.check)"
+            is "run, and the map cannot be written" "$(cat said.jp10-seed)" "$(cat said.check)"
             is "run, and the map cannot be written: it is not run" "0 1 none" "$(grep -c 'it runs' said.check) $(tail -n 1 said.check)"
         ) &
         (

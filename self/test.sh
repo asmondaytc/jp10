@@ -39,9 +39,9 @@ echo "building the JP10 checker"
 make -s self/where.j10 || exit 2
 if [ -n "${JP10_BUILD_CHECK:-}" ]; then
     echo "jp10 build --check"
-    ./jp10 build --check self/check.j10 || exit 2
+    ./jp10-seed build --check self/check.j10 || exit 2
 else
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 export JP10_BUILT=1
 
@@ -218,10 +218,10 @@ echo "what the two may do differently"
 report allowtest 1
 echo "trap"
 report ttest "$TPARTS"
-# Against ./jp10 check, where, public and regs.
+# Against ./jp10-seed check, where, public and regs.
 echo "the checker"
 report ctest "$CPARTS"
-# Against ./jp10 asm, and the .s, the program and the line map of a build.
+# Against ./jp10-seed asm, and the .s, the program and the line map of a build.
 echo "the assembly"
 report atest "$APARTS"
 # Whatever was started counts, also when nothing above reports it.

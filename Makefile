@@ -1,11 +1,13 @@
 # Makefile for jp10.
 #
-#   make                    build the jp10 command, and self/check, the same
-#                           translator written in JP10
+#   make                    build jp10-seed, the translator in C, and with it
+#                           jp10, the one written in JP10 (self/check.j10)
 #   make test               build it and run every test
 #   make bench              what translating costs, against bench/translate/BASELINE
-#   make install DIR=FOLDER put jp10, its libraries, the editor plugin and
-#                           self/check in FOLDER (FOLDER/jp10, FOLDER/lib,
+#   make install            put jp10 and jp10-seed in /usr/local/bin, and the
+#                           libraries, the editor plugin and the source of
+#                           jp10 in /usr/local/share/jp10
+#   make install DIR=FOLDER put all of it in FOLDER (FOLDER/jp10, FOLDER/lib,
 #                           FOLDER/editor, FOLDER/self)
 #   make public-list        accept lib/'s public declarations as they are now
 #   make clean              remove what make built
@@ -19,7 +21,7 @@ SYSCALLS = $(CURDIR)/lib/syscalls.j10
 SOURCES = src/main.c src/common.c src/read.c src/parse.c src/check.c src/regcheck.c \
           src/lower.c src/write.c src/map.c src/header.c src/users.c src/notes.c src/asks.c src/instr.c src/learn.c src/learn_read.c
 
-all: jp10 self/check
+all: jp10
 
 # The folder jp10 is built for, kept in .jp10-folder: jp10 reads that
 # folder's lib/, so a copy of the project (cp -a keeps the times, and
@@ -29,12 +31,16 @@ all: jp10 self/check
 .jp10-folder: FORCE
 	@[ "$$(cat $@ 2> /dev/null)" = "$(CURDIR)" ] || echo "$(CURDIR)" > $@
 
-jp10: $(SOURCES) src/jp10.h src/learn.h .jp10-folder
+# jp10 is self/check by another name, so it is always the one built last.
+jp10: self/check
+	@[ "$$(readlink $@)" = self/check ] || ln -sf self/check $@
+
+jp10-seed: $(SOURCES) src/jp10.h src/learn.h .jp10-folder
 	$(CC) $(CFLAGS) -DJP10_SYSCALLS='"$(SYSCALLS)"' -o $@ $(SOURCES)
 
 # The same folder for the translator written in JP10 (self/): a library
 # with the whole path of lib/ in it, written again when the folder changes.
-# Its .s files have the same .file lines as jp10's that way.  make install
+# Its .s files have the same .file lines as jp10-seed's that way.  make install
 # writes one with the folder it installs in.
 WHERE = printf '%s\n' '\# Written by make: where lib/ is.  jp10 has the same path built in.' \
 	    'library where' '' \
@@ -45,8 +51,8 @@ self/where.j10: .jp10-folder Makefile
 
 SELF = self/check.j10 self/guard.j10 self/drive.j10 self/instr.j10 self/ptree.j10 self/scan.j10 self/users.j10 \
        self/header.j10 self/linemap.j10 self/samples.j10 self/readmap.j10 self/report.j10 self/time.j10
-self/check: jp10 self/where.j10 $(SELF) $(wildcard lib/*.j10)
-	./jp10 build self/check.j10
+self/check: jp10-seed self/where.j10 $(SELF) $(wildcard lib/*.j10)
+	./jp10-seed build self/check.j10
 
 # Programs the tests use: the forms checker and the agreement generator.
 TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
@@ -74,7 +80,7 @@ tests/tools/%: tests/tools/%.c
 tests/tools/learnagree: tests/tools/learnagree.c learn/*.c tests/learn/*.c
 	$(CC) -std=c99 -Wall -Wextra -O1 $(FORTIFY) -o $@ $< -lm
 
-test: jp10 $(TOOLS)
+test: jp10 jp10-seed $(TOOLS)
 	sh tests/run_tests.sh
 
 # Memory, time and size of both translators.  Not part of make test: it wants a
@@ -85,12 +91,12 @@ bench:
 # The quick run, for everyday work: small counts, and only the broken
 # copies of what changed (tests/run_tests.sh, JP10_QUICK).  make test is
 # the test before a push.
-check: jp10 $(TOOLS)
+check: jp10 jp10-seed $(TOOLS)
 	JP10_QUICK=1 sh tests/run_tests.sh
 
 # Do the tests notice when one of their own tools fails or does nothing?
 # For when tests/run_tests.sh changes; make test does not run it.
-sabotage: jp10 $(TOOLS)
+sabotage: jp10 jp10-seed $(TOOLS)
 	sh tests/sabotage.sh
 
 # The list of every public declaration in lib/, as it is now (stage 9):
@@ -100,7 +106,7 @@ public-list: jp10
 	sh tests/public-list.sh write
 
 clean:
-	rm -f jp10 jp10-sanitize .jp10-folder self/where.j10 self/check $(TOOLS)
+	rm -f jp10 jp10-seed jp10-sanitize .jp10-folder self/where.j10 self/check $(TOOLS)
 	rm -f tests/hello tests/text tests/escapes tests/sum tests/flow tests/names tests/steps \
 	      tests/calls tests/system tests/preserve tests/tac tests/menu tests/heapdrive \
 	      tests/arrays tests/shiftindex tests/printbytes tests/readslists tests/stats tests/csort tests/cexit tests/cprint \
@@ -116,28 +122,48 @@ clean:
 	      self/*.jplmap bench/*/*.jplmap games/*/*.jplmap apps/*/*.jplmap apps/jpterm/font/*.jplmap
 	rm -rf tests/out
 
-# make install DIR=FOLDER: jp10 is built again, to find its libraries in
-# FOLDER/lib, and copied there with them and the editor plugin.  That jp10
-# then builds self/check there, for the same folder.
+# make install: jp10 and jp10-seed go in /usr/local/bin, and lib/, the editor
+# plugin and the source of jp10 in /usr/local/share/jp10.  With DIR=FOLDER
+# everything goes in FOLDER.  Both programs have the whole path of their lib/
+# built in, so they are built again here, for the folder it goes in.  A DIR
+# that make and the shell do not read as the same folder is refused, as jp10
+# would look for its lib/ in another one.  (jp10 is built in that folder, as
+# self/first.sh does it, so the two are the same to the byte.)
+SHARE = $(if $(DIR),$(DIR),/usr/local/share/jp10)
+BIN = $(if $(DIR),$(DIR),/usr/local/bin)
+BUILT_IN = $(abspath $(SHARE))/lib
 install: $(SOURCES) src/jp10.h src/learn.h $(SELF)
-	@if [ -z "$(DIR)" ]; then \
-	    echo "make install DIR=FOLDER: say which folder, such as: make install DIR=$$HOME/jp10"; \
+	@case '$(DIR)' in "~"*) goes='a folder named ~ here: the shell left the ~ as it is' ;; \
+	    *) goes=$$(realpath -ms -- '$(SHARE)')/lib ;; esac; \
+	if [ "$$goes" != '$(BUILT_IN)' ]; then \
+	    echo 'make install: jp10 would not find its libraries, so nothing is installed'; \
+	    echo "    They would go in:   $$goes"; \
+	    echo '    jp10 would look in: $(BUILT_IN)'; \
+	    echo '    That path is built into jp10.  Give the whole path of a folder, with no spaces in it.'; \
 	    exit 2; \
 	fi
-	mkdir -p "$(DIR)/lib" "$(DIR)/editor/lite-xl/jp10" "$(DIR)/self"
-	$(CC) $(CFLAGS) -DJP10_SYSCALLS='"$(abspath $(DIR))/lib/syscalls.j10"' \
-	    -o "$(DIR)/jp10" $(SOURCES)
-	cp lib/*.j10 "$(DIR)/lib/"
-	cp editor/lite-xl/jp10.lua "$(DIR)/editor/lite-xl/"
-	cp editor/lite-xl/jp10/*.lua editor/lite-xl/jp10/notty.j10 "$(DIR)/editor/lite-xl/jp10/"
-	cp $(SELF) "$(DIR)/self/"
-	@$(call WHERE,$(abspath $(DIR))) > "$(DIR)/self/where.j10"
-	"$(DIR)/jp10" build "$(DIR)/self/check.j10"
-	@echo "Installed in $(abspath $(DIR)).  Add it to PATH, such as: export PATH=\"$(abspath $(DIR)):\$$PATH\""
+	mkdir -p "$(BIN)" "$(SHARE)/lib" "$(SHARE)/editor/lite-xl/jp10" "$(SHARE)/self"
+	$(CC) $(CFLAGS) -DJP10_SYSCALLS='"$(BUILT_IN)/syscalls.j10"' -o "$(BIN)/jp10-seed" $(SOURCES)
+	cp lib/*.j10 "$(SHARE)/lib/"
+	cp editor/lite-xl/jp10.lua "$(SHARE)/editor/lite-xl/"
+	cp editor/lite-xl/jp10/*.lua editor/lite-xl/jp10/notty.j10 "$(SHARE)/editor/lite-xl/jp10/"
+	cp $(SELF) "$(SHARE)/self/"
+	@$(call WHERE,$(abspath $(SHARE))) > "$(SHARE)/self/where.j10"
+	@tmp=$${TMPDIR:-/tmp}; case $$tmp in /*) ;; *) tmp=$(CURDIR)/$$tmp ;; esac; \
+	cd "$(SHARE)" && TMPDIR="$$tmp" "$(abspath $(BIN))/jp10-seed" build self/check.j10
+	cp "$(SHARE)/self/check" "$(BIN)/jp10.new"
+	mv -f "$(BIN)/jp10.new" "$(BIN)/jp10"
+	@for f in jp10 jp10-seed; do \
+	    "$(BIN)/$$f" check "$(SHARE)/self/check.j10" > /dev/null || { \
+	        echo "make install: $(BIN)/$$f does not work: it looks for its libraries in $(BUILT_IN)"; exit 2; }; \
+	done
+	@echo "Installed: $(abspath $(BIN))/jp10, with its libraries in $(BUILT_IN)."
+	@case ":$$PATH:" in *":$(abspath $(BIN)):"*) ;; \
+	    *) echo "Add it to PATH, such as: export PATH=\"$(abspath $(BIN)):\$$PATH\"" ;; esac
 
 .PHONY: all test check bench sabotage clean sanitize install FORCE
 
-# A copy of jp10 built with the address and undefined-behaviour
+# A copy of jp10-seed built with the address and undefined-behaviour
 # sanitizers, and every test run with it.  Leak reports are turned off:
 # jp10 runs once and exits, so it never frees its memory on purpose.
 jp10-sanitize: $(SOURCES) src/jp10.h .jp10-folder
@@ -145,4 +171,4 @@ jp10-sanitize: $(SOURCES) src/jp10.h .jp10-folder
 	    -DJP10_SYSCALLS='"$(SYSCALLS)"' -o $@ $(SOURCES)
 
 sanitize: jp10-sanitize $(TOOLS)
-	ASAN_OPTIONS=detect_leaks=0 JP10=./jp10-sanitize sh tests/run_tests.sh
+	ASAN_OPTIONS=detect_leaks=0 JP10=./jp10-sanitize JP10_SEED=./jp10-sanitize sh tests/run_tests.sh

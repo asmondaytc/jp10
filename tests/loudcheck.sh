@@ -47,6 +47,7 @@ out upgrade new.j10
 out instructions
 out learn count.c
 out --version
+err time hello.j10
 err check warn.j10
 err build warn.j10
 err run warn.j10
@@ -61,6 +62,8 @@ lost="jp10: error: cannot write to standard output
     Check that it is open, and that the disk is not full."
 while read -r where words; do
     grep -qxF -e "${words%% *}" has || { echo "left out: jp10 ${words%% *}"; continue; }
+    # (Linux may let this user count nothing: then jp10 time runs nothing)
+    [ "${words%% *}" != time ] || "$jp10" $words > /dev/null 2>&1 || { echo "left out: jp10 time"; continue; }
     want=$lost
     [ "$words" != instructions ] || want="jp10: error: cannot write the instructions
     Check that the disk is not full."

@@ -25,7 +25,7 @@ mkdir -p self/scratch
 export TMPDIR="$PWD/self/scratch" LC_ALL=C
 if [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 from=${1:-.}
 t=$(mktemp -d "$TMPDIR/z.XXXXXX") || exit 2

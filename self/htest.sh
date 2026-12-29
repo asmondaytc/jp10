@@ -1,5 +1,5 @@
 #!/bin/sh
-# self/htest.sh - jp10 header of self/check against ./jp10's.
+# self/htest.sh - jp10 header of self/check against ./jp10-seed's.
 #
 #   sh self/htest.sh [TRANSLATOR]
 #
@@ -13,11 +13,11 @@
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
 ROOT=$PWD
-C=$PWD/jp10
+C=$PWD/jp10-seed
 J=$PWD/${1:-self/check}
 if [ -z "${JP10_BUILT:-}" ] && [ $# = 0 ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 d=$(TMPDIR="${TMPDIR:-self/scratch}" mktemp -d)
 trap 'chmod -R u+rwx "$d"; rm -rf "$d"' EXIT
@@ -46,11 +46,11 @@ same() {
     # (but for what self/allowed.list has)
     sed "$allowed" "$D/check.err.x" > "$D/check.err" && cp "$D/check.err" "$D/check.err.x"
     cases=$((cases + 1))
-    if ! cmp -s "$D/jp10.out.x" "$D/check.out.x" || ! cmp -s "$D/jp10.err.x" "$D/check.err.x"; then
+    if ! cmp -s "$D/jp10-seed.out.x" "$D/check.out.x" || ! cmp -s "$D/jp10-seed.err.x" "$D/check.err.x"; then
         fail=$((fail + 1))
         echo "FAIL $what"
-        diff "$D/jp10.err.x" "$D/check.err.x" | head -n 10
-        diff "$D/jp10.out.x" "$D/check.out.x" | head -n 10
+        diff "$D/jp10-seed.err.x" "$D/check.err.x" | head -n 10
+        diff "$D/jp10-seed.out.x" "$D/check.out.x" | head -n 10
         [ "$J" = "$ROOT/self/check" ] || exit 1
     fi
 }
@@ -396,11 +396,11 @@ again() {
         (cd "$D/again" && for f in *; do echo "$f"; cat "$f"; done; ls -A "$TMPDIR") >> "$D/$n.out" 2>&1
     done
     cases=$((cases + 1))
-    if ! cmp "$D/jp10.out" "$D/check.out" || ! cmp "$D/jp10.err" "$D/check.err"; then
+    if ! cmp "$D/jp10-seed.out" "$D/check.out" || ! cmp "$D/jp10-seed.err" "$D/check.err"; then
         fail=$((fail + 1))
         echo "FAIL $what"
-        diff "$D/jp10.err" "$D/check.err" | head -n 10
-        diff "$D/jp10.out" "$D/check.out" | head -n 10
+        diff "$D/jp10-seed.err" "$D/check.err" | head -n 10
+        diff "$D/jp10-seed.out" "$D/check.out" | head -n 10
         [ "$J" = "$ROOT/self/check" ] || exit 1
     fi
 }
@@ -431,7 +431,7 @@ long=$(printf '%0200d' 0 | tr 0 h)
 path=x.h
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do path=$long/$path; done
 same "a header that is not there, with a path of 2,400 bytes" header made "$path"
-size=$(wc -c < "$D/jp10.err")
+size=$(wc -c < "$D/jp10-seed.err")
 [ "$size" -gt 2100 ] || {
     fail=$((fail + 1))
     echo "FAIL the message with a path of 2,400 bytes has $size"

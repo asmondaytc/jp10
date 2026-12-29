@@ -6,7 +6,7 @@
 #   sh self/broken.sh run FILE
 #
 # Each row below breaks one line of a copy of the translator, builds the copy,
-# and compares it with ./jp10 on the test named: the listing, and the .s of a
+# and compares it with ./jp10-seed on the test named: the listing, and the .s of a
 # program.  The two have to differ.  The copy as it is has to agree on every
 # test first, or a difference would say nothing.  A copy that does not build was
 # not tested: that is a failure, and never counts as caught.  The same goes for a file that
@@ -1306,7 +1306,7 @@ assembly() {
     rm -rf "$3"
 }
 
-# Do ./jp10 and TRANSLATOR agree on TEST?  Every timeout is the one in $top/limit,
+# Do ./jp10-seed and TRANSLATOR agree on TEST?  Every timeout is the one in $top/limit,
 # which writes in the file STOPPED what it had to stop.  The tests write in SPENT what
 # used up its processor time.
 agree() {
@@ -1368,17 +1368,17 @@ agree() {
     export JP10_TEST_BUILD
     verb=asm
     case $2 in regs:*) verb=regs ;; esac
-    ./jp10 $verb $flag "self/asm/$name.j10" > "$3/c.out" 2> "$3/c.err"
+    ./jp10-seed $verb $flag "self/asm/$name.j10" > "$3/c.out" 2> "$3/c.err"
     cs=$?
     timeout 20 "$1" $verb $flag "self/asm/$name.j10" > "$3/j.out" 2> "$3/j.err"
     [ $? -eq "$cs" ] && cmp -s "$3/c.out" "$3/j.out" && cmp -s "$3/c.err" "$3/j.err" || return 1
     [ $verb = asm ] || return 0
-    # Some tests are for what ./jp10 refuses.
+    # Some tests are for what ./jp10-seed refuses.
     [ "$cs" -eq 0 ] || return 0
     grep -q '^program ' "self/asm/$name.j10" || return 0
     # The same folder for both: its name is in the .s.
     rm -f "$3/c.s" "$3/j.s"
-    assembly ./jp10 "$name" "$3/b" "$3/c.s"
+    assembly ./jp10-seed "$name" "$3/b" "$3/c.s"
     assembly "$1" "$name" "$3/b" "$3/j.s"
     [ -f "$3/c.s" ] || { echo "no .s of $2"; exit 2; }
     cmp -s "$3/c.s" "$3/j.s"
@@ -1461,7 +1461,7 @@ if [ "${1:-}" = one ]; then
     ' "$src" > "$here/${src#self/}" || { printf '%s\n' "BAD ROW  $test, $func: $old"; exit; }
     tr=$here/check
     case $test in first:*) tr=$top/whole/check ;; esac
-    if [ "${test#first:}" = "$test" ] && ! ./jp10 build "$here/check.j10" > "$here/built" 2>&1; then
+    if [ "${test#first:}" = "$test" ] && ! ./jp10-seed build "$here/check.j10" > "$here/built" 2>&1; then
         # In one piece: other jobs write to the same file.
         printf '%s\n' "NOT TESTED  $test, $func: $old: the copy does not build
 $(sed 's/^/    /' "$here/built" | head -n 4)"
@@ -1535,7 +1535,7 @@ fi
 jobs=$(sh self/jobs.sh) || exit 2
 make -s self/where.j10 || exit 2
 cp self/*.j10 "$top/whole/"
-./jp10 build "$top/whole/check.j10" || exit 2
+./jp10-seed build "$top/whole/check.j10" || exit 2
 PATH=$PWD/$top/limit:$PATH
 for test in $(sort -u "$top/tests"); do
     agree "$top/whole/check" "$test" "$top/whole"
@@ -1549,7 +1549,7 @@ for test in $(sort -u "$top/tests"); do
         exit 1
     fi
     if [ "$same" -ne 0 ]; then
-        echo "FAIL $test: ./jp10 and self/check differ with nothing broken"
+        echo "FAIL $test: ./jp10-seed and self/check differ with nothing broken"
         exit 1
     fi
 done

@@ -1,11 +1,11 @@
 #!/bin/sh
-# self/ntest.sh - jp10 notes, and the count after a build, against ./jp10.
+# self/ntest.sh - jp10 notes, and the count after a build, against ./jp10-seed.
 #
 #   sh self/ntest.sh [TRANSLATOR]
 #
 # What they have to say is written down here, from the paper on notes: each kind, what
 # is no note, the count in the four ways to build, the four programs the paper names,
-# and that what a note names can be taken out.  Each of them is given to ./jp10 too, and
+# and that what a note names can be taken out.  Each of them is given to ./jp10-seed too, and
 # has to be the same in both.  Then main's own tests, tests/notescheck.sh, and random
 # lists of functions that call each other.  self/ctest.sh compares the notes of every
 # file of the project.  DTEST_FIRST=1 stops at the first failure.
@@ -17,7 +17,7 @@ root=$PWD
 tr=$PWD/${1:-self/check}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
 
@@ -34,18 +34,18 @@ is() {
     failed=$((failed + 1))
     [ -z "${DTEST_FIRST:-}" ] || exit 1
 }
-# on TRANSLATOR ARGUMENTS: what it does, after ./jp10 has done the same
+# on TRANSLATOR ARGUMENTS: what it does, after ./jp10-seed has done the same
 : > "$t/other"
 on() {
     shift
-    "$root/jp10" "$@" > "$t/c.out" 2> "$t/c.err"
+    "$root/jp10-seed" "$@" > "$t/c.out" 2> "$t/c.err"
     cs=$?
     "$tr" "$@" > "$t/j.out" 2> "$t/j.err"
     js=$?
     # (but for what self/allowed.list has)
     sed "$allowed" "$t/j.err" > "$t/j.same"
     { [ $cs = $js ] && cmp -s "$t/c.out" "$t/j.out" && cmp -s "$t/c.err" "$t/j.same"; } || {
-        echo "FAIL ./jp10 $* is another: status $cs and $js"
+        echo "FAIL ./jp10-seed $* is another: status $cs and $js"
         diff "$t/c.out" "$t/j.out" | head -n 4
         diff "$t/c.err" "$t/j.err" | head -n 4
     } >> "$t/other"
@@ -737,7 +737,7 @@ for p in check parse read; do
     is "self/$p.j10" "" "$(grep -v ': library function unreached: ' "$t/out")"
 done
 
-# ---- What is listed can be taken out: ./jp10 builds the program
+# ---- What is listed can be taken out: ./jp10-seed builds the program
 # without all of it, and in games/ without each alone.
 
 # without WHICH PROGRAM: $t/list has FILE:LINE of each line that goes
@@ -758,7 +758,7 @@ without() {
         mv "$t/new" "$t/w/$file"
     done
     b=${2##*/}
-    (cd "$t/w" && "$root/jp10" build "$b") > /dev/null 2> "$t/err"
+    (cd "$t/w" && "$root/jp10-seed" build "$b") > /dev/null 2> "$t/err"
     is "$2 without $1" 0 "$?$(grep error "$t/err")"
 }
 for p in apps/jpterm/jpterm apps/jpterm/xdemo apps/mdedit/mdedit apps/mdedit/mdshow games/lightwall/lightwall games/lightwall/walltext self/asm/small docs/examples/reference; do

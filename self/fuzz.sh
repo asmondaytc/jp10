@@ -1,5 +1,5 @@
 #!/bin/sh
-# self/fuzz.sh - ./jp10 asm against self/check asm, on random programs.
+# self/fuzz.sh - ./jp10-seed asm against self/check asm, on random programs.
 #
 #   sh self/fuzz.sh KIND [COUNT] [SEED]
 #
@@ -12,7 +12,7 @@
 # FUZZ_MODE=both is the two together.  Each is given
 # to both translators: the status, the listing and the messages have to be the
 # same.  Many are refused, which is compared too; the end counts how many
-# ./jp10 accepted, and why it refused the others.  A program they differ on is
+# ./jp10-seed accepted, and why it refused the others.  A program they differ on is
 # kept in self/scratch/fuzz.  JP10_JOBS is how many run at once, 4 unless set.
 # It uses the self/check that self/test.sh built.
 
@@ -26,14 +26,14 @@ if [ "${1:-}" = --one ]; then
     check=
     case ${FUZZ_MODE:-} in check | both) check=--check ;; esac
     case ${FUZZ_MODE:-} in test | both) export JP10_TEST_BUILD=1 ;; esac
-    ./jp10 asm $check "$d/fuzz.j10" > "$d/c.out" 2> "$d/c.err"
+    ./jp10-seed asm $check "$d/fuzz.j10" > "$d/c.out" 2> "$d/c.err"
     cs=$?
     ./self/check asm $check "$d/fuzz.j10" > "$d/j.out" 2> "$d/j.err"
     js=$?
     if [ "$cs" -ne "$js" ] || ! cmp -s "$d/c.out" "$d/j.out" || ! cmp -s "$d/c.err" "$d/j.err"; then
         echo "differs $d"
     elif [ "$cs" -eq 0 ]; then
-        ./jp10 notes "$d/fuzz.j10" > "$d/c.out" 2>&1
+        ./jp10-seed notes "$d/fuzz.j10" > "$d/c.out" 2>&1
         ./self/check notes "$d/fuzz.j10" > "$d/j.out" 2>&1
         if cmp -s "$d/c.out" "$d/j.out"; then echo accepted; else echo "differs $d"; fi
     else

@@ -3,11 +3,13 @@
 JP10 is a structured assembly language for x86-64 Linux. You write real
 instructions, with names for registers, declared functions, and blocks
 instead of labels; `jp10` checks what you wrote and turns it into GNU
-assembly, line for line, with nothing hidden. It is at version 1.4
+assembly, line for line, with nothing hidden. It is at version 2.0
 (`jp10 --version`): code you have written keeps building and keeps doing
 the same. The rare change that affects it is in the release notes, and
 `jp10 upgrade` finds each place (docs/reference.md). 2.0 makes one: system
 calls are written with `ask`.
+
+Since 2.0 `jp10` is written in JP10 itself: `self/check.j10`. It uses no C.
 
 ```
 program count
@@ -37,6 +39,28 @@ function start {
 count.j10:14: error: n is in rcx, which print_end on line 13 destroys
     Put it in a register print_end keeps, such as rbx, or preserve it first.
 ```
+
+## New in 2.0
+
+- **`jp10` is written in JP10.** The translator in C comes with it as
+  `jp10-seed`: it is there to build `jp10`, and the two are tested against
+  each other. `as` and `ld` alone can build `jp10` too, from the
+  `self/check.s` of a release.
+- **`ask`,** for system calls: `ask write(1, text, n)`. A function lists
+  those it makes after `asks`, and `jp10 asks FILE` lists those of a whole
+  program. `jp10 upgrade FILE` changes a program of 1.x.
+- **`jp10 time FILE`** runs a program and shows which lines took the time.
+- **`jp10 notes FILE`** lists what a program has and does not need, and
+  `jp10 instructions` the words of JP10, for programs to read.
+- In the language: `else if`, a call on one side of a test, `trap`, and
+  starting values for structs.
+- New libraries: `wide` and `bitops`.
+- **`jp10 learn` is not in 2.0.** It comes in 2.1; until then
+  `jp10-seed learn` does the same.
+- `asm` blocks are deprecated, and a later release removes them.
+
+What 1.4 built and 2.0 refuses, and all the rest, is in PLAN.md under "Notes
+for version 2.0".
 
 ## New in 1.4
 
@@ -125,7 +149,7 @@ What it has that 1.0.1 has not:
   address of a list of `reads` pointers as a pointer without the inner
   `reads`.
 
-**`jp10 learn`.** `jp10 learn FILE.c [NAME] [-- OPTIONS]` shows each
+**`jp10 learn`** (in 2.0 it is `jp10-seed learn`). `jp10 learn FILE.c [NAME] [-- OPTIONS]` shows each
 function of a C file as gcc compiled it (`-Og`), in JP10, with the C
 beside it: for reading, not a C compiler. It writes whole numbers,
 decimals, pointers, text, structs and arrays of them, `if`, loops,
@@ -145,8 +169,8 @@ which is gcc 16's, is compared only with gcc 16 (with another gcc that
 comparison is skipped, saying both versions, and the rest still runs).
 The notes are in PLAN.md under "Notes for version 1.1.1".
 
-The tags `v1.0`, `v1.0.1`, `v1.1`, `v1.1.1`, `v1.2`, `v1.3` and
-`v1.4` are the releases.
+The tags `v1.0`, `v1.0.1`, `v1.1`, `v1.1.1`, `v1.2`, `v1.3`, `v1.4`
+and `v2.0` are the releases.
 
 JP10 is free software under the MIT license: see [LICENSE](LICENSE).
 
@@ -168,21 +192,24 @@ keys and sound, [docs/gtk.md](docs/gtk.md) about desktop programs,
   on Fedora: `dnf install gcc make binutils`)
 - the commands every Linux has: sh, cat, grep, sed, awk, sort, diff and so on
 
-That is all `jp10` needs to build programs, and all `make test` needs.
+That is all `make test` needs. To build programs `jp10` itself needs only as
+and ld; gcc builds `jp10-seed`, reads C headers for `jp10 header`, and links
+programs that use C.
 
 ## Building and installing
 
 ```
-make                        # builds jp10 here; it finds its libraries in lib/
+make                        # builds jp10-seed and jp10 here; they find their libraries in lib/
 make test                   # every test, before a push (15 to 17 minutes on 12 cores)
 make check                  # the quick run, for everyday work (6 to 8 minutes)
-make install DIR=~/jp10     # jp10, lib/, the editor plugin and self/check, in a folder you choose
+sudo make install           # jp10 and jp10-seed in /usr/local/bin, lib/ in /usr/local/share/jp10
+make install DIR=$HOME/jp10 # or all of it in a folder of your own
 export PATH="$HOME/jp10:$PATH"
 ```
 
-`jp10` finds its libraries in the `lib` folder beside where it was built
-or installed; nothing else needs to be in a particular place.
-`self/check` is the same translator written in JP10, built by `jp10`.
+The path of `lib/` is built into `jp10`, so do not move it: install it again
+for the other folder. In the project's folder `./jp10` is `self/check`, which
+`jp10-seed` builds from `self/check.j10`.
 
 Both use every core (`nproc`) where tests can run side by side, but no more
 than one for each 2 GB of memory that is available, and say how many at the

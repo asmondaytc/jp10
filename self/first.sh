@@ -1,7 +1,7 @@
 #!/bin/sh
 # self/first.sh - jp10 on a computer that has none: from its assembly, with as and ld.
 #
-#   sh self/first.sh write [TRANSLATOR]   writes self/check.s, here (./jp10 is the default)
+#   sh self/first.sh write [TRANSLATOR]   writes self/check.s, here (./jp10-seed is the default)
 #   sh self/first.sh build                on the new computer: self/check, from self/check.s
 #
 # "write" keeps what the translator gives to as.  (jp10 asm shows a listing, which as
@@ -38,7 +38,7 @@ own_environment() {
 }
 
 write_s() {
-    tr=${1:-./jp10}
+    tr=${1:-./jp10-seed}
     case $tr in /*) ;; *) tr=$root/$tr ;; esac
     as=$(command -v as) || stop "there is no as"
     d=$(mktemp -d) || exit 2

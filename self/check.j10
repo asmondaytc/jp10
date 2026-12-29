@@ -911,7 +911,7 @@ text    t_dotj = ".j10"
         t_cbword = "callback"
         t_cmd_usage = "usage: jp10 build FILE   translate, assemble and link\n       jp10 run FILE     build, then run; arguments after FILE go to it\n       jp10 time FILE    build, run, and show where the time went, line by line\n       jp10 asm FILE     show each source line with its assembly\n       jp10 check FILE   report mistakes without building\n       for the editor: jp10 regs FILE [LINE], jp10 names FILE,\n       jp10 where FILE LINE NAME\n       jp10 header NAME HEADER [PKG]   a description file for a C library\n       jp10 header --again FILE        that file again, for the version installed\n       jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used\n       jp10 public LIBRARY                      a library's public declarations\n       jp10 notes FILE                         what the program has and does not need\n"
         t_usage_asks = "       jp10 upgrade FILE                       write ask for the system calls in it\n       jp10 asks [--check] FILE                all a program may ask the kernel for\n       jp10 instructions                       the words of JP10, for programs to read\n"
-        t_usage_rest = "       jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled\n                         it, in JP10; OPTIONS go to gcc\n       jp10 --version    which JP10 this is\n       build, run and asm take --check before FILE: tests while it runs\n"
+        t_usage_rest = "       jp10 --version    which JP10 this is\n       build, run and asm take --check before FILE: tests while it runs\n"
         t_result = "the result"
         t_quot = "the quotient"
         t_rem = "the remainder"
@@ -41951,7 +41951,7 @@ function print_one {
 }
 
 function not_yet {
-    call eprint("jp10: error: the JP10 translator has no ", name, " yet\n    Use the one written in C for it.\n")
+    call eprint("jp10: error: jp10 ", name, " is not in 2.0\n    It comes in 2.1.\n")
     call leave(2)
 }
 
@@ -42018,7 +42018,7 @@ function start {
     mov argv[1], cmd
     mov eq(cmd, "--version"), y
     if y != 0 && argc = 2 {
-        call print("JP10 1.4\n")
+        call print("JP10 2.0\n")
         call leave(0)
     }
     mov eq(cmd, "learn"), y

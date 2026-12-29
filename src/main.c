@@ -1034,7 +1034,8 @@ static void usage(void)
           "       jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled\n"
           "                         it, in JP10; OPTIONS go to gcc\n"
           "       jp10 --version    which JP10 this is\n"
-          "       build, run and asm take --check before FILE: tests while it runs\n",
+          "       build, run and asm take --check before FILE: tests while it runs\n"
+          "       This is jp10-seed, the translator in C: it is there to build jp10.\n",
           stderr);
     exit(2);
 }
@@ -1049,7 +1050,7 @@ int main(int argc, char **argv)
 
     /* What a new version may change: the promise, in chapter 11. */
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
-        puts("JP10 1.4");
+        puts("JP10 2.0");
         return 0;
     }
 

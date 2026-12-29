@@ -20,7 +20,7 @@ gcc -std=c99 -Wall -Wextra -pedantic -O2 -I self/cread -o self/cread/read \
     self/cread/dump.c self/cread/read.c self/cread/common.c || exit 2
 
 echo "building the JP10 reader"
-./jp10 build self/read.j10 || exit 2
+./jp10-seed build self/read.j10 || exit 2
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

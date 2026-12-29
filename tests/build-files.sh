@@ -245,8 +245,10 @@ echo 'int one(void) { return 1; }' > "$D/part/one.c"
 PATH=$SYSTEM_PATH
 "$JP10" header ctypes ctype.h > "$D/part/ctypes.j10" 2> "$D/said"
 cp "$D/part/ctypes.j10" "$D/ctypes.old"
+# (jp10 of 2.0 has no learn; jp10-seed has)
+learns=$("$JP10" 2>&1 | grep "^ *jp10 learn FILE")
 for s in "HUP 1" "INT 2" "TERM 15"; do
-    cut "jp10 learn" gcc $s learn "$D/part/one.c"
+    [ -z "$learns" ] || cut "jp10 learn" gcc $s learn "$D/part/one.c"
     cut "jp10 header" gcc $s header ctypes ctype.h
     cut "jp10 header --again" gcc $s header --again "$D/part/ctypes.j10"
     cut "jp10 users" find $s users print "$D/part"
@@ -275,7 +277,7 @@ no_process() {
     fi
 }
 if command -v strace > /dev/null 2>&1; then
-    what=learn no_process learn "$D/part/one.c"
+    [ -z "$learns" ] || what=learn no_process learn "$D/part/one.c"
     what=header no_process header ctypes ctype.h
     what="header --again" no_process header --again "$D/part/ctypes.j10"
     what=users no_process users print "$D/part"

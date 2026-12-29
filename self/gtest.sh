@@ -1,11 +1,11 @@
 #!/bin/sh
-# self/gtest.sh - jp10 upgrade and jp10 asks, against ./jp10.
+# self/gtest.sh - jp10 upgrade and jp10 asks, against ./jp10-seed.
 #
 #   sh self/gtest.sh [TRANSLATOR]
 #   JP10_PART="0 4" sh self/gtest.sh
 #
 # First main's own tests, tests/askcheck.sh, which take any translator.  Then two copies
-# of the project, written the old way by self/asktest/old.awk: ./jp10 upgrades one and
+# of the project, written the old way by self/asktest/old.awk: ./jp10-seed upgrades one and
 # TRANSLATOR the other, the libraries first until nothing changes, and then the
 # programs.  What each says, its status and the new files have to be the same, also for
 # the files that are refused.  So has jp10 asks, with --check and without.
@@ -19,7 +19,7 @@ root=$PWD
 tr=$PWD/${1:-self/check}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
-    ./jp10 build self/check.j10 || exit 2
+    ./jp10-seed build self/check.j10 || exit 2
 fi
 part=${JP10_PART:-0 1}
 parts=${part#* }
@@ -55,14 +55,14 @@ for one in $all; do
             ;;
         counts) has strace "asks: what tests/ask/ask.j10 asks for when it runs is in the list" || : ;;
     esac
-    # (stops has the command line too, with the words of ./jp10)
+    # (stops has the command line too, with the words of ./jp10-seed)
     this=$tr
     [ $one != stops ] || { like_c "$tr" "$t/as_main"; this=$t/as_main; }
     sh tests/askcheck.sh "$this" "$t/$one" $one > "$t/said" 2>&1 || { head -n 12 "$t/said"; fail "tests/askcheck.sh $one"; }
 done
 # call exit in the libraries of a program that uses C
 if [ $# -ne 0 ]; then
-    ./jp10 asks apps/mdedit/mdtext.j10 > "$t/c.out" 2>&1
+    ./jp10-seed asks apps/mdedit/mdtext.j10 > "$t/c.out" 2>&1
     "$tr" asks apps/mdedit/mdtext.j10 > "$t/j.out" 2>&1
     cmp -s "$t/c.out" "$t/j.out" || fail "asks apps/mdedit/mdtext.j10"
 fi
@@ -72,7 +72,7 @@ for one in c j; do
     mkdir "$t/chain.$one"
     printf 'program p\n\nfunctions\n    top()\n        changes rax, rcx, r11\n    middle()\n        changes rax, rcx, r11\n    low()\n        changes rax, rcx, r11\n    start()\n\ncode\nfunction top { call middle() }\nfunction middle { call low() }\nfunction low { call getpid() }\nfunction start {\n    call top()\n    call exit(0)\n}\n' > "$t/chain.$one/p.j10"
 done
-(cd "$t/chain.c" && "$root/jp10" upgrade p.j10 > said 2>&1; echo $? >> said)
+(cd "$t/chain.c" && "$root/jp10-seed" upgrade p.j10 > said 2>&1; echo $? >> said)
 (cd "$t/chain.j" && "$tr" upgrade p.j10 > said 2>&1; echo $? >> said)
 diff -r "$t/chain.c" "$t/chain.j" > "$t/said" || { head -n 8 "$t/said"; fail "a list that waits for another"; }
 echo "upgrade-parts $n"
@@ -93,7 +93,7 @@ cp -r "$t/c/." "$t/j/"
 xargs -d '\n' grep -lE '^library ' < "$t/files" > "$t/libs"
 grep -vxFf "$t/libs" "$t/files" | awk -v k="$part" -v n="$parts" '(NR - 1) % n == k' > "$t/programs"
 
-# both FILE WORDS: ./jp10 and TRANSLATOR do that to it, each in its own copy.  More is 1
+# both FILE WORDS: ./jp10-seed and TRANSLATOR do that to it, each in its own copy.  More is 1
 # when something was changed, or could not be yet.
 compared=0
 changed=0
@@ -101,7 +101,7 @@ refused=0
 both() {
     file=$1
     shift
-    (cd "$t/c" && "$root/jp10" "$@" "$file") > "$t/c.out" 2> "$t/c.err"
+    (cd "$t/c" && "$root/jp10-seed" "$@" "$file") > "$t/c.out" 2> "$t/c.err"
     cs=$?
     (cd "$t/j" && "$tr" "$@" "$file") > "$t/j.out" 2> "$t/j.err"
     js=$?

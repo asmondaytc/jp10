@@ -36,7 +36,7 @@ if [ "${1:-}" = one ]; then
         }
         { print }
         END { exit !done }' self/instr.j10 > "$here/instr.j10" || { echo "BAD  $row $field"; exit; }
-    if ! ./jp10 build "$here/check.j10" > "$here/built" 2>&1 || ! ./jp10 build "$here/itable.j10" >> "$here/built" 2>&1; then
+    if ! ./jp10-seed build "$here/check.j10" > "$here/built" 2>&1 || ! ./jp10-seed build "$here/itable.j10" >> "$here/built" 2>&1; then
         echo "NOT TESTED  $row $field $old -> $new: $(grep -m 1 error "$here/built")"
         rm -rf "$here"
         exit
@@ -68,8 +68,8 @@ top=$(mktemp -d "$TMPDIR/c.XXXXXX") || exit 2
 trap 'rm -rf "$top"' EXIT
 mkdir "$top/p" "$top/whole"
 cp self/*.j10 "$top/whole/"
-./jp10 build "$top/whole/check.j10" > "$top/built" 2>&1 || { cat "$top/built"; exit 2; }
-./jp10 instructions > "$top/words" || exit 2
+./jp10-seed build "$top/whole/check.j10" > "$top/built" 2>&1 || { cat "$top/built"; exit 2; }
+./jp10-seed instructions > "$top/words" || exit 2
 awk -v out="$top/p" -f tests/instructions/programs.awk "$top/words" | cut -f 1,3 > "$top/list"
 awk -v out="$top/p" -f self/grid.awk "$top/words" >> "$top/list"
 
