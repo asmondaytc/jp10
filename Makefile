@@ -149,8 +149,8 @@ install: $(SOURCES) src/jp10.h src/learn.h $(SELF)
 	cp editor/lite-xl/jp10/*.lua editor/lite-xl/jp10/notty.j10 "$(SHARE)/editor/lite-xl/jp10/"
 	cp $(SELF) "$(SHARE)/self/"
 	@$(call WHERE,$(abspath $(SHARE))) > "$(SHARE)/self/where.j10"
-	@tmp=$${TMPDIR:-/tmp}; case $$tmp in /*) ;; *) tmp=$(CURDIR)/$$tmp ;; esac; \
-	cd "$(SHARE)" && TMPDIR="$$tmp" "$(abspath $(BIN))/jp10-seed" build self/check.j10
+	@case $$TMPDIR in ""|/*) ;; *) export TMPDIR="$(CURDIR)/$$TMPDIR" ;; esac; \
+	cd "$(SHARE)" && "$(abspath $(BIN))/jp10-seed" build self/check.j10
 	cp "$(SHARE)/self/check" "$(BIN)/jp10.new"
 	mv -f "$(BIN)/jp10.new" "$(BIN)/jp10"
 	@for f in jp10 jp10-seed; do \
