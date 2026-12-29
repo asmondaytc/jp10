@@ -9,6 +9,8 @@
 #                           jp10 in /usr/local/share/jp10
 #   make install DIR=FOLDER put all of it in FOLDER (FOLDER/jp10, FOLDER/lib,
 #                           FOLDER/editor, FOLDER/self)
+#   make apps               build the programs in apps/: jpterm, a terminal window, and
+#                           mdedit, a markdown editor (GTK 3); it copies nothing
 #   make public-list        accept lib/'s public declarations as they are now
 #   make clean              remove what make built
 
@@ -99,6 +101,12 @@ check: jp10 jp10-seed $(TOOLS)
 sabotage: jp10 jp10-seed $(TOOLS)
 	sh tests/sabotage.sh
 
+# The two programs in apps/, each where its source is.  jpterm needs no C library;
+# mdedit needs GTK 3, and without it jpterm is still built.
+apps: jp10
+	./jp10 build apps/jpterm/jpterm.j10
+	./jp10 build apps/mdedit/mdedit.j10
+
 # The list of every public declaration in lib/, as it is now (stage 9):
 # make test fails when one changes without a note in its library's
 # Changes banner.
@@ -161,7 +169,7 @@ install: $(SOURCES) src/jp10.h src/learn.h $(SELF)
 	@case ":$$PATH:" in *":$(abspath $(BIN)):"*) ;; \
 	    *) echo "Add it to PATH, such as: export PATH=\"$(abspath $(BIN)):\$$PATH\"" ;; esac
 
-.PHONY: all test check bench sabotage clean sanitize install FORCE
+.PHONY: all apps test check bench sabotage clean sanitize install FORCE
 
 # A copy of jp10-seed built with the address and undefined-behaviour
 # sanitizers, and every test run with it.  Leak reports are turned off:

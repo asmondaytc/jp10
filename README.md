@@ -202,6 +202,7 @@ programs that use C.
 make                        # builds jp10-seed and jp10 here; they find their libraries in lib/
 make test                   # every test, before a push (15 to 17 minutes on 12 cores)
 make check                  # the quick run, for everyday work (6 to 8 minutes)
+make apps                   # jpterm and mdedit, in apps/ (mdedit needs GTK 3)
 sudo make install           # jp10 and jp10-seed in /usr/local/bin, lib/ in /usr/local/share/jp10
 make install DIR=$HOME/jp10 # or all of it in a folder of your own
 export PATH="$HOME/jp10:$PATH"
