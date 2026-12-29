@@ -9,7 +9,7 @@
 # in a file that takes more than one read (see hash_file).
 #
 # XXH64 turns its numbers with rol.  Until rol came (after 1.0.1), each
-# was two shifts and an or, half as fast in memory (PLAN.md, "Stage 9:
+# was two shifts and an or, half as fast in memory (docs/history.md, "Stage 9:
 # where it stands").
 library hash
 use heap

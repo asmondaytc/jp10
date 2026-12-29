@@ -110,7 +110,7 @@ Where gcc multiplies to divide by a constant, learn writes a call to JP10's libr
 # parity: not written in JP10
 #   bits.c:21:  return x & 1;
 #   gcc:  andl $1, %eax
-#   why:  gcc: andl $1, %eax reads the low 32 bits of rax, last written as 64 bits: C cuts a value to a smaller type without a word here.  JP10 reads a smaller part of a register only through fit, so this is refused (PLAN.md, jp10 learn, decision 1)
+#   why:  gcc: andl $1, %eax reads the low 32 bits of rax, last written as 64 bits: C cuts a value to a smaller type without a word here.  JP10 reads a smaller part of a register only through fit, so this is refused (docs/history.md, jp10 learn, decision 1)
 ```
 
 `parity` returns an `int` made from an `unsigned long`. C cuts the value to 32 bits without a word in the code, and gcc does it by reading half the register. JP10 does that only through `fit`, which says it, so learn refuses rather than write something else.

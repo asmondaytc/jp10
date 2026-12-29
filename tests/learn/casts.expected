@@ -96,14 +96,14 @@ function both {
 # cut_quotient: not written in JP10
 #   casts.c:53:  return (int)(x / y);
 #   gcc:  divq %rsi
-#   why:  gcc: divq %rsi leaves a quotient of 64 bits, and only the low 32 are used: C cuts a value to a smaller type without a word here.  JP10 does that only through fit, so this is refused (PLAN.md, jp10 learn, decision 1)
+#   why:  gcc: divq %rsi leaves a quotient of 64 bits, and only the low 32 are used: C cuts a value to a smaller type without a word here.  JP10 does that only through fit, so this is refused (docs/history.md, jp10 learn, decision 1)
 
 # cut_remainder: not written in JP10
 #   casts.c:58:  return (int)(x % y);
 #   gcc:  idivq %rsi
-#   why:  gcc: idivq %rsi leaves a remainder of 64 bits, and only the low 32 are used: C cuts a value to a smaller type without a word here.  JP10 does that only through fit, so this is refused (PLAN.md, jp10 learn, decision 1)
+#   why:  gcc: idivq %rsi leaves a remainder of 64 bits, and only the low 32 are used: C cuts a value to a smaller type without a word here.  JP10 does that only through fit, so this is refused (docs/history.md, jp10 learn, decision 1)
 
 # cut_int: not written in JP10
 #   casts.c:63:  return (signed char)(x / y);
 #   gcc:  idivl %esi
-#   why:  gcc: idivl %esi leaves a quotient of 32 bits, and only the low 8 are used: C cuts a value to a smaller type without a word here.  JP10 does that only through fit, so this is refused (PLAN.md, jp10 learn, decision 1)
+#   why:  gcc: idivl %esi leaves a quotient of 32 bits, and only the low 8 are used: C cuts a value to a smaller type without a word here.  JP10 does that only through fit, so this is refused (docs/history.md, jp10 learn, decision 1)

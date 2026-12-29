@@ -1,6 +1,6 @@
 /*
  * learn.c - jp10 learn FILE.c [NAME]: each function of a C file as gcc
- * compiled it, in JP10, with the C beside it (PLAN.md, "jp10 learn").
+ * compiled it, in JP10, with the C beside it (docs/history.md, "jp10 learn").
  *
  * For reading and learning: it shows what gcc did.  It is not a C
  * compiler, and nothing it prints is used by the translator.  A function
@@ -2247,7 +2247,7 @@ static void assign_types(LFn *F)
             if (x->bits != 0 && o->bits < x->bits && !x->is_ptr)
                 refuse(i, "gcc: %s reads the low %d bits of %s, last written as %d bits: C cuts "
                        "a value to a smaller type without a word here.  JP10 reads a smaller "
-                       "part of a register only through fit, so this is refused (PLAN.md, "
+                       "part of a register only through fit, so this is refused (docs/history.md, "
                        "jp10 learn, decision 1)", in->text, o->bits, reg_names[o->reg], x->bits);
         }
         /* a division writes both its results whole; C may keep only a part */
@@ -2262,7 +2262,7 @@ static void assign_types(LFn *F)
                 if (x != NULL && x->used && !x->is_ptr && x->bits != 0 && x->bits < in->op[0].bits)
                     refuse(i, "gcc: %s leaves a %s of %d bits, and only the low %d are used: C "
                            "cuts a value to a smaller type without a word here.  JP10 does that "
-                           "only through fit, so this is refused (PLAN.md, jp10 learn, "
+                           "only through fit, so this is refused (docs/history.md, jp10 learn, "
                            "decision 1)", in->text, k2 == 0 ? "quotient" : "remainder",
                            in->op[0].bits, x->bits);
             }
@@ -2282,7 +2282,7 @@ static void assign_types(LFn *F)
                     refuse(i, "gcc: %s reads the low 32 bits of %s, last written as %d bits: C "
                            "cuts a value to a smaller type without a word here.  JP10 reads a "
                            "smaller part of a register only through fit, so this is refused "
-                           "(PLAN.md, jp10 learn, decision 1)", in->text, reg_names[rr[q]],
+                           "(docs/history.md, jp10 learn, decision 1)", in->text, reg_names[rr[q]],
                            x->bits);
             }
         }
@@ -2295,7 +2295,7 @@ static void assign_types(LFn *F)
             if (x->bits != 0 && in->op[0].bits < x->bits && !x->is_ptr)
                 refuse(i, "gcc: %s reads the low %d bits of rax, last written as %d bits: C cuts "
                        "a value to a smaller type without a word here.  JP10 reads a smaller "
-                       "part of a register only through fit, so this is refused (PLAN.md, "
+                       "part of a register only through fit, so this is refused (docs/history.md, "
                        "jp10 learn, decision 1)", in->text, in->op[0].bits, x->bits);
         }
     }
@@ -3680,7 +3680,7 @@ static void emit_mul128(LFn *F, int indent, int i)
     if (!hi->is_ptr && hi->bits != 0 && hi->bits < 64)
         refuse(i, "gcc: %s leaves a top half of 64 bits, and only the low %d are used: C cuts a "
                "value to a smaller type without a word here.  JP10 does that only through fit, "
-               "so this is refused (PLAN.md, jp10 learn, decision 1)", in->text, hi->bits);
+               "so this is refused (docs/history.md, jp10 learn, decision 1)", in->text, hi->bits);
     if (strcmp(F->file->base, "wide") == 0)
         refuse(i, "gcc: %s is a call to JP10's library wide here, and the library made from "
                "wide.c would have the same name.  Give the C file another name", in->text);
@@ -4135,7 +4135,7 @@ static void emit_insn(LFn *F, int indent, int i)
                 }
                 if (st != NULL && strcmp(st, F->result_type) != 0) {
                     if (type_bits(st) > type_bits(F->result_type))
-                        refuse(j, "gcc: %s cuts %s to %d bits (C's silent cut: PLAN.md, jp10 "
+                        refuse(j, "gcc: %s cuts %s to %d bits (C's silent cut: docs/history.md, jp10 "
                                "learn, decision 1)", m->text, v, type_bits(F->result_type));
                     v = widen_as(m, v, st, type_bits(F->result_type));
                     v = as_type(v, st, F->result_type);
@@ -4338,7 +4338,7 @@ static void emit_insn(LFn *F, int indent, int i)
                 src = widen_as(in, src, st, out->bits);
             src = as_sign(src, st, out->type);
             if (st != NULL && type_bits(st) > out->bits && !(s->kind == O_MEM))
-                refuse(i, "gcc: %s cuts %s to %d bits (C's silent cut: see PLAN.md, jp10 "
+                refuse(i, "gcc: %s cuts %s to %d bits (C's silent cut: see docs/history.md, jp10 "
                        "learn, decision 1)", in->text, src, out->bits);
             if (st != NULL && starts(in, "movs") && st[0] == 'i' && out->type[0] == 'u'
                 && type_bits(st) < out->bits) {
@@ -5383,7 +5383,8 @@ int learn_main(int argc, char **argv)
 
         if (strcmp(F->c->name, "main") == 0) {
             F->refused = 1;
-            F->why = xstrdup("main (jp10 learn does not write it as start yet: PLAN.md, decision 4)");
+            F->why = xstrdup("main (jp10 learn does not write it as start yet: "
+                             "docs/history.md, jp10 learn, decision 4)");
             continue;
         }
         try_translate(F);
