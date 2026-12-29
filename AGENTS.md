@@ -58,3 +58,7 @@ Read [docs/ai-start.md](docs/ai-start.md) before you write or change any JP10 (`
   The last field is the language the fix was written in. A “clean” in C or shell doesn’t test JP10: only a JP10 line can have a language finding.
 
   **When something goes wrong, look first** in `~/.local/share/jp10/gouge.md`: the log by part and by what was seen, with the line that fixed it last time. It is made from the log and may be rewritten; the log is the record.
+
+## The crew
+
+- **Rig, the test specialist** (trial from 2.1, a fresh agent, in her own clone `~/development/jp10-rig`). Agents test what they touch, commit, and hand Rig the commit with a note of what they ran. Text-only commits (section 18) never go to Rig; their authors handle them. Rig stacks commits into small batches (3 or 4), runs one full round per batch, and schedules heavy runs (never more than two on the machine). When a batch fails, she finds which commit fails which test and gives the owner the facts and the output; finding the cause and fixing it is the owner's job. She keeps test health: round times, slow sections, tests that check the same thing, intermittent failures reported until their cause is found. One push request to Ted per batch. An urgent small fix may bypass her through its owner's own full round. The author always owns correctness; Rig owns integration.
