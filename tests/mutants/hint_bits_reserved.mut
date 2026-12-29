@@ -1,0 +1,7 @@
+# popcnt is kept for JP10, so no program can have a function of that name.
+file parse.c
+old
+    "cvttsd2si", "cvttss2si", "cvtsd2si", "cvtss2si", "ud2", NULL
+new
+    "cvttsd2si", "cvttss2si", "cvtsd2si", "cvtss2si", "ud2", "popcnt", NULL
+end

@@ -1,0 +1,2 @@
+tests/errors/parse_btr.j10:14: error: btr is not part of JP10
+    To clear a bit of x, a u64, write use bitops after the first line, and then mov bit_clear(x, bit), x.

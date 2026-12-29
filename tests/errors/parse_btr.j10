@@ -1,0 +1,16 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rdi x   : u64
+          rcx bit : i64
+          rax n   : i64
+
+    mov 40, x
+    mov 3, bit
+    btr bit, x
+    call exit(0)
+}

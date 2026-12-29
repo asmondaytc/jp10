@@ -1,0 +1,2 @@
+tests/errors/parse_lzcnt.j10:14: error: lzcnt is not part of JP10
+    To count the zeros above the highest 1 of x, a u64, write use bitops after the first line, and then mov leading_zeros(x), n.

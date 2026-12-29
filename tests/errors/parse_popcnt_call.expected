@@ -1,0 +1,2 @@
+tests/errors/parse_popcnt_call.j10:14: error: a call needs call or mov in front of it
+    Write call popcnt(...), or mov popcnt(...), x to keep the result.

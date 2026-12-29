@@ -1,0 +1,2 @@
+tests/errors/parse_popcnt.j10:14: error: popcnt is not part of JP10
+    To count the 1 bits of x, a u64, write use bitops after the first line, and then mov count_bits(x), n.

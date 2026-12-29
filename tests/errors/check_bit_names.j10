@@ -1,0 +1,30 @@
+program bad
+
+functions
+    popcnt(rdi n: i64)
+        returns rax i64
+    start()
+
+code
+function popcnt {
+    return n
+}
+
+# Names of the program's own, all of them: what is wrong is the last one.
+function start {
+    regs  rax bt    : i64
+          rcx bts   : i64
+          rdx btr   : i64
+          rsi btc   : i64
+          r8  lzcnt : i64
+          r9  tzcnt : i64
+
+    mov popcnt(7), bt
+    mov bt, bts
+    mov bts, btr
+    mov btr, btc
+    mov btc, lzcnt
+    mov lzcnt, tzcnt
+    mov tzcnt, btx
+    call exit(0)
+}
