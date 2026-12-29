@@ -249,7 +249,7 @@ All that is wrong inside a test or a block has its message of today, at its own 
 ### The C side, in `tests/`
 
 1. **Equal to the byte:** a script writes each program twice, with `else if` and with `else { if }` on the same lines, and compares the `.s`, the program and the map, plain, with `--check` and in the test build. Chains of 1 to 12, with and without a last `else`, in a loop, in a `preserve` block, inside each other, after a jump's block, with branches that leave, with memory that needs `r11`, and with decimals.
-2. **A program that runs,** `elseif.j10`: every branch taken, the last `else`, and none, with the results printed.
+2. **A program that runs,** `tests/elseif/elseif.j10`: every branch taken, the last `else`, and none, with the results printed.
 3. **Against the register check:** its tools, `pathcheck` and `contract`, make chains too. **`tests/tools/cgen` does not.** It writes C for `jp10 learn`, and `learn` does not write `else if`: it writes `} else {` with an `if` inside, as before. In C, `else if` is no more than an `else` with an `if` in it, which `cgen` makes already, and gcc writes the same instructions for both. So a chain there would test nothing of this.
 4. **Failing programs:** each row of the table above, the changed message for `else loop` and for `else` at the end of a line, a register with no value after a chain without a last `else`, and flags used after a chain. No `.expected` of today changes.
 5. **Warnings,** in `tests/warnings/`: a chain of 5; of 5 by hand with `else { if }`; of 12, once; one with `||`; one with a constant on the left; one inside a branch of another; one that sets a variable in `data`, one a field, one a decimal; one whose last `else` calls a function.
@@ -264,7 +264,7 @@ All that is wrong inside a test or a block has its message of today, at its own 
 
 1. `self/cparse/` gets the C side's reading. **The dump does not change:** `else LINE`, a block, and the `if` in it, as for `else { if }`. The block's `close` is the line of the last `}`.
 2. `ptest.sh` and `ctest.sh` take the new programs, the failing ones and the warnings by themselves.
-3. `self/asm/elseif.j10`, with the forms of point 1 of the C side, for `atest.sh`: the `.s`, the program and the map in all four modes. Also both ways of writing it, against each other.
+3. `tests/elseif/elseif.j10` and the programs beside it, for `atest.sh`, which reads `tests/` too: the `.s`, the program and the map in all four modes. Both ways of writing it, against each other, are in `self/etest.sh`.
 4. The long ones of point 7, for both, with the same listing, and at 5,001 the same message on the same line. `mtest.sh` for the memory.
 5. `fuzz.sh`: `else if` among what it makes, with chains of 3 to 7 tests of one register that set one place, now and then with one that does not, so that the count is tried on both sides of 5.
 6. `broken.sh`: a row for each broken copy of point 10.

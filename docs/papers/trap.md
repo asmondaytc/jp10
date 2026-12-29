@@ -203,7 +203,7 @@ The `fit`s of stage 12 are not changed with it. That is work of its own: each ne
 
 1. `self/cparse/` gets the C side's reading. Both dumps write `trap LINE` for it, in the form of a `restore` without a list.
 2. `ptest.sh` and `ctest.sh` take the new programs, the failing ones and the warnings by themselves.
-3. `self/asm/trap.j10`, with every block of point 1 of the C side, a `trap` in a library, one after an `asm` block that leaves a section open, and one in a program that uses C, for `atest.sh`: the `.s`, the program and the map in all four modes.
+3. `self/asm/forms.j10`, with every block of point 1 of the C side, a `trap` in a library (`formlib.j10`), one after an `asm` block that leaves a section open, and `self/asm/cforms.j10`, which uses C, for `atest.sh`: the `.s`, the program and the map in all four modes.
 4. `dtest.sh`: `run` of a program that traps gives 132 and the same output as `./jp10`. It has one with `ud2` in an `asm` block already.
 5. `fuzz.sh`: `trap` among the statements it makes.
 6. `broken.sh`: a row for each broken copy of point 12.

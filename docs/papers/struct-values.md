@@ -340,7 +340,7 @@ An `asm` block sees the variable as one in `buffers`: bytes under a name. It nee
 
 ### The C side, in `tests/`
 
-1. **A program that runs,** `structvals.j10`: every type of field at its smallest and largest value; fields out of order; fields left out at the start, in the middle and at the end; `{ }`; a struct in a struct; arrays of numbers, texts and structs in a struct; an array of structs, read with a variable index, for a size of 16 and one of 24; `NAME.len`, `offsetof` and `sizeof` in a field; a field, a constant and a variable of one name; writing to a field afterwards. Plain, with `--check`, and in the test build.
+1. **A program that runs,** `tests/values/values.j10`: every type of field at its smallest and largest value; fields out of order; fields left out at the start, in the middle and at the end; `{ }`; a struct in a struct; arrays of numbers, texts and structs in a struct; an array of structs, read with a variable index, for a size of 16 and one of 24; `NAME.len`, `offsetof` and `sizeof` in a field; a field, a constant and a variable of one name; writing to a field afterwards. Plain, with `--check`, and in the test build.
 2. **The `.s`, to the byte:** the example here, against a file written by hand.
 3. **Against C:** a tool makes random structs, nested and with padding, and random values for some fields. It writes them in JP10 and in C, and compares the bytes; a pointer to text by its text. Also with fields out of line, against `__attribute__((packed))`. Its count of variables is checked, so that it cannot pass on none.
 4. **Failing programs,** in `tests/errors/`: one for each of R1 to R3 and C1 to C12, and for each message of "the rest", once with a `PATH` two deep. One with two mistakes, to fix the order; one with a mistake on the third line of the values; one with the wrong count of structs. Three `.expected` files change: `check_data_struct`, `check_data_array_structs` and `check_data_braces_not_array`.
@@ -359,7 +359,7 @@ An `asm` block sees the variable as one in `buffers`: bytes under a name. It nee
 
 1. `self/cparse/` gets the C side's reading, and both dumps the same form for values in braces. An array of plain values keeps `item`. New lines, each one step further in for each pair of inner braces: `field NAME LINE` before a named value, and `open LINE` and `close` around the values in inner braces.
 2. `ptest.sh` and `ctest.sh` take the new programs and all failing ones of `tests/` by themselves. The dump, the message and the status are the same.
-3. `self/asm/structs.j10`, with everything in point 1 of the C side, a library `structslib.j10`, and one that uses C, for `atest.sh`: the `.s`, the program and the map, in all four modes.
+3. `self/vals/vals.j10`, with everything in point 1 of the C side and a library, `valslib.j10`, for `atest.sh`; the one that uses C is `tests/values/cvalues.j10`: the `.s`, the program and the map, in all four modes.
 4. `utest.sh`: `users` as in point 9 above. `dtest.sh`: `names`, the same.
 5. `fuzz.sh`: values in braces, right and wrong, nested up to five deep. Both say the same, or write the same.
 6. `broken.sh`: a row for each broken copy of point 11.

@@ -206,7 +206,7 @@ The second line of each is that of today. The second is the one for pointers, an
 
 1. **The form,** to the byte: the example here, a system call, `print` and `eprint`, a C function, a decimal, an `i32` result with an `i64`, a constant on the left, and a field reached through `r11` on the other side.
 2. **Equal to the two lines:** a script writes each test with a call, and as `mov f(...), r` with the `if` below it. The instructions are the same when `r` is the result's register.
-3. **A program that runs,** `calltest.j10`: functions that count their calls, in tests joined with `&&`, `||` and parentheses, up to four, each true and false. The branch and the number of calls are printed, plain, with `--check` and in the test build.
+3. **A program that runs,** `tests/calltest/calltest.j10`: functions that count their calls, in tests joined with `&&`, `||` and parentheses, up to four, each true and false. The branch and the number of calls are printed, plain, with `--check` and in the test build.
 4. **Against C:** the tools that make random functions (`tests/tools/cgen`, `contract`, `pathcheck`) put calls in tests. C gives the same results and the same calls in the same order. This does not apply to `cgen`: it turns C into JP10 through `learn`, which writes no call in a test. `tests/calltest/random.awk` writes the same random tests in JP10 and in C instead.
 5. **Changed on every path:** a register that `f` changes, read in the block, in the `else`, after the `if`, in a later test, in a later `else if`, and after a skipped call. Each is refused, with the call first, last and in parentheses. And taken: read before the call in the same test, or put back by a `preserve` around the `if`.
 6. **The other side in a register the call destroys,** each refused with its message, in `tests/errors/`: one in `f`'s `changes`; one an argument goes into; that of the result; an index and a pointer in the other side's address; a system call's `rcx` and `r11`; a decimal in an `xmm` register. Each with the call on the left and on the right, alone and as the second test after `&&`. And taken, with the right branch in the test build: the same in a register `f` keeps, and a variable in `data` that `f` changes, which gives the new value.
@@ -223,7 +223,7 @@ The second line of each is that of today. The second is the one for pointers, an
 
 1. `self/cparse/` gets the C side's reading. Both dumps write a call in a test as `call LINE NAME` in the place of the `arg`, with its `as` and its arguments one step further in, as for the statement.
 2. `ptest.sh` and `ctest.sh` take the new programs and the failing ones by themselves.
-3. `self/asm/calltest.j10`, with a library, and `self/asm/ccalltest.j10`, which uses C, for `atest.sh`: the `.s`, the program and the map in all four modes. `--check` numbers its messages with the strings, so an index in an argument of a skipped call is in it.
+3. `tests/calltest/calltest.j10`, `reached.j10` with the library `onlylib.j10`, and `ccalls.j10`, which uses C, beside it, for `atest.sh`, which reads `tests/` too: the `.s`, the program and the map in all four modes. `--check` numbers its messages with the strings, so an index in an argument of a skipped call is in it.
 4. `fuzz.sh`: calls in tests, up to three in one, right and wrong, with names in registers that the function changes.
 5. `dtest.sh`: `names`. `mtest.sh`: the memory, as a test now holds a whole call.
 6. `broken.sh`: a row for each broken copy of point 13.
