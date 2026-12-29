@@ -64,3 +64,21 @@ Read [docs/ai-start.md](docs/ai-start.md) before you write or change any JP10 (`
 - **Rig, the test specialist** (trial from 2.1, a fresh agent, in her own clone `~/development/jp10-rig`). Agents test what they touch, commit, and hand Rig the commit with a note of what they ran. Text-only commits (section 18) never go to Rig; their authors handle them. Rig stacks commits into small batches (3 or 4), runs one full round per batch, and schedules heavy runs (never more than two on the machine). When a batch fails, she finds which commit fails which test and gives the owner the facts and the output; finding the cause and fixing it is the owner's job. She keeps test health: round times, slow sections, tests that check the same thing, intermittent failures reported until their cause is found. One push request to Ted per batch. An urgent small fix may bypass her through its owner's own full round. The author always owns correctness; Rig owns integration.
   - Rig's full round runs on exactly the batch's final commit. An agent's own runs don't count toward it; Rig uses them to set her order: touched sections first, then the rest, stopping at the first failure.
   - Two exceptions: if the only change since a clean full round is a test file, she runs the gate and the make test sections that use it (the test-only rule). If the batch's final commit already had a clean full round, she doesn't run it again.
+
+  **Heavy, quiet and light** (measured by Rig on c6da6e3, December 29, 2026, on a quiet machine). Heavy: over 2 minutes, or more than 2 cores for a minute or longer. Quiet: has a check with a limit on time or idling, or has failed or missed a fault on a busy machine; this comes before the other two. Light: everything else. Never two heavy neighbors for a quiet one. Whoever needs a heavy run asks Rig for a slot.
+
+  | Label | `make test` sections, with seconds |
+  |---|---|
+  | Heavy | 12: 628, 25: 192, 19: 178, 31: 80 |
+  | Quiet | 29: 294, 33: 236, 32: 196, 34: 187, 26: 123 (heavy too), 28: 96, 30: 72, 20: 50, 27: 29 |
+  | Light | 5: 71, 24: 66, 23: 61, 21: 44, 6: 36, 13: 27, 16: 25, 22: 25, 9: 20, 37: 17, 36: 15, 35: 8, 11: 7, 7: 5, 18: 5, 8: 5, 10: 5, 39: 4, 2: 2, 1: 2, 38: 1; 3, 4, 14 and 17: under 1 |
+
+  The whole gate (4 min 40 s), all of `broken.sh` (25 min 37 s) and a full `make test` (46 min 53 s) are heavy. The gate's scripts, with the seconds of their parts added up, each beside three others:
+
+  | Label | Gate scripts, with seconds |
+  |---|---|
+  | Heavy | atest 220, gtest 174, ctest 165 |
+  | Quiet | jtest 108, timetest 17 |
+  | Light | ftest 78, ytest 66, ttest 47, grid 32, qtest 19, ntest 18, itest 17, xtest 17, dtest 16, htest 14, mtest 13, ptest 9, etest 9, rtest 5, btest 5, utest 5, otest 4, wordtest 4, ktest 4, stest 3, ltest 3, vtest 3, reptest 2, wtest 2, ztest 1, maptest 1, allowtest 0.1 |
+
+  Rig's batches start when Ted says so.
