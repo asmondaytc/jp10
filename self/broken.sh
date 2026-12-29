@@ -336,6 +336,8 @@ rows() {
     row drive saw_reach 'mov d.reached, yes' 'mov 1, yes'
     row drive saw_reach 'mov d.reached, yes' 'mov 0, yes'
     row drive mark_reach 'mov 1, d.reached' 'mov 0, d.reached'
+    row drive check_pointer_op 'call note_warn(path0, line, words)' 'call eprint(path0, ":", line, ": warning: ", words)'
+    row drive check_pointer_op 'call note_warn(path0, line, words)' ''
     # a field whose struct is of a library that this file does not use, or has the name of another
     row same_field type_shape 'if ent != 0 { return }' ''
     row same_field type_shape 'mov ent, ty0.shape' ''
