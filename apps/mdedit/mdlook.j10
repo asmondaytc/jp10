@@ -203,7 +203,6 @@ function letters {
 
 function look_free {
     regs  rbx k : *Look
-          rdi q : *u8
           rdi b : *StrBuf
 
     preserve rbx {
@@ -529,7 +528,6 @@ function gap {
     regs  rcx list : *Block
           r11 md   : reads *Markdown
           rax flags : i64
-          rdx look : u32
 
     if before < 0 && fresh = 1 { return }
     mov m, md
@@ -553,7 +551,6 @@ function gap {
 
 function item_marks {
     stack ups  : i64[MAX_UP]
-          word : u8[32]
     regs  rbx list : *Block
           r11 md   : reads *Markdown
           r12 k    : i64
@@ -563,8 +560,6 @@ function item_marks {
           rax x    : i64
           rax v    : u32
           rcx nn   : i64
-          rdi w    : *u8
-          rsi len  : i64
 
     preserve rbx, r12-r15 {
         mov 0, n
@@ -689,7 +684,6 @@ function keep_link {
           rsi room : *i64
           rsi t    : reads *u8
           rdx need : i64
-          rcx c    : u8
           rcx x    : i64
 
     preserve rbx, r12-r14 {

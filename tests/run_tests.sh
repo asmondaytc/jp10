@@ -7788,7 +7788,7 @@ for each in "kinds:jp10 notes: every kind, in the order of the files and lines; 
             "count:the line after a build says how many notes there are, in all four builds, and nothing else says it" \
             "asm:check, build, run and asm end with one note on the asm blocks of the program and its own libraries, and none on lib/" \
             "mistakes:jp10 notes on what is wrong has the messages of jp10 check, and it writes and runs nothing" \
-            "found:jp10 notes finds in jpterm, mdedit and lightwall what docs/papers/notes.md says is there" \
+            "found:jp10 notes finds what docs/papers/notes.md names in jpterm, mdedit and lightwall, put back into a copy, and nothing else but functions not reached" \
             "safe:each use line and each name that is listed can be taken out, alone or all at once, in every program"; do
     part=${each%%:*}
     if sh tests/notescheck.sh "$JP10_ABS" "$OUT/notes/$part" $part "$JOBS" > "$OUT/notes.$part" 2>&1; then

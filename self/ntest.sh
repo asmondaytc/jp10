@@ -5,10 +5,11 @@
 #
 # What they have to say is written down here, from the paper on notes: each kind, what
 # is no note, the count in the four ways to build, the four programs the paper names,
-# and that what a note names can be taken out.  Each of them is given to ./jp10-seed too, and
-# has to be the same in both.  Then main's own tests, tests/notescheck.sh, and random
-# lists of functions that call each other.  self/ctest.sh compares the notes of every
-# file of the project.  DTEST_FIRST=1 stops at the first failure.
+# with the lines it names put back, and that what a note names can be taken out.  Each of
+# them is given to ./jp10-seed too, and has to be the same in both.  Then main's own
+# tests, tests/notescheck.sh, and random lists of functions that call each other.
+# self/ctest.sh compares the notes of every file of the project.  DTEST_FIRST=1 stops at
+# the first failure.
 
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
@@ -697,38 +698,23 @@ PATH=/nowhere "$tr" notes p.j10 > "$t/out" 2> "$t/err"
 is "no tools" "0 p.j10:7: changes never written: rcx" "$?$(cat "$t/err") $(cat "$t/out")"
 is "the folder" "$before" "$(ls -la --time-style=full-iso)"
 
-# ---- the four programs, with what the paper names
+# ---- the four programs the paper names: nothing is left in them, and all of it is
+# listed in a copy that tests/notesback.sh puts the lines back into
 
 cd "$root" || exit 2
-unneeded() {
-    at=$1
-    shift
-    for one in "$@"; do echo "$at:${one%%=*}: library unneeded: ${one#*=}"; done
-}
-{
-    unneeded apps/jpterm/xconn.j10 20=print 23=strbuf
-    unneeded apps/jpterm/xwin.j10 22=print 23=heap 24=files 25=strbuf 30=jpcaps
-    unneeded apps/jpterm/jpselect.j10 20=print 22=files 23=strbuf 24=strings 25=xsyms 26=jpcaps 30=jpwide
-    unneeded apps/jpterm/xclip.j10 22=print 24=files 25=strbuf 26=strings 27=jpglyphs 28=jpfont 29=xsyms 30=jpcaps 31=xkeys
-    echo "apps/jpterm/xkeys.j10:42: data never read: first_code"
-} > "$t/jpterm"
-{
-    unneeded apps/mdedit/mdfile.j10 12=strings
-    unneeded apps/mdedit/mdlive.j10 23=strbuf
-    unneeded apps/mdedit/mdtext.j10 15=strbuf 16=sort
-    unneeded apps/mdedit/mdwindow.j10 12=strings 13=strbuf 15=sort 16=files 17=markdown 20=mdundo 22=mdlook
-    echo "apps/mdedit/mdwindow.j10:38: data never read: closed"
-} > "$t/mdedit"
-unneeded games/lightwall/wallsay.j10 10=strings 11=heap 12=files 13=strbuf > "$t/walltext"
-{
-    cat "$t/walltext"
-    unneeded games/lightwall/walldraw.j10 15=print 16=strings 17=heap 18=files 19=strbuf 21=walldrone
-    unneeded games/lightwall/wallsound.j10 12=wallgrid 13=walldrone
-} > "$t/lightwall"
+is "tests/notesback.sh" "0 " "$(sh tests/notesback.sh "$t/back" 2>&1; echo "$? ")"
+# (xdemo needs strbuf again, as the xconn put back uses it)
+sed '1,/^use /s/^use /use strbuf\n&/' apps/jpterm/xdemo.j10 > "$t/back/apps/jpterm/xdemo.j10"
+is "lines put back" "25 13 12 4" "$(echo $(for p in jpterm mdedit lightwall walltext; do grep -c . "$t/back/$p.want"; done))"
 for p in apps/jpterm/jpterm apps/mdedit/mdedit games/lightwall/lightwall games/lightwall/walltext; do
     on "$tr" notes $p.j10 > "$t/out" 2> "$t/err"
     is "$p: status" 0 "$?$(cat "$t/err")"
-    is "$p" "$(sort "$t/${p##*/}")" "$(grep ': library unneeded: \|: data never read: ' "$t/out" | sort)"
+    is "$p" "" "$(grep -v ': library function unreached: ' "$t/out")"
+    cd "$t/back" || exit 2
+    on "$tr" notes $p.j10 > "$t/out" 2> "$t/err"
+    is "$p, put back: status" 0 "$?$(cat "$t/err")"
+    is "$p, put back" "$(cat "${p##*/}.want")" "$(grep -v ': library function unreached: ' "$t/out" | LC_ALL=C sort)"
+    cd "$root" || exit 2
 done
 # self/ itself has nothing left over: what is in ptree.j10 and scan.j10 for another program only.
 for p in check parse read; do
@@ -762,6 +748,11 @@ without() {
     is "$2 without $1" 0 "$?$(grep error "$t/err")"
 }
 for p in apps/jpterm/jpterm apps/jpterm/xdemo apps/mdedit/mdedit apps/mdedit/mdshow games/lightwall/lightwall games/lightwall/walltext self/asm/small docs/examples/reference; do
+    # (those that are cleaned up, in the copy with the lines put back)
+    case $p in
+        */mdshow | self/* | docs/*) cd "$root" || exit 2 ;;
+        *) cd "$t/back" || exit 2 ;;
+    esac
     on "$tr" notes $p.j10 | sed -n "s,^${p%/*}/\(.*:[0-9]*\): \(library unneeded\|name never used\): .*$,\1,p" > "$t/list"
     is "$p has some" yes "$([ -s "$t/list" ] && echo yes)"
     without "all of them" $p.j10

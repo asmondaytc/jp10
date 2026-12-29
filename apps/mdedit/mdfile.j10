@@ -9,7 +9,6 @@
 # Only UTF-8 with no zero byte in it can be edited: anything else would come
 # back different from the text box, so it is refused and left alone.
 library mdfile
-use strings
 use heap
 use files
 
@@ -141,7 +140,6 @@ function doc_open {
           rsi ip    : *FileInfo
           rdi p     : reads *u8
           rsi n     : i64
-          rcx x     : i64
           rdx q     : *u8
 
     preserve rbx, r12-r15 {

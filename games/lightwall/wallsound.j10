@@ -9,8 +9,6 @@
 # nothing else waits to be played, and a crash or a win throws away what
 # waits.  The crash that wins a round is heard first, then the win.
 library wallsound
-use wallgrid
-use walldrone
 use wallgame
 use sdl2
 

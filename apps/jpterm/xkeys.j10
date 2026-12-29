@@ -39,8 +39,7 @@ const   public MOD_SHIFT = 1           # the bits of a key's state
         PAD_LAST      = 0xFFBD
         UNICODE       = 0x01000000
 
-data    first_code : i32 = 0
-        mod_alt    : u32 = 8           # until keys_mods says so
+data    mod_alt    : u32 = 8           # until keys_mods says so
         mod_num    : u32 = 16
         mod_level3 : u32 = 128
         # Home, Left, Up, Right, Down, Page Up, Page Down, End, Begin
@@ -61,7 +60,7 @@ functions
     # The server's table: per keysyms for each of n keys, the first being
     # key number first.
     public keys_load(rdi p: reads *u32, rsi first: i32, rdx per: i64, rcx n: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, first_code, syms
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, syms
     # The keys that are each of the 8 modifiers, per numbers for each.  Call
     # it after keys_load.
     public keys_mods(rdi p: reads *u8, rsi per: i64)
@@ -96,8 +95,6 @@ functions
 
 code
 function byte_put {
-    regs  rdx low : u32
-
     and 0xFF, b
     fit b, out[at]
     je { mov 0, out[at] }              # it always fits: skip
@@ -167,7 +164,6 @@ function keys_load {
           rax sym  : u32
           rsi each : i64
 
-    mov first, first_code
     mov first, kc
     mov 0, to
     loop {                             # keys the server says nothing about
@@ -204,7 +200,6 @@ function keys_mods {
     regs  r8  m    : i64               # which modifier
           r9  k    : i64
           r10 bit  : u32
-          rcx at   : i64
           rax kc   : i64
           rdx sym  : u32
           r11 j    : i64

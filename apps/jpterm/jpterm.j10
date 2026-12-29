@@ -484,9 +484,7 @@ function draw_row {
           r13 n    : i64               # of the run, which ends before x
           rdi from : i64
           rsi y_   : i64
-          rdi t    : reads *Screen
           rdi t_   : *Screen
-          rax first : i64
           rsi hit  : i32
           rsi from_ : reads *Spot
           rcx which : reads *Spot
@@ -1201,8 +1199,7 @@ function scroll_key {
 
 # The mouse is held above or below the window: a line further, when it is time.
 function drift_on {
-    regs  rax v : i64
-          rax r : i32
+    regs  rax r : i32
           rsi n : i64
           rdi x : i64
           rdi t : *Screen
@@ -1853,7 +1850,6 @@ function start {
           rcx more  : **u8
           rax w     : reads *u8
           rdi rest  : *u8
-          rax k     : i64
 
     lea argv[argc + 1], more
     mov more as reads *reads *u8, env

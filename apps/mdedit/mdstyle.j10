@@ -181,11 +181,9 @@ function styles_new {
     regs  rbx k     : i64
           r12 tag   : *GtkTextTag
           r13 o     : *u8
-          rsi name  : reads *u8
           rdi first : reads *u8
           rcx n     : i64
           rdx margin : i32
-          rdx weight : i32
           xmm0 size : f64
 
     preserve rbx, r12, r13 {

@@ -17,17 +17,10 @@
 # . : ? are left off, as many as there are.  Any other character, and one left
 # off, goes with equal ones beside it.
 library jpselect
-use print
 use heap
-use files
-use strbuf
-use strings
-use xsyms
-use jpcaps
 use xkeys                              # utf8_put
 use linering
 use jpline
-use jpwide
 use jpscreen
 
 const   public BY_CHARACTER = 1        # what select_range takes
@@ -126,8 +119,7 @@ function ends_off {
 }
 
 function lines_first {
-    regs  rdi t : reads *Screen
-          rcx r : reads *Ring
+    regs  rcx r : reads *Ring
           rax v : i64
 
     mov 0, v
@@ -433,7 +425,6 @@ function select_range {
           rsi yy : i64
           rdx a  : i64
           rdi b  : i64
-          rax k  : u32
 
     preserve rbx, rbp, r12 {
         mov s_, s

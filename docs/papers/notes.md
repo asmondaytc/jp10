@@ -238,7 +238,7 @@ The trial counted every `dec` as a read, and no `add` or `sub` with a jump, so a
 
 ## The acceptance examples
 
-The trial found these. They stay in the project as they are, until the real tool has found them. It is done when `jp10 notes` lists every one, in both translators. Only then are they cleaned up, and never before.
+The trial found these. They stayed in the project until the real tool had listed every one, in both translators, and were taken out after 2.0. `tests/notesback.sh` puts them back into a copy, and the tests look for them there.
 
 **Two variables that are written and never read:**
 

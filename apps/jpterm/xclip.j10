@@ -19,16 +19,7 @@
 # Whoever asks may end at any moment.  So what goes to another window may
 # fail, and one that takes nothing for WAIT ms is forgotten.
 library xclip
-use print
 use heap
-use files
-use strbuf
-use strings
-use jpglyphs
-use jpfont
-use xsyms
-use jpcaps
-use xkeys
 use xconn
 use xwin
 

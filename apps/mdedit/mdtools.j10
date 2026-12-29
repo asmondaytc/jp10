@@ -698,7 +698,6 @@ function write_marks {
           rax c     : u8
           rax x     : i64
           rsi z     : i64
-          rdi q     : *u8
 
     preserve rbx, rbp, r12-r15 {
         mov tool, kt
@@ -1123,7 +1122,6 @@ function headings {
           r12 off    : i64
           r13 b      : *Block
           r14 k      : i64
-          rax x      : i64
 
     preserve rbx, r12, r13, r14 {
         mov level, number
@@ -1179,7 +1177,6 @@ function headings {
 function wants_item {
     regs  rcx k    : i64
           rdx b    : *Block
-          rax x    : i64
           rdi kind : i32
 
     if t.blank = 1 { return 0 }
@@ -1205,7 +1202,6 @@ function shift_line {
     regs  rbx width : i64
           rcx k     : i64
           rdx s     : *Shift
-          rax most  : i64
           rdi at    : i64
           rsi z     : i64
           r8  p     : reads *u8
@@ -1540,7 +1536,6 @@ function code_block {
           rdx e     : *Edit
           rax x     : i64
           rdi from  : i64
-          rsi upto  : i64
 
     preserve rbx, r12, r13 {
         mov t.m.blocks, b
