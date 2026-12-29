@@ -17,10 +17,8 @@
 # and are thrown away, so only x_flush, x_reply and x_event have to be
 # looked at; x_why says in words what went wrong.
 library xconn
-use print
 use heap
 use files
-use strbuf
 use strings
 
 const   public X_NONE       = 0        # x_event: nothing came in time
@@ -586,7 +584,6 @@ function dial {
           rax r  : i32
           rcx n  : i32
           rax k  : i64
-          rax m  : i64
           rdx many : i64
           rdi to : *u8
           rsi a  : reads *Address
@@ -807,7 +804,6 @@ function move {
           rsi from  : reads *u8
           rsi to    : *u8
           rcx k     : i64
-          rcx f     : i32
           rcx kind  : i16
           rdx wait  : i32
           r8  again : i64                 # where what is to be sent ends

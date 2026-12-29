@@ -9,17 +9,10 @@
 # takes its place, and before the window closes.  And save asks before it
 # writes over a file that another program has written since.
 library mdwindow
-use strings
-use strbuf
 use heap
-use sort
-use files
-use markdown
 use gtk3
 use mdtools
-use mdundo
 use mdfile
-use mdlook
 use mdstyle
 use mdicons
 use mdtext
@@ -35,7 +28,6 @@ const   QUIT      = ICONS               # after every button
         LEAVE     = 1                   # answers
         SAVE      = 2
 data    window : *GtkWidget = 0
-        closed : i32 = 0                # it is gone
         # the toolbar, from left to right
         order  : i64[SPOTS] = {
             ICON_NEW, ICON_OPEN, ICON_SAVE, ICON_SAVEAS, LINE, ICON_UNDO, ICON_REDO, LINE,
@@ -63,7 +55,7 @@ functions
     public window_open(rdi path: reads *u8)
         returns rax status: i64         # 0; or -1: there is no display
         uses order, tips, keys, mods, does
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, window, closed
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, window
     public window_close()               # after gtk_main: everything given back
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, window
 
@@ -127,7 +119,7 @@ functions
         uses window
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
     callback on_destroy(rdi w: *GtkWidget, rsi data_: *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, closed
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
 
 code
 # ---- the callbacks ----------------------------------------------------
@@ -154,7 +146,6 @@ function on_close {
 }
 
 function on_destroy {
-    mov 1, closed
     call gtk_main_quit()
 }
 
@@ -197,8 +188,6 @@ function run {
 function title {
     regs  rbx name : *u8
           r12 all  : *u8
-          rax yes  : i64
-          rdi b    : *GtkTextBuffer
           rax i    : i32
           rax p    : reads *u8
           rax bf   : *GtkTextBuffer
@@ -223,7 +212,6 @@ function ask_box {
           r12 leave_ : reads *u8
           r13 save2 : reads *u8
           r14 more_ : reads *u8
-          rax w     : *GtkWidget
 
     preserve rbx, r12-r14 {
         mov leave, leave_
@@ -398,7 +386,6 @@ function choose_file {
           r14 dir   : *u8
           rax p     : reads *u8
           rax i     : i32
-          rsi name  : reads *u8
 
     preserve rbx, r12-r15 {
         mov saving, way
@@ -450,7 +437,6 @@ function add_toolbar {
           rax t     : *GtkToolItem
           rax w     : *GtkWidget
           rax tip   : reads *u8
-          rcx i     : i64
           rdx c     : *GdkRGBA
           rsi cc    : reads *GdkRGBA
 
@@ -529,7 +515,6 @@ function window_open {
             mov -1, status
             return
         }
-        mov 0, closed
         mov styles_new(), table
         mov gtk_window_new(GTK_WINDOW_TOPLEVEL), window
         call gtk_window_set_default_size(window as *GtkWindow, 1000, 680)

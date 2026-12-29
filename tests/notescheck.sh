@@ -10,8 +10,8 @@
 #   count       the line after a build, in all four builds, and none elsewhere
 #   asm         the note on asm blocks, which are deprecated: its words, when, and where
 #   mistakes    a program that is wrong, and a command that is; nothing is written
-#   found       what the paper says is found in the project today; it goes when
-#               those are cleaned up
+#   found       what the paper names is found, in a copy with those lines put back
+#               (tests/notesback.sh), and nothing else is left in the four programs
 #   safe        what is listed is taken out of every program, and it still builds
 [ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/notescheck.sh JP10 FOLDER PART [JOBS]" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C
@@ -270,35 +270,17 @@ mistakes)
     ;;
 
 found)
-    for each in "apps/jpterm/jpterm 23" "apps/mdedit/mdedit 11" "games/lightwall/lightwall 12" "games/lightwall/walltext 4"; do
-        program=${each% *}
-        "$jp10" notes "$program.j10" > "$out/${program##*/}" 2> "$out/err" || wrong "$program.j10: $(head -1 "$out/err")"
-        n=$(grep -c ': library unneeded: ' "$out/${program##*/}")
-        [ "$n" = "${each#* }" ] || wrong "$program.j10 has $n use lines that could go, not ${each#* }"
+    rm -rf "$out/f"
+    said=$(sh tests/notesback.sh "$out/f" 2>&1) || wrong "tests/notesback.sh: $said"
+    cd "$out/f" || exit 2
+    for each in "apps/jpterm/jpterm 25" "apps/mdedit/mdedit 13" "games/lightwall/lightwall 12" "games/lightwall/walltext 4"; do
+        program=${each% *} name=${each##*/}
+        name=${name% *}
+        "$jp10" notes "$program.j10" > "$out/$name" 2> "$out/err" || wrong "$program.j10: $(head -1 "$out/err")"
+        [ "$(grep -c . "$name.want")" = "${each#* }" ] || wrong "$program: $(grep -c . "$name.want") lines were put back, not ${each#* }"
+        grep -v ": library function unreached: " "$out/$name" | sort | cmp -s - "$name.want" \
+            || wrong "$program: the notes and what was put back differ: $(grep -v ": library function unreached: " "$out/$name" | sort | diff "$name.want" - | sed -n 2p)"
     done
-    # by file and name: the paper has the lines too, as they were in 842317f
-    while read -r program file kind names; do
-        for name in $names; do
-            grep -q "^$file:[0-9]*: $(echo "$kind" | tr _ ' '): $name\$" "$out/$program" || wrong "$program: not listed: $file: $kind: $name"
-        done
-    done <<'END'
-jpterm apps/jpterm/xkeys.j10 data_never_read first_code
-jpterm apps/jpterm/jpscreen.j10 name_never_used m
-jpterm apps/jpterm/xconn.j10 library_unneeded print strbuf
-jpterm apps/jpterm/xwin.j10 library_unneeded print heap files strbuf jpcaps
-jpterm apps/jpterm/jpselect.j10 library_unneeded print files strbuf strings xsyms jpcaps jpwide
-jpterm apps/jpterm/xclip.j10 library_unneeded print files strbuf strings jpglyphs jpfont xsyms jpcaps xkeys
-mdedit apps/mdedit/mdwindow.j10 data_never_read closed
-mdedit apps/mdedit/mdstyle.j10 name_never_used weight
-mdedit apps/mdedit/mdfile.j10 library_unneeded strings
-mdedit apps/mdedit/mdlive.j10 library_unneeded strbuf
-mdedit apps/mdedit/mdtext.j10 library_unneeded strbuf sort
-mdedit apps/mdedit/mdwindow.j10 library_unneeded strings strbuf sort files markdown mdundo mdlook
-lightwall games/lightwall/wallsay.j10 library_unneeded strings heap files strbuf
-lightwall games/lightwall/walldraw.j10 library_unneeded print strings heap files strbuf walldrone
-lightwall games/lightwall/wallsound.j10 library_unneeded wallgrid walldrone
-walltext games/lightwall/wallsay.j10 library_unneeded strings heap files strbuf
-END
     ;;
 
 one)
@@ -324,9 +306,13 @@ one)
 safe)
     rm -rf "$out/s"
     mkdir -p "$out/s"
-    # Every program, but those that are wrong on purpose.
+    # Every program, but those that are wrong on purpose; and the four with their lines put back.
     grep -rl '^program ' --include=*.j10 apps games docs/examples learn tests 2> /dev/null \
         | grep -v '^tests/\(out\|errors\|mutants\)/\|^docs/examples/wrong/' | sort > "$out/s/programs"
+    said=$(sh tests/notesback.sh "$out/s/back" 2>&1) || wrong "tests/notesback.sh: $said"
+    for program in apps/jpterm/jpterm apps/mdedit/mdedit games/lightwall/lightwall games/lightwall/walltext; do
+        echo "$out/s/back/$program.j10" >> "$out/s/programs"
+    done
     number=0 taken=0
     while read -r program; do
         "$jp10" notes "$program" 2> /dev/null | sed -n 's/^\([^:]*\):\([0-9]*\): \(library unneeded\|name never used\): .*/\1 \2 \3/p' > "$out/s/notes"
@@ -352,7 +338,7 @@ safe)
         done < "$out/s/notes"
         echo "$d/all one $program$all" >> "$out/s/jobs"
     done < "$out/s/programs"
-    [ $taken -ge 100 ] || wrong "only $taken to take out"
+    [ $taken -ge 90 ] || wrong "only $taken to take out"
     # (a folder of its own for each, gone when it was right)
     xargs -P "$jobs" -L 1 sh -c 'jp10=$1; d=$2; shift 2
         if sh tests/notescheck.sh "$jp10" "$d" "$@" > "$d.said" 2>&1; then rm -r "$d" "$d.said"; fi' sh "$jp10" < "$out/s/jobs"

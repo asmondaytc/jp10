@@ -202,7 +202,6 @@ function top_of {
           rsi i1   : reads *GtkTextIter
           rdx p    : *i32
           rcx q    : *i32
-          r12 all  : i32
           rax n    : i32
           rdx to   : i64
 
@@ -361,7 +360,6 @@ function show_cursor {
           r12 page : i64
           r13 dot  : i64
           rax x    : i64
-          rax n    : i32
           rax b    : *GtkTextBuffer
           rdi b1   : *GtkTextBuffer
           rsi i    : *GtkTextIter

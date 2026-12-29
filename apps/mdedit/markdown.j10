@@ -747,7 +747,6 @@ function match {
           rax kind : i32
           rax k    : i64
           rcx t    : reads *u8
-          rcx b    : *Block
           rdx c    : u8
           rdi x    : i64
 
@@ -2927,7 +2926,6 @@ function read_spans {
           rcx n     : i64
           rdi list  : *Span
           rsi count : i64
-          r8  keys  : reads *i64
           rax x     : i64
 
     preserve rbx, r12, r13, r14 {

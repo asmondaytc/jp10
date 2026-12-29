@@ -12,8 +12,6 @@
 # The callbacks' variables are this library's own, so no other function has
 # to say that GTK may change them in the middle of a call.
 library mdtext
-use strbuf
-use sort
 use strings
 use gtk3
 use mdtools
@@ -223,10 +221,8 @@ function on_delete {
           r13 bytes : i64
           r14 end   : *GtkTextIter
           r15 start_ : *GtkTextIter
-          rdi i     : reads *GtkTextIter
           rax k     : i32
           rsi gone  : i64
-          rdx z     : *GtkTextIter
 
     preserve rbx, r12-r15 {
         mov from, start_
@@ -507,7 +503,6 @@ function text_tool {
           rdx q     : *GtkTextIter
           rdi g     : reads *GtkTextIter
           rdi out   : *i64
-          rdi t     : reads *u8
           rax k     : i32
           rax m     : i64
           r9  ep    : *Edit

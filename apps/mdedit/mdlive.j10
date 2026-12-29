@@ -20,7 +20,6 @@
 # parts.  No GTK is in here: places are in letters, as GTK counts them, and
 # a test can hold it against reading the whole text each time.
 library mdlive
-use strbuf
 use heap
 use markdown
 use mdlook

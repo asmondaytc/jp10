@@ -19,15 +19,10 @@
 # or at win_show.  A colour is 0xRRGGBB, and places are pixels from the top
 # left corner; what lies outside the window is not drawn.
 library xwin
-use print
-use heap
-use files
-use strbuf
 use strings
 use jpglyphs
 use jpfont
 use xsyms
-use jpcaps
 use xkeys
 use xconn
 

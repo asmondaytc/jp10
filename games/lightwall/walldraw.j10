@@ -12,13 +12,7 @@
 # costs next to nothing.  draw_again draws everything: at a new round, and
 # when the window was covered.
 library walldraw
-use print
-use strings
-use heap
-use files
-use strbuf
 use wallgrid
-use walldrone
 use wallgame
 use wallfont
 use sdl2
@@ -184,7 +178,6 @@ function square {
           rdi u    : i32
           rsi v    : i32
           r8  k    : i64
-          rcx n    : i64
 
     preserve rbx, r12-r14 {
         mov at, p

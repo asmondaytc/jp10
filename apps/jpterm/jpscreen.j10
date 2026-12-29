@@ -1495,9 +1495,6 @@ function cursor_back {
 
 function plain {
     regs  rax n : i64
-          rcx x : i64
-          rdx y : i64
-          rcx k : i64
 
     mov COLOR_DEFAULT, s.fore
     mov COLOR_DEFAULT, s.back
@@ -1622,7 +1619,6 @@ function tell_number {
           r8  at    : i64
           rax digit : i64
           rdx left  : i64
-          rdi b     : i64
           rax one   : u8
 
     mov 1000, unit
@@ -2038,7 +2034,6 @@ function csi {
           rax y    : i64
           rcx x    : i64
           r13 was  : u32
-          rdi m    : u32
           rsi on   : i32
 
     if s.nparams > PARAMS { mov PARAMS, s.nparams }
@@ -2697,7 +2692,6 @@ function flow {
           r15 k    : i64
           rax v    : i64
           rax g    : i32
-          rax c    : reads *Cell
           rsi from : reads *Cell
           rsi x0   : i64
           rdi many : u32
@@ -3009,7 +3003,6 @@ function wrap {
           rdi all_  : i32
           rsi h     : *Spot
           rcx u     : reads *Spot
-          rcx ok    : i32
           rdx into  : *Piece
           rdx n     : i64
           rdi r     : reads *Ring

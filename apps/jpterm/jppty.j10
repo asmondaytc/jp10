@@ -154,7 +154,6 @@ functions
 code
 function clock_ms {
     regs  rcx part : i64
-          rdx rest : i64
           rsi p    : *i64
 
     lea time, p

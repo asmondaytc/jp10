@@ -67,7 +67,6 @@ function play {
 function start {
     regs  rbx status : i32
           rax v      : i64
-          rdi path   : reads *u8
           rdx s      : *Setup
 
     mov 1, setup.seed

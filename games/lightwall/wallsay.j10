@@ -7,10 +7,6 @@
 # with the game played as text, byte for byte.
 library wallsay
 use print
-use strings
-use heap
-use files
-use strbuf
 use wallgrid
 use walldrone
 use wallgame
