@@ -1173,8 +1173,10 @@ check_ask() {               # JP10
 # jp10 asm (section 2): the lines under a source line are in the order of the .s file
 # (tests/listorder.awk), and a file twice as long takes about twice as long.  Until
 # 2.0 all of the assembly was gone through for each source line.
-check_listing() {           # JP10 SECONDS RATIO: the most it may take, and twice the length
-    list_most=$2 list_ratio=$3
+# JP10 [SECONDS RATIO]: the most it may take, and twice the length.  Without them those of
+# the C one, as for its broken copies in section 12.
+check_listing() {
+    list_most=${2:-10} list_ratio=${3:-3}
     p=$OUT/listing
     rm -rf "$p"
     mkdir -p "$p/bin"
