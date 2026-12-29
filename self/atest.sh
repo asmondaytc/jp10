@@ -20,7 +20,7 @@ export TMPDIR=self/scratch
 # self/test.sh has built it, and sets JP10_BUILT.
 if [ -z "${JP10_BUILT:-}" ]; then
     echo "building the JP10 checker"
-    make -s self/where.j10 || exit 2
+    make -s jp10-seed self/where.j10 || exit 2
     ./jp10-seed build self/check.j10 || exit 2
 fi
 

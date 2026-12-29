@@ -18,7 +18,7 @@ export TMPDIR="$PWD/self/scratch" LC_ALL=C
 root=$PWD
 tr=$PWD/${1:-self/check}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
-    make -s self/where.j10 || exit 2
+    make -s jp10-seed self/where.j10 || exit 2
     ./jp10-seed build self/check.j10 || exit 2
 fi
 part=${JP10_PART:-0 1}
@@ -43,6 +43,7 @@ k=0
 # A broken one is held to the small files.
 all="project upgrade order stops counts report"
 [ $# -eq 0 ] || { all="upgrade report stops order"; part=0; parts=1; }
+make -s tests/tools/stopat || exit 2      # for tests/askcheck.sh stops
 for one in $all; do
     k=$((k + 1))
     [ $(((k - 1) % parts)) = "$part" ] || continue

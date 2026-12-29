@@ -24,7 +24,7 @@ cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
 export TMPDIR="$PWD/self/scratch" LC_ALL=C
 if [ -z "${JP10_BUILT:-}" ]; then
-    make -s self/where.j10 || exit 2
+    make -s jp10-seed self/where.j10 || exit 2
     ./jp10-seed build self/check.j10 || exit 2
 fi
 from=${1:-.}

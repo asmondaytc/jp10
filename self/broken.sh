@@ -1533,7 +1533,7 @@ else
 fi
 
 jobs=$(sh self/jobs.sh) || exit 2
-make -s self/where.j10 || exit 2
+make -s jp10-seed self/where.j10 tests/tools/noreap tests/tools/stopat tests/tools/ptyrun tests/tools/hashagree || exit 2
 cp self/*.j10 "$top/whole/"
 ./jp10-seed build "$top/whole/check.j10" || exit 2
 PATH=$PWD/$top/limit:$PATH

@@ -16,7 +16,7 @@ root=$PWD
 tr=$PWD/${1:-self/check}
 script=${2:-self/first.sh}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
-    make -s self/where.j10 || exit 2
+    make -s jp10-seed self/where.j10 || exit 2
     ./jp10-seed build self/check.j10 || exit 2
 fi
 # (first.sh clears these itself, which is tried below with each one set)

@@ -36,7 +36,7 @@ YPARTS=5
 
 # Once, here: the parts read self/check while others run.
 echo "building the JP10 checker"
-make -s self/where.j10 || exit 2
+make -s jp10-seed self/where.j10 || exit 2
 if [ -n "${JP10_BUILD_CHECK:-}" ]; then
     echo "jp10 build --check"
     ./jp10-seed build --check self/check.j10 || exit 2
@@ -44,6 +44,9 @@ else
     ./jp10-seed build self/check.j10 || exit 2
 fi
 export JP10_BUILT=1
+# And what the parts need of the tests' own tools.  Each builds what it needs, for when it
+# runs alone; but many at once would make one file together, and start it half written.
+make -s tests/tools/noreap tests/tools/stopat tests/tools/ptyrun tests/tools/hashagree || exit 2
 
 parts=$(mktemp -d)
 trap 'rm -rf "$parts"' EXIT

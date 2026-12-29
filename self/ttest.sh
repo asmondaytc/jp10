@@ -18,7 +18,7 @@ export TMPDIR="$PWD/self/scratch"
 root=$PWD
 tr=$PWD/${1:-self/check}
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
-    make -s self/where.j10 || exit 2
+    make -s jp10-seed self/where.j10 || exit 2
     ./jp10-seed build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
@@ -182,6 +182,7 @@ done
 
 # ---- The line map, and the debugger's line
 
+make -s tests/tools/hashagree || exit 2     # for tests/mapcheck.sh
 got=$(sh tests/mapcheck.sh "$tr" "$t/mc" "$PWD/self/asm/forms.j10" "$PWD/self/asm/cforms.j10" 2>&1)
 is "the line maps are right" "0 0" "$? $(printf '%s\n' "$got" | grep -c '^FAIL')"
 "$tr" build "$t/small.j10"

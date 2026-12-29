@@ -15,7 +15,7 @@
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
 export TMPDIR="${TMPDIR:-self/scratch}"
-[ -f self/where.j10 ] || make -s self/where.j10 || exit 2
+[ -f self/where.j10 ] || make -s jp10-seed self/where.j10 || exit 2
 . self/skip.sh
 d=$(mktemp -d) || exit 2
 trap 'rm -rf "$d"' EXIT

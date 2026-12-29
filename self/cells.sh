@@ -63,7 +63,7 @@ if [ "${1:-}" = tell ]; then
 fi
 
 JOBS=$(sh self/jobs.sh) || exit 2
-make -s self/where.j10 || exit 2
+make -s jp10-seed self/where.j10 || exit 2
 top=$(mktemp -d "$TMPDIR/c.XXXXXX") || exit 2
 trap 'rm -rf "$top"' EXIT
 mkdir "$top/p" "$top/whole"

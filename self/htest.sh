@@ -16,7 +16,7 @@ ROOT=$PWD
 C=$PWD/jp10-seed
 J=$PWD/${1:-self/check}
 if [ -z "${JP10_BUILT:-}" ] && [ $# = 0 ]; then
-    make -s self/where.j10 || exit 2
+    make -s jp10-seed self/where.j10 || exit 2
     ./jp10-seed build self/check.j10 || exit 2
 fi
 d=$(TMPDIR="${TMPDIR:-self/scratch}" mktemp -d)
