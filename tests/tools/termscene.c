@@ -10,22 +10,42 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { W = 9, H = 18, INK = 0xE5E5E5, PAPER = 0 };
+enum { W = 9, H = 18, PAPER = 0 };
 enum { BOLD = 1, UNDER = 2, STRIKE = 4, DIM = 8, ITALIC = 16, REVERSE = 64, HIDDEN = 128, WIDE = 256, TAIL = 512 };
 typedef struct { unsigned ch, fore, back, style; } Cell;
+
+/* jpterm's palettes.  In green and amber the 16 colours are shares of the glow, in
+   256ths (-1 and -2: the two reds), and any other is as bright as half the sum of
+   its luma (77, 150 and 29 of 256) and its strongest part. */
+static unsigned GLOW = 0, INK = 0xE5E5E5;
+
+static unsigned share(unsigned of256)
+{
+    return ((GLOW >> 16) * of256 >> 8) << 16 | ((GLOW >> 8 & 255) * of256 >> 8) << 8 | (GLOW & 255) * of256 >> 8;
+}
+
+static unsigned glowing(unsigned v)
+{
+    unsigned r = v >> 16, g = v >> 8 & 255, b = v & 255, most = r > g ? r : g;
+    if (!GLOW) return v;
+    if (b > most) most = b;
+    return share((((77 * r + 150 * g + 29 * b) >> 8) + most) / 2 + 1);
+}
 
 static unsigned color(unsigned c, unsigned none)
 {
     static const char *const first = "000000cd000000cd00cdcd000000eecd00cd00cdcde5e5e5"
                                      "7f7f7fff000000ff00ffff005c5cffff00ff00ffffffffff";
+    static const int shares[16] = { 0, -1, 161, 193, 129, 145, 177, 209, 113, -2, 225, 241, 185, 201, 233, 256 };
     unsigned n = c & 0xFFFFFF, v;
     int k;
     if (c == 0) return none;
-    if (c >> 24 == 2) return n;
+    if (c >> 24 == 2) return glowing(n);
+    if (n < 16 && GLOW) return shares[n] < 0 ? (shares[n] == -1 ? 0xE03030 : 0xFF5050) : share((unsigned) shares[n]);
     if (n < 16) { sscanf(first + 6 * n, "%6x", &v); return v; }
-    if (n >= 232) return (8 + 10 * (n - 232)) * 0x010101;
+    if (n >= 232) return glowing((8 + 10 * (n - 232)) * 0x010101);
     for (n -= 16, v = 0, k = 36; k; k /= 6) { unsigned d = n / (unsigned) k % 6; v = v << 8 | (d ? 55 + 40 * d : 0); }
-    return v;
+    return glowing(v);
 }
 
 static void utf8(unsigned c)
@@ -48,7 +68,8 @@ int main(int argc, char **argv)
     static Cell row[2001];
     int cx = -1, cy = -1, wrapped, visible = 0, y, rows = 0;
     char kind = argc > 3 ? argv[3][0] : 0;
-    if (!kind) { fprintf(stderr, "termscene: WIDE HIGH block|outline|bare\n"); return 2; }
+    if (!kind) { fprintf(stderr, "termscene: WIDE HIGH block|outline|bare [green|amber]\n"); return 2; }
+    if (argc > 4) { GLOW = argv[4][0] == 'g' ? 0x33FF33 : 0xFFB000; INK = share(209); }
     printf("size %s %s %06x\n", argv[1], argv[2], PAPER);
     while (fgets(line, sizeof line, stdin)) {
         char *p;

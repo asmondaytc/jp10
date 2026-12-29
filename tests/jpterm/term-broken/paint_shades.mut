@@ -1,0 +1,7 @@
+# The 256 colours stay as they are in a phosphor palette.
+file jpterm.j10
+old
+    mov 16, tinted                      # the 16 have shades of their own
+new
+    mov 255, tinted
+end
