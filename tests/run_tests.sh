@@ -3603,6 +3603,26 @@ if [ -z "$unseen" ]; then
 else
     bad "docs: each wrong program is shown in ai-start.md or ai-lessons.md" "not:$unseen"
 fi
+# cat.j10 and wc.j10 are in three places: tests/, docs/examples/ and PLAN.md
+# (the first code of chapters 12 and 13).  A change to one goes in all three.
+apart=
+for each in "12 cat" "13 wc"; do
+    name=${each#* }
+    awk -v chapter="## ${each% *}. " '
+        /^## / && !inside { here = index($0, chapter) == 1 }   # (a banner has ## too)
+        here && /^```/ { if (inside) exit; inside = 1; next }
+        inside' PLAN.md > "$OUT/docs.copy"
+    for copy in "tests/$name.j10" "$OUT/docs.copy"; do
+        cmp -s "$copy" "docs/examples/$name.j10" && continue
+        [ "$copy" = "tests/$name.j10" ] || copy="PLAN.md, chapter ${each% *},"
+        apart="$apart$copy differs from docs/examples/$name.j10. "
+    done
+done
+if [ -z "$apart" ]; then
+    ok "docs: cat.j10 and wc.j10 are the same in tests/, docs/examples/ and PLAN.md"
+else
+    bad "docs: cat.j10 and wc.j10 are the same in tests/, docs/examples/ and PLAN.md" "$apart"
+fi
 }       # section 18
 
 # ------------------------------------------------------------------
