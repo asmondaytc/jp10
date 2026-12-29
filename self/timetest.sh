@@ -132,7 +132,7 @@ function start {
 }
 END
 
-sed 's/^functions$/data    zeros : reads *u8 = "\/dev\/zero"\n\nbuffers\n    ch : u8[8]\n\nfunctions/' > asks.j10 << 'END'
+sed 's/^functions$/data    zeros : reads *u8 = "\/dev\/zero"\n\nbuffers\n    piece : u8[262144]\n\nfunctions/' > asks.j10 << 'END'
 program asks
 use print
 
@@ -151,11 +151,11 @@ function start {
 
     mov ask open(zeros, 0), fd
     if fd < 0 { call exit(1) }
-    mov 6000000, n
+    mov 400000, n                      # pieces this large: the time is nearly all Linux's
     loop {
         mov fd, f
-        mov ask read(f, ch, 1), r
-        if r != 1 { call exit(2) }
+        mov ask read(f, piece, 262144), r
+        if r != 262144 { call exit(2) }
         dec n
     } jne
     lea time, t                        # what it worked, by the clock for that
@@ -392,12 +392,15 @@ near "k, the loop of slow" "$(share '      loop crawl')" $((1000 - want)) 50
 is "k: the shares of the file" yes "$([ "$(share '  k.j10')" -ge 980 ] && echo yes)"
 is "k: the times are close to the clock's" yes "$(awk -v ns=$((one + slow)) 'NR == 1 && $4 >= ns / 1e9 - 0.02 && $4 < ns / 1e9 + 0.5 && $9 + 0 >= ns / 1e9 - 0.05 { print "yes" }' err)"
 
-time_it asks.j10
+(time_it asks.j10; times) > spent
 is "asks: its status" 0 "$(cat status)"
-is "asks: 80 of 100 are at the line that asks" yes "$([ "$(share 'mov ask read(f, ch, 1), r')" -ge 800 ] && echo yes)"
+is "asks: 80 of 100 are at the line that asks" yes "$([ "$(share 'mov ask read(f, piece, 262144), r')" -ge 800 ] && echo yes)"
 is "asks: most of it in Linux" yes "$(awk '/mov ask read/ { exit !($2 + 0 >= 70) }' err && echo yes)"
 read -r own < out
 is "asks: it worked for more than a second" yes "$([ "$own" -gt 1000000000 ] && echo yes)"
+# More than a whole second of it has to be in Linux, or nothing here sees those seconds left
+# out.  The times are of all that this shell has run: jp10 has a tenth of a second there.
+is "asks: more than a second of it in Linux" yes "$(awk 'NR == 2 { split($2, part, /[ms]/); if (part[1] * 60 + part[2] >= 1.3) print "yes" }' spent)"
 is "asks: the time it worked is its own, with that of Linux" yes "$(awk -v ns="$own" '/^asks ran/ { exit !($9 + 0 >= 0.95 * ns / 1e9 && $9 + 0 <= 1.05 * ns / 1e9 + 0.05) }' err && echo yes)"
 is "asks: some at no known line, by that name" yes "$([ "$(share 'Linux, for no known line')" -ge 1 ] && echo yes)"
 
