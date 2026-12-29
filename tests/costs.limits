@@ -1,8 +1,8 @@
 # What jp10 build takes for the program of tests/costs.awk, and where that was
 # measured.  Written by: sh tests/costs.sh limits.  The commit that changes a number
 # says the old one, the new one and why.
-# (On AMD Ryzen 5 5600X 6-Core Processor, Linux 7.3.9+deb14-amd64: these two do not count.)
+# (On AMD Ryzen 5 5600X 6-Core Processor, Linux 7.3.11+deb14-amd64: these two do not count.)
 gcc gcc (Debian 16.2.0-9) 16.2.0
 libc glibc 2.44, ldd (Debian GLIBC 2.44-6) 2.44
 memory 326396
-instructions 5296126796
+instructions 3703282532
