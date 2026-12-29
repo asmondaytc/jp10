@@ -399,6 +399,30 @@ esac
 exit \$status
 EOF
 chmod +x "$OUT/stops/timeout"
+# in_turn AT_ONCE DIR COMMAND ITEM...: COMMAND with each ITEM, in a shell of its own,
+# at most AT_ONCE of them at a time, and the next as soon as one ends.  Each place takes
+# the next item not yet taken (mkdir in DIR is the lock), and all have ended when it returns.
+in_turn() {
+    at_once=$1
+    taken=$2
+    command=$3
+    shift 3
+    rm -rf "$taken"
+    mkdir -p "$taken"
+    place=1
+    while [ $place -le $at_once ]; do
+        (
+            number=0
+            for item in "$@"; do
+                number=$((number + 1))
+                mkdir "$taken/$number" 2> /dev/null || continue
+                ("$command" "$item")
+            done
+        ) &
+        place=$((place + 1))
+    done
+    wait
+}
 untested() {        # WHAT DIR [ITS_OUTPUT]: says so, and is true, if the copy in DIR was not tested
     if [ -s "$2/stopped" ]; then
         bad "$1 was not tested: it ran past a time limit" "$(head -3 "$2/stopped" | cut -c1-300)"
@@ -7172,22 +7196,19 @@ else
                 *) ed_lists $short normal; mv "$EW/$short/lists.out" "$EW/$short/x11.out" ;;
             esac
         }
+        ed_one() {          # KIND, lists_KIND, costs or MUT
+            case $1 in
+                lists_*) ed_lists ${1#lists_} ${1#lists_} ;;
+                costs) ed_costs normal normal ;;
+                */broken_actions/*) ed_broken_lists "$1" ;;
+                *.mut) ed_broken "$1" ;;
+                *) ed_window $1 $1 ;;
+            esac
+        }
         # (each waits for its window most of the time)
         [ "$JOBS" -gt 1 ] && at_once=4 || at_once=1
-        n=0
-        for one in normal junk check costs lists_normal lists_junk lists_check \
-            tests/mdedit/broken_window/*.mut tests/mdedit/broken_actions/*.mut; do
-            case $one in
-                lists_*) ed_lists ${one#lists_} ${one#lists_} & ;;
-                costs) ed_costs normal normal & ;;
-                */broken_actions/*) ed_broken_lists "$one" & ;;
-                *.mut) ed_broken "$one" & ;;
-                *) ed_window $one $one & ;;
-            esac
-            n=$((n + 1))
-            [ $((n % at_once)) != 0 ] || wait
-        done
-        wait
+        in_turn $at_once "$EW/taken" ed_one normal junk check costs lists_normal lists_junk lists_check \
+            tests/mdedit/broken_window/*.mut tests/mdedit/broken_actions/*.mut
         for said in normal/x11 junk/x11 check/x11 normal/lists junk/lists check/lists normal/costs; do
             nlines=0
             while IFS= read -r line; do
@@ -7541,18 +7562,17 @@ else
         jt_build "$JR/$short" normal "$1" || return
         sh $(jt_script ${short%%_*}) "$JR/$short" normal ${short%%_*} > "$JR/$short/term.out" 2>&1
     }
-    # (they wait most of the time)
-    n=0
-    for one in $(for part in $jt_parts; do echo normal/$part junk/$part check/$part; done) $JT/term-broken/*.mut; do
-        case $one in
-            *.mut) jt_broken "$one" & ;;
-            *) [ ! -x "$JR/${one%/*}/jpterm-heap" ] \
-                   || sh $(jt_script ${one#*/}) "$JR/${one%/*}" ${one%/*} ${one#*/} > "$JR/$one.out" 2>&1 & ;;
+    jt_one() {          # KIND/PART or MUT
+        case $1 in
+            *.mut) jt_broken "$1" ;;
+            *) [ ! -x "$JR/${1%/*}/jpterm-heap" ] \
+                   || sh $(jt_script ${1#*/}) "$JR/${1%/*}" ${1%/*} ${1#*/} > "$JR/$1.out" 2>&1 ;;
         esac
-        n=$((n + 1))
-        [ "$JOBS" -gt 1 ] && [ $((n % 4)) != 0 ] || wait
-    done
-    wait
+    }
+    # (they wait most of the time)
+    [ "$JOBS" -gt 1 ] && at_once=4 || at_once=1
+    in_turn $at_once "$JR/taken" jt_one \
+        $(for part in $jt_parts; do echo normal/$part junk/$part check/$part; done) $JT/term-broken/*.mut
     for kind in normal junk check; do
         for part in $jt_parts; do
             nlines=0
@@ -7626,19 +7646,18 @@ else
         jc_build "$JC/$short" normal "$1" || return
         sh $JT/clip.sh "$JC/$short" normal ${short%%_*} > "$JC/$short/clip.out" 2>&1
     }
-    # (they wait most of the time; big is one at a time, as its screen takes 180 MB)
-    n=0
-    for one in $(for part in $jc_parts; do echo normal/$part junk/$part check/$part; done) $JT/clip-broken/*.mut; do
-        case $one in
-            */big) ;;
-            *.mut) jc_broken "$one" & n=$((n + 1)) ;;
-            *) [ ! -x "$JC/${one%/*}/jpterm-heap" ] \
-                   || sh $JT/clip.sh "$JC/${one%/*}" ${one%/*} ${one#*/} > "$JC/$one.out" 2>&1 &
-               n=$((n + 1)) ;;
+    jc_one() {          # KIND/PART or MUT
+        case $1 in
+            */big) ;;       # (after these)
+            *.mut) jc_broken "$1" ;;
+            *) [ ! -x "$JC/${1%/*}/jpterm-heap" ] \
+                   || sh $JT/clip.sh "$JC/${1%/*}" ${1%/*} ${1#*/} > "$JC/$1.out" 2>&1 ;;
         esac
-        [ "$JOBS" -gt 1 ] && [ $((n % 5)) != 0 ] || wait
-    done
-    wait
+    }
+    # (they wait most of the time; big is one at a time, as its screen takes 180 MB)
+    [ "$JOBS" -gt 1 ] && at_once=5 || at_once=1
+    in_turn $at_once "$JC/taken" jc_one \
+        $(for part in $jc_parts; do echo normal/$part junk/$part check/$part; done) $JT/clip-broken/*.mut
     for kind in normal junk check; do
         [ ! -x "$JC/$kind/jpterm-heap" ] || sh $JT/clip.sh "$JC/$kind" $kind big > "$JC/$kind/big.out" 2>&1
         for part in $jc_parts; do
@@ -7716,17 +7735,17 @@ else
         jb_build "$JB/$short" normal "$1" || return
         sh $JT/back.sh "$JB/$short" normal ${short%%_*} > "$JB/$short/back.out" 2>&1
     }
-    n=0                 # (they wait most of the time)
-    for one in $(for part in $jb_parts; do echo normal/$part junk/$part check/$part; done) $JT/back-broken/*.mut; do
-        case $one in
-            *.mut) jb_broken "$one" & ;;
-            *) [ ! -x "$JB/${one%/*}/jpterm-heap" ] \
-                   || sh $JT/back.sh "$JB/${one%/*}" ${one%/*} ${one#*/} > "$JB/$one.out" 2>&1 & ;;
+    jb_one() {          # KIND/PART or MUT
+        case $1 in
+            *.mut) jb_broken "$1" ;;
+            *) [ ! -x "$JB/${1%/*}/jpterm-heap" ] \
+                   || sh $JT/back.sh "$JB/${1%/*}" ${1%/*} ${1#*/} > "$JB/$1.out" 2>&1 ;;
         esac
-        n=$((n + 1))
-        [ "$JOBS" -gt 1 ] && [ $((n % 5)) != 0 ] || wait
-    done
-    wait
+    }
+    # (they wait most of the time)
+    [ "$JOBS" -gt 1 ] && at_once=5 || at_once=1
+    in_turn $at_once "$JB/taken" jb_one \
+        $(for part in $jb_parts; do echo normal/$part junk/$part check/$part; done) $JT/back-broken/*.mut
     for kind in normal junk check; do
         for part in $jb_parts; do
             nlines=0
