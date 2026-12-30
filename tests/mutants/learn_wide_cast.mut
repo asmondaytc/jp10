@@ -1,0 +1,7 @@
+# jp10 learn loses the cast of a number that a wide multiply takes.
+file learn.c
+old
+            t = as_sign(t, st, type);
+new
+            t = as_sign(t, NULL, type);
+end
