@@ -67,7 +67,7 @@ function digit_sum {
         mov n, v4
         sar 63, v4
         sub v4, v3
-        mov v3, v5
+        mov v3, v5                      # gcc: leaq (%rdx,%rdx,4), %rax
         shl 2, v5
         add v3, v5
         add v5, v5

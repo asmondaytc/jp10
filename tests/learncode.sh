@@ -18,6 +18,8 @@
 #   longcall  a call goes to the function it names, whatever its length and letters
 #   second    a long variable name that needs a second one gets it
 #   twonames  two variables that differ only after many letters keep their names
+#   keptnote  gcc's instruction stands beside its line, however many lines there are
+#   ownnote   what is said of a refused function does not turn up in the next one
 #   longtype  two structs that differ only after many letters stay two
 [ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/learncode.sh JP10 FOLDER PART" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C
@@ -239,7 +241,35 @@ END
     code longtype six | grep -q 'q\.six' || wrong "q.six is not read"
 }
 
+keptnote() {
+    : > "$out/keptnote.c"
+    # The lines are kept in a table that moves as it grows: one of these is at its end
+    steps=
+    for count in $(seq 34); do
+        steps="$steps b $([ $((count % 2)) = 1 ] && echo '*=' || echo '^=') a;"
+        echo "long f$count(long a, long b) {$steps return b * 4 + a + 9; }" >> "$out/keptnote.c"
+    done
+    learns_soon keptnote
+    for count in $(seq 34); do
+        sed -n "/^function f$count {/,/^}/p" "$out/keptnote.j10" | grep -q '^    mov b2*, v1 .*gcc: leaq 9(' || wrong "f$count has no note on its leaq, or beside another line"
+    done
+}
+
+ownnote() {
+    cat > "$out/ownnote.c" << 'END'
+struct in { long x, y; };
+struct out { struct in first; long a, b; };
+long refused(struct out *p, long i) { return p[i].first.x + i; }
+long after(long a) { return a * 3 + 1; }
+END
+    learns ownnote 1
+    grep -q '^# refused: not written' "$out/ownnote.j10" || wrong "refused is written, so this shows nothing"
+    sed -n '/^function after {/,/^}/p' "$out/ownnote.j10" > "$out/one"
+    grep -q '^    ' "$out/one" || wrong "after is not written"
+    ! grep -q 'before it' "$out/one" || wrong "after has a note of refused: $(grep 'before it' "$out/one")"
+}
+
 case $part in
-    inline|clone|nameless|jump|multiply|unnamed|longcall|second|twonames|longtype) $part ;;
+    inline|clone|nameless|jump|multiply|unnamed|longcall|second|twonames|longtype|keptnote|ownnote) $part ;;
     *) echo "learncode.sh: no part $part" >&2; exit 2 ;;
 esac

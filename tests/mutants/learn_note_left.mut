@@ -1,0 +1,6 @@
+# jp10 learn leaves the note of a refused function for the next one.
+file learn.c
+old
+    place_note = NULL;          /* a refused function may have left one */
+new
+end
