@@ -571,7 +571,7 @@ Decided by Ted on December 28, 2026, and built that day, in the order at the end
 
 **The seed refuses nothing,** as the gate compares every command of the two. Its usage and the documentation say what it is for.
 
-**What people get is slower on very many names.** `jp10` looks for a variable, a buffer or a constant name by name: 80,000 buffers take 9.9 s of the processor, and the seed 0.5. 1,000 take under 0.05 s. The test for it allows `jp10` 15 s, and the seed 10 as before. The fix comes in 2.1.
+**What people got in 2.0 was slower on very many names.** `jp10` looked for a variable, a buffer or a constant name by name: 80,000 buffers took 9.9 s of the processor in `jp10 asm`, and the seed 0.5. 1,000 took under 0.05 s. **Mended for 2.1** (`77061ce`, December 29, 2026): every name is found through a hash table, and the 80,000 buffers take 0.35 s. The test allows `jp10` 10 s again, as it does the seed.
 
 **Both print `JP10 2.0`** for `--version`.
 
