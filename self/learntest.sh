@@ -620,6 +620,21 @@ Contents of section :
  0000 22222222
 END
 mine && both "constants written by hand" 0 t.c
+# (0x with no digit after it is no number to C's sscanf, so these rows say nothing.  Read as
+# 0 they would give the first instruction another line, as the last row for it wins)
+odd lines << 'END'
+t.c    1    0x
+t.c    2    0xg
+t.c    3    -0x
+END
+mine && both "a line's address without digits" 0 t.c
+if [ $pair = learnshow ] && [ "$name" = "a line's address without digits" ]; then
+    cp "$t/j.out" "$t/with.out"
+    export REAL="$t/real"
+    "$J" t.c "$work" > "$t/without.out" 2> /dev/null
+    export REAL="$t/odd"
+    cmp -s "$t/with.out" "$t/without.out" || bad "$name: they are not left out"
+fi
 odd code << 'END'
   bd:	R_X86_64_PLT32	puts-0x4
 END
