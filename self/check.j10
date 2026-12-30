@@ -20619,7 +20619,9 @@ function var_op {
         if row.kind = IK_MOVE || row.kind = IK_FIT { mov 0, k }
         if k != 0 { call var_read_place(w0, pbp, line0) }
         mov row_of(s0), row
-        if row.kind != IK_COMPARE { call var_write_place(w0, pbp, line0) }
+        # ucomisd and ucomiss only read their second.
+        if row.kind = IK_COMPARE || (row.kind = IK_DECIMAL && row.second = S_READ) { return }
+        call var_write_place(w0, pbp, line0)
     }
 }
 

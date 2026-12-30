@@ -1289,6 +1289,8 @@ rows() {
     # Functions that call each other: what their lists do not need
     row lists var_apply 'mov 0, w0.counts' ''
     row lists var_apply 'call add_member(calls, inside)' ''
+    row lists var_op 'if row.kind = IK_COMPARE || (row.kind = IK_DECIMAL && row.second = S_READ) { return }' 'if row.kind = IK_COMPARE { return }'
+    row lists var_op 'if row.kind = IK_COMPARE || (row.kind = IK_DECIMAL && row.second = S_READ) { return }' 'if row.kind = IK_COMPARE || row.kind = IK_DECIMAL { return }'
     row lists var_write 'if w0.counts != 0 {' 'if w0.counts != 9 {'
     row lists walk_call 'if inside != 0 { mov 0, counts }' ''
     row lists walk_call 'call add_member(calls, inside)' ''

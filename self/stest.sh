@@ -60,7 +60,7 @@ for seed in $(seq 1 "${STEST_SEEDS:-60}"); do
     same "seed $seed, in a library" "$t/uselib.j10"
 done
 for f in tests/lists/*.j10 tests/warnings/changes_*.j10 \
-    tests/errors/check_div_same_place*.j10 tests/divvia.j10; do same "$f" "$f"; done
+    tests/errors/check_div_same_place*.j10 tests/divvia.j10 tests/ucomisdreads.j10; do same "$f" "$f"; done
 
 awk 'BEGIN { n = 2000; print "program ring\n\nfunctions"
     for (i = 1; i <= n; i++) print "    f" i "()\n        changes rcx"
