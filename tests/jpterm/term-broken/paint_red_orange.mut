@@ -1,0 +1,7 @@
+# A color more than 10 degrees from red towards orange stays as it is.
+file jpterm.j10
+old
+            imul 6, apart               # 10 towards orange
+new
+            imul 5, apart
+end

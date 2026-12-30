@@ -1,0 +1,7 @@
+# A red under 128 stays as it is.
+file jpterm.j10
+old
+        if red < 128 { return }
+new
+        if red < 127 { return }
+end

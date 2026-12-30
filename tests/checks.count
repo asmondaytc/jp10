@@ -35,7 +35,7 @@
 29    123   123
 30    151   151
 31    43    43
-32    118   118
+32    126   126
 33    90    90
 34    134    134
 35    22    73
@@ -60,7 +60,7 @@ xwin              150  150
 jpscreen-tmux     12   12
 jpscreen-widths   1    1
 xwin-capitals     2    2
-jpterm            118  118
+jpterm            126  126
 jpclip            90   90
 jpback            134   134
 

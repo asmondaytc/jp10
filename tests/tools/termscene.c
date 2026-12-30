@@ -15,8 +15,8 @@ enum { BOLD = 1, UNDER = 2, STRIKE = 4, DIM = 8, ITALIC = 16, REVERSE = 64, HIDD
 typedef struct { unsigned ch, fore, back, style; } Cell;
 
 /* jpterm's palettes.  In green and amber the 16 colours are shares of the glow, in
-   256ths (-1 and -2: the two reds), and any other is as bright as half the sum of
-   its luma (77, 150 and 29 of 256) and its strongest part. */
+   256ths (-1 and -2: the two reds), a clear red stays as it is, and any other is
+   as bright as half the sum of its luma (77, 150 and 29 of 256) and its strongest part. */
 static unsigned GLOW = 0, INK = 0xE5E5E5;
 
 static unsigned share(unsigned of256)
@@ -24,10 +24,22 @@ static unsigned share(unsigned of256)
     return ((GLOW >> 16) * of256 >> 8) << 16 | ((GLOW >> 8 & 255) * of256 >> 8) << 8 | (GLOW & 255) * of256 >> 8;
 }
 
+/* docs/jpterm.md, "Palettes": at least 128, a weakest part of at most 55%, and a hue from
+   20 degrees towards pink (-20) to 10 towards orange */
+static int clear_red(int r, int g, int b)
+{
+    int least = g < b ? g : b, most = r > g ? r : g;
+    double hue;
+    if (b > most) most = b;
+    if (r != most || r < 128 || least * 100 > r * 55) return 0;
+    hue = 60.0 * (g - b) / (r - least);
+    return hue >= -20 && hue <= 10;
+}
+
 static unsigned glowing(unsigned v)
 {
     unsigned r = v >> 16, g = v >> 8 & 255, b = v & 255, most = r > g ? r : g;
-    if (!GLOW) return v;
+    if (!GLOW || clear_red((int) r, (int) g, (int) b)) return v;
     if (b > most) most = b;
     return share((((77 * r + 150 * g + 29 * b) >> 8) + most) / 2 + 1);
 }

@@ -1,0 +1,7 @@
+# A pale red stays as it is.
+file jpterm.j10
+old
+        imul 20, weakest
+new
+        imul 19, weakest
+end

@@ -6,7 +6,7 @@
 #   jpterm --back MB ...          so much memory for the lines above the screen: 32
 #                                 when it is not said, and 0 for none
 #   jpterm --palette NAME ...     green or amber: all in shades of one colour, as on
-#                                 an old screen, and only red stays red
+#                                 an old screen, and only a clear red stays red
 #
 # It ends with the status of what ran in it.  With system calls only: xwin
 # has the window, jppty the program, and jpscreen what is on the screen.
@@ -154,6 +154,8 @@ functions
         returns rax shaded: u32
         changes rcx
         uses    palette
+    is_red(rcx color: u32)             # 1 when it stays red in a palette with a glow
+        returns rax stays: u32
     color_of(rdi color: u32, rsi none: u32)        # a cell's, as 0xRRGGBB
         returns rax rgb: u32
         changes rcx
@@ -353,6 +355,10 @@ function shade {
           rcx level : u32
           rax most  : u32
 
+    if is_red(color) != 0 {
+        mov color, shaded
+        return
+    }
     preserve rdx, rsi, rdi {
         mov color, red
         shr 16, red
@@ -392,6 +398,51 @@ function shade {
         or green, shaded
         shl 8, shaded
         or blue, shaded
+    }
+}
+
+# A clear red, so that an error stands out: its red is 128 or more, its weakest part is
+# at most 55% of that, and its hue is at most 20 degrees from red towards pink, or 10
+# towards orange.  Claude Code draws its errors in number 211, 20 degrees towards pink,
+# and its logo 15 degrees towards orange.  The hue is 60 degrees times what green and
+# blue are apart, over what red and the weakest are apart.
+function is_red {
+    regs  rdi red     : u32
+          rsi green   : u32
+          rdx blue    : u32
+          r8  weakest : u32
+          rdx apart   : u32             # how far green and blue are apart
+          rsi spread  : u32             # and how far red and the weakest are
+
+    mov 0, stays
+    preserve rdx, rsi, rdi, r8 {
+        mov color, red
+        shr 16, red
+        and 0xFF, red
+        mov color, green
+        shr 8, green
+        and 0xFF, green
+        mov color, blue
+        and 0xFF, blue
+        if red < 128 { return }
+        if blue >= green {
+            mov green, weakest
+            mov blue, apart
+            sub green, apart
+            imul 3, apart               # 20 degrees towards pink
+        } else {
+            mov blue, weakest
+            sub blue, green
+            mov green, apart
+            imul 6, apart               # 10 towards orange
+        }
+        mov red, spread
+        sub weakest, spread
+        imul 20, weakest
+        imul 11, red
+        if weakest > red { return }
+        if apart > spread { return }     # so red is the strongest part too
+        mov 1, stays
     }
 }
 
