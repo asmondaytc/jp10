@@ -765,6 +765,45 @@ for p in apps/jpterm/jpterm apps/jpterm/xdemo apps/mdedit/mdedit apps/mdedit/mds
     esac
 done
 
+# ---- thousands of notes: in order, and twice as many are not four times the work
+
+# many N: N functions that nothing calls below N variables that nothing reads.  The notes on
+# the functions are found first, and come last.
+many() {
+    awk -v n="$1" 'BEGIN {
+        print "program many\n"
+        for (i = 1; i <= n; i++) printf "%s v%d : i64 = %d\n", i == 1 ? "data   " : "       ", i, i
+        print "\nfunctions"
+        for (i = 1; i <= n; i++) printf "    f%d()\n", i
+        print "    start()\n\ncode"
+        for (i = 1; i <= n; i++) printf "function f%d { return }\n", i
+        print "function start { call exit(0) }"
+    }'
+}
+cd "$t/w" || exit 2
+new
+many 10000 > ten.j10
+many 20000 > twenty.j10
+on "$tr" notes twenty.j10 > "$t/out" 2> "$t/err"
+is "40,000 notes" "0 40000 data never read: v1 function never called: f20000" \
+    "$? $(wc -l < "$t/out") $(head -n 1 "$t/out" | cut -d ' ' -f 2-) $(tail -n 1 "$t/out" | cut -d ' ' -f 2-)"
+# The processor time, and once in five tries is enough, as other programs run too.
+for try in 1 2 3 4 5; do
+    took=
+    for one in ten twenty; do
+        # (times has what the children of this one shell took, on its second line)
+        ( (ulimit -t 20; exec "$tr" notes $one.j10) > "$t/out" 2> "$t/err" && times > "$t/times") || took="$took failed"
+        took="$took $(tail -n 1 "$t/times")"
+    done
+    slow=$(echo "$took" | awk '
+        function seconds(t,  part) { split(t, part, /[ms]/); return part[1] * 60 + part[2] }
+        /failed/ { print; exit }
+        { a = seconds($1) + seconds($2); b = seconds($3) + seconds($4)
+          if (a <= 0 || b >= 3 * a) print "twice the notes take " b " s, and not " a }')
+    [ -n "$slow" ] || break
+done
+is "twice the notes" "" "$slow"
+
 # ---- main's own tests; self/ntest.sh takes things out by itself, above
 
 cd "$root" || exit 2
