@@ -1,10 +1,10 @@
 # jp10 learn, in JP10
 
-A design paper for 2.1, of December 29, 2026. Nothing of it is built, and nothing is until Ted approves it. The last section has the questions for Ted.
+A design paper for 2.1, of December 29, 2026. Approved, for 2.1, by Ted that day; the last section has what he decided. Step 1 of "The order", the repairs in the C, is written. The rest is not begun.
 
 Decided already: `jp10 learn` moves from the C translator, `src/learn.c` and `src/learn_read.c`, into `self/check`. It uses the instruction table, `self/instr.j10`. The seven known faults are repaired with it. Until then `jp10 learn` says that it comes in 2.1, and `jp10-seed learn` does the work.
 
-What this paper says of the faults was tried on this computer, with gcc 16.2 and objdump 2.47.50. The repairs were made in a throwaway copy of the C, which is not kept.
+What this paper says of the faults was tried on this computer, with gcc 16.2 and objdump 2.47.50. The repairs were first made in a throwaway copy of the C, and the numbers in "The seven faults" are from there. "Found while repairing it" has what came after.
 
 **Found while writing this: learn can be wrong without saying so.** For some divisions `jp10-seed learn` writes JP10 that gives another result than the C, and prints it as right. That is in 2.0 as released. It has the same cause as one of the seven, `r269`. See "The one that says nothing".
 
@@ -161,6 +161,24 @@ All that was written agreed with its C, on up to 300 random inputs for each func
 
 The 19 that are left have many small causes: a decimal kept in `r14`, an argument C cuts, a shift of a byte. They are refused, so nothing wrong is printed.
 
+### Found while repairing it
+
+Cause 3 was not the only one that says nothing. The repair was tested with C that the random functions never had, and three more came out, all in 2.0:
+
+| The C | What learn wrote | Now |
+|---|---|---|
+| `x = it[n].price; n += 3;` | reads `it[n]` after the change | refused |
+| `b & 0xFFFFFF00` | `mov 0`: all of `b` is lost | refused |
+| `(long)(unsigned)c`, for a negative `signed char` | a negative number | refused, or written with `as u32` |
+
+- **An index that has changed.** gcc copies the index and scales the copy by 16. learn leaves both steps out and reads the index itself. *Repair:* it asks the same question as for a division, `copy_outlives`: is the register written on any way from the copy to its use, over blocks and loops too?
+- **A register written in part.** `movb $0, %dil` changes 8 bits and keeps the rest, and JP10 gives a name a whole new value. *Repair:* refused when more is read later than was written.
+- **Zeros above a signed number.** A 32-bit instruction leaves zeros in the upper half, and JP10 widens a signed number by its sign. *Repair:* refused, but for a plain `mov`, which can say `as u32`. An unsigned division leaves zeros in JP10 too, and is written.
+
+`tests/learn/faults.c` and `moved.c` have a function for each cause. `cgen DIR 500 1 copies` makes functions that copy a value, change what was copied, and use the copy. `jp10-seed learn` of 2.0 gets functions wrong in each of the six such files it was tried on.
+
+One thing is left, and says itself: gcc works out `x % 7` with `8 * q - q`, which may wrap on the way. A `--check` build stops there for a very large number. The normal build is right.
+
 ## How it uses the instruction table
 
 Cause 1 came from knowing one thing in two places. The function `effects` in `learn.c` knew that a division reads `rax`. The list of widths, 500 lines further down, did not. `learn.c` compares instruction names in quotes all over, as `self/check` did before the table.
@@ -214,12 +232,12 @@ Two programs with the same fault agree. So the comparison is not enough, and the
 - **Section 24 of `make test`** runs `jp10 learn` in place of `jp10-seed learn`: what it writes is built in the three ways, and run against its C on random inputs.
 - **`tests/learn/faults.c`,** new: the seven, `group` and `t007`, each under a name that says what it is for. What is written agrees with its C, and `r191` is refused with its reason.
 - **`tests/learn/moved.c`,** new: divisions, multiplies and calls whose number is changed after it was copied, in the shapes of the 240. This is what the random functions never had.
-- **`cgen` gets the shape too:** a copy, a change of the variable, and a use of the copy. The 500 functions are then others than today, and their counts are written again.
+- **`cgen` gets the shape too,** with the word `copies`: a copy, a change of the variable, and a use of the copy. The 500 functions without it stay the same.
 - **learn's own check refuses nothing** of the 500 that section 24 uses, as now. For the three more seeds the gate has the number, and it may only go down.
 
 ### Broken copies
 
-`self/broken.sh` gets rows for learn: one at least for each of the eight repairs, for each rule of `can_move`, for each kind of reason, and for each way objdump's text can be wrong. Each has to be caught by a line that says `FAIL`.
+`self/broken.sh` gets rows for learn: one at least for each of the repairs, for each rule of `can_move`, for each kind of reason, and for each way objdump's text can be wrong. Each has to be caught by a line that says `FAIL`.
 
 ### What it costs
 
@@ -245,9 +263,11 @@ I stop and report after each step.
 
 To compare steps 2 to 5 before the command is there, the seed prints what it found after each. It has a switch for that already, `JP10_LEARN_DEBUG`, which prints the text before the check.
 
-## Questions for Ted
+## Decided by Ted
 
-1. **Are the faults repaired in `src/` too, and first?** I recommend it. Then the two are compared to the byte with no exception, and the wrong output is gone before the long work begins. `src/` belongs to jpterm, so one of us takes step 1 at your word.
-2. **All eight repairs, or only those for the seven?** I recommend all eight. The last two are a few lines, and take learn's own refusals from 39 to 19 in 5,000.
-3. **May the 19 stay refused?** I recommend it. Nothing wrong is printed for them, and the gate keeps count.
-4. **Does the wrong output need a release before 2.1?** I recommend no. learn is for reading, and 2.0 says to use `jp10-seed learn` for now. The repair goes to `main` with step 1, and the notes for 2.1 say it.
+On December 29, 2026:
+
+1. **The C first,** as a commit of its own. The translator writes it, jpterm reviews it as the owner of `src/`, and then it goes to Rig.
+2. **All eight repairs.** The three found later are of the same kind and went with them.
+3. **What only `jp10 check` refuses may stay refused,** each with its reason. That was 19 of 5,000, and is 16 with all the repairs.
+4. **The release notes of 2.0 say that learn can be wrong.** Whether the repair goes out before 2.1 is decided after its full round.
