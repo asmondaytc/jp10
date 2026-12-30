@@ -44,14 +44,13 @@ jp10-seed: $(SOURCES) src/jp10.h src/learn.h .jp10-folder
 # with the whole path of lib/ in it, written again when the folder changes.
 # Its .s files have the same .file lines as jp10-seed's that way.  make install
 # writes one with the folder it installs in.
-WHERE = printf '%s\n' '\# Written by make: where lib/ is.  jp10 has the same path built in.' \
+WHERE = printf '%s\n' '\# Written by make: where lib/ is, when it is not beside jp10.' \
 	    'library where' '' \
-	    'text    public lib_dir  = "$(1)/lib/"' \
-	    '        public sys_file = "$(1)/lib/syscalls.j10"'
+	    'text    public built_dir = "$(1)/lib/"'
 self/where.j10: .jp10-folder Makefile
 	@$(call WHERE,$(CURDIR)) > $@
 
-SELF = self/check.j10 self/guard.j10 self/drive.j10 self/instr.j10 self/ptree.j10 self/scan.j10 self/users.j10 \
+SELF = self/check.j10 self/guard.j10 self/drive.j10 self/findlib.j10 self/instr.j10 self/ptree.j10 self/scan.j10 self/users.j10 \
        self/header.j10 self/linemap.j10 self/samples.j10 self/readmap.j10 self/report.j10 self/time.j10
 self/check: jp10-seed self/where.j10 $(SELF) $(wildcard lib/*.j10)
 	./jp10-seed build self/check.j10

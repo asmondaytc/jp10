@@ -145,7 +145,7 @@ sh tests/left-in-tmp.sh list > "$OUT/tmp.before"
 # jp10 reads the lib/ of the folder it was built for.  In a copy of the
 # project with the jp10 of the first folder, every test would test that
 # folder's libraries: stop.  make builds jp10 again in a copy.
-if ! grep -qaF "$(pwd -P)/lib/syscalls.j10" "$JP10"; then
+if ! grep -qaF "$(pwd -P)/lib/" "$JP10"; then
     echo "run_tests.sh: $JP10 was built for another folder, and reads its lib/, not $(pwd -P)/lib"
     echo "    Run make here, which builds it again for this folder."
     exit 1
@@ -6489,10 +6489,10 @@ cp -p self/*.j10 "$MC/self/"
 [ ! -e self/check ] || cp -p self/check "$MC/self/"
 ln -s self/check "$MC/jp10"
 (cd "$MC" && make jp10 > make1.out 2>&1 && make jp10 > make2.out 2>&1)
-MC_IS=$(cd "$MC" && pwd -P)/lib/syscalls.j10
+MC_IS=$(cd "$MC" && pwd -P)/lib/
 if grep -qaF "$MC_IS" "$MC/jp10-seed" && grep -qaF "$MC_IS" "$MC/jp10" \
-   && ! grep -qaF "$(pwd -P)/lib/syscalls.j10" "$MC/jp10-seed" \
-   && ! grep -qaF "$(pwd -P)/lib/syscalls.j10" "$MC/jp10" \
+   && ! grep -qaF "$(pwd -P)/lib/" "$MC/jp10-seed" \
+   && ! grep -qaF "$(pwd -P)/lib/" "$MC/jp10" \
    && grep -q 'gcc' "$MC/make1.out" && grep -q 'jp10-seed build' "$MC/make1.out" \
    && ! grep -q 'gcc\|jp10-seed build' "$MC/make2.out"; then
     ok "make in a copy of the project builds jp10 and jp10-seed again for the copy's lib/, and only once"

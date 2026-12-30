@@ -45,6 +45,7 @@ use strbuf
 use strings
 use print
 use scan
+use findlib
 use where
 use instr
 use ptree

@@ -39,8 +39,9 @@ use files
 use strbuf
 use strings
 use guard
-use where
 use drive
+use findlib
+use where
 use linemap
 use users
 use header
@@ -3701,6 +3702,7 @@ functions
         returns never
     declarations()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, syscall_file
+        asks    readlink
     line_asked(rdi s: reads *u8, rsi how: reads *u8)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -4501,6 +4503,7 @@ function cycle_text {
 # in the program's folder.
 function choose_path {
     regs rbx mine : *u8
+          rax own_lib : reads *u8      # JP10's own lib/
           r12 built : *u8
           r14 inm : i64
           r15 inb : i64
@@ -4521,7 +4524,8 @@ function choose_path {
         mov from, src
         mov line, at
         mov join_lib(top_dir, spell), mine
-        mov join_lib(lib_dir, spell), built
+        mov lib_dir(), own_lib
+        mov join_lib(own_lib, spell), built
         mov mine as reads *u8, rd
         mov exists_file(rd), inm
         mov built as reads *u8, rd
@@ -4559,7 +4563,8 @@ function choose_path {
             call strbuf_init(b)
             call buf_add(b, spell)
             call buf_add(b, "_check")
-            mov join_lib(lib_dir, b.p), mine
+            mov lib_dir(), own_lib
+            mov join_lib(own_lib, b.p), mine
             mov exists_file(mine), y
             if y != 0 { mov mine, built }
         }
@@ -4831,6 +4836,7 @@ function read_one {
 # buffer first.  Every library that uses print uses that one then.
 function swap_print {
     regs r15 top : *Prog
+          rax own_lib : reads *u8      # JP10's own lib/
           rbx old : *Prog
           r12 neu : *Prog
           r13 i : i64
@@ -4845,10 +4851,12 @@ function swap_print {
             mov got_find("print"), g
             if g = 0 { return }
             mov g.prog, old
-            mov join_lib(lib_dir, "print"), path0
+            mov lib_dir(), own_lib
+            mov join_lib(own_lib, "print"), path0
             mov eq(old.path, path0), y
             if y = 0 { return }
-            mov join_lib(lib_dir, t_print_c), path0
+            mov lib_dir(), own_lib
+            mov join_lib(own_lib, t_print_c), path0
             mov path0, again
             mov exists_file(path0), y
             if y = 0 { return }
@@ -21022,6 +21030,7 @@ function ask_for {
 # goes no further than the library.
 function ask_apply {
     regs rbx w0 : *UsesWalk
+          rax own_lib : reads *u8      # JP10's own lib/
           r12 cal0 : *Decl
           r13 i : i64
           rax rows : *Listed
@@ -21040,7 +21049,8 @@ function ask_apply {
         mov line, line0
         mov home, home0
         if home0 != 0 {
-            mov begins(home0.path, lib_dir), y
+            mov lib_dir(), own_lib
+            mov begins(home0.path, own_lib), y
             if y != 0 { return }
         }
         # Inside the group, what it lists does not count yet.
@@ -36974,6 +36984,7 @@ function lower_return {
 # An asm block: its lines as they were written, without their indent.
 function lower_asm {
     regs rbx lo0 : *Low
+          rax own_lib : reads *u8      # JP10's own lib/
           r12 s0 : *Stmt
           r13 i : i64
           rax lines : *i64
@@ -36990,7 +37001,8 @@ function lower_asm {
         mov s, s0
         mov 0, i
         mov lo0.p, p
-        mov begins(p.path, lib_dir), y
+        mov lib_dir(), own_lib
+        mov begins(p.path, own_lib), y
         if y = 0 { mov 1, lo0.raws }
         mov s0.line, lo0.raw_at via rax
         # A block that may leave the section, or skip or repeat lines, has one
@@ -39627,6 +39639,7 @@ function count_block {
 # A file as a warning has it, but lib/print.j10 for one of lib/.
 function put_file {
     regs rbx path0 : *u8
+          rax own_lib : reads *u8      # JP10's own lib/
           rax y : i64
           rcx i : i64
           rdx at : i64
@@ -39634,7 +39647,8 @@ function put_file {
 
     preserve rbx {
         mov p.path, path0
-        mov begins(path0, lib_dir), y
+        mov lib_dir(), own_lib
+        mov begins(path0, own_lib), y
         if y = 0 {
             call print_text(path0)
             return
@@ -40013,6 +40027,7 @@ function mark_file {
 # program's folder, each after those it uses.
 function list_files {
     regs rbx p0 : *Prog
+          rax own_lib : reads *u8      # JP10's own lib/
           r12 i : i64
           rax kids : **Prog
           rax y : i64
@@ -40039,7 +40054,8 @@ function list_files {
             call list_files(kids[i])
             inc i
         }
-        mov begins(p0.path, lib_dir), y
+        mov lib_dir(), own_lib
+        mov begins(p0.path, own_lib), y
         if y != 0 { return }
         mov note_files, kids as **u8
         if kids[0] = p0 { return }
@@ -40338,6 +40354,7 @@ function find_note {
 # ---- asm blocks, which are deprecated --------------------------------------------
 function from_jp10 {
     regs  rbx path0 : *u8
+          rax own_lib : reads *u8      # JP10's own lib/
           r12 dir   : reads *u8
           r13 size  : i64
           rcx dev   : u64
@@ -40350,7 +40367,8 @@ function from_jp10 {
 
     preserve rbx, r12, r13 {
         mov path, path0
-        mov begins(path0, lib_dir), y
+        mov lib_dir(), own_lib
+        mov begins(path0, own_lib), y
         if y != 0 {
             mov 1, yes
             return
@@ -40371,7 +40389,7 @@ function from_jp10 {
             mov 0, yes
             return
         }
-        lea lib_dir, what
+        mov lib_dir(), what
         lea stat_lib, buf
         mov ask newfstatat(-100, what, buf as *u8, 0), r
         if r < 0 {
@@ -41861,7 +41879,9 @@ function not_yet {
 # JP10_SYSCALLS names.
 function declarations {
     regs rax p : *u8
+          rax own_lib : reads *u8      # JP10's own lib/
 
+    call find_lib()
     mov env_text("JP10_SYSCALLS"), p
     if p != 0 {
         if p[0] != 0 {
@@ -41869,7 +41889,8 @@ function declarations {
             return
         }
     }
-    mov copy_name(sys_file), p
+    mov lib_dir(), own_lib
+    mov joined(own_lib, "syscalls.j10", "", "", ""), p
     mov p, syscall_file
 }
 
@@ -41920,7 +41941,7 @@ function start {
     mov argv[1], cmd
     mov eq(cmd, "--version"), y
     if y != 0 && argc = 2 {
-        call print("JP10 2.0.1\n")
+        call print("JP10 ", version, "\n")
         call leave(0)
     }
     mov eq(cmd, "learn"), y
@@ -41953,6 +41974,7 @@ function start {
     }
     mov eq(cmd, "users"), y
     if y != 0 {
+        call find_lib()
         call start_guard(TO_USERS, 0)
         call users_run(argc, argv)
     }

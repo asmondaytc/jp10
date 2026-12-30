@@ -9,7 +9,7 @@
 library linemap
 use guard
 use drive
-use where
+use findlib
 use heap
 use files
 use strbuf
@@ -1138,7 +1138,7 @@ function map_file {
         # JP10's own whole; the program, and those beside it, from there.
         mov 0, y
         if n0 > 1 {
-            lea lib_dir, rest
+            mov lib_dir(), rest
             mov begins(at, rest), y
         }
         if y = 0 {
