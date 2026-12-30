@@ -76,17 +76,15 @@ const   public LT_VOID = 0             # kinds of types: as in src/learn.h
 
         FOR_TAG     = 0                # which letters word_length counts
         FOR_REG     = 1
-        FOR_SYMBOL  = 2
+        FOR_SYMBOL  = 2                # all but a + - > and blanks
         FOR_WORD    = 3                # all but blanks
         FOR_SECTION = 4                # all but a colon
         FOR_FUNCTION = 5               # all but a >
 
         ANY_WIDTH   = 1000000000       # a number of any length
-        MOST_PART   = 79               # bytes of an operand, of a text and so on:
-        MOST_TEXT   = 159              # what is longer is cut, as in the C one
-        MOST_REST   = 199
-        MOST_NAME   = 23
-        MOST_SYMBOL = 99
+        ANY_LENGTH  = 1000000000       # a name of any length: one cut short can be another's
+        MOST_NAME   = 23               # bytes of an instruction's name, as in the C one
+        MOST_PLACE  = 199              # and of what says where a value is
         MOST_BYTES  = 1073741824       # of a section
         ALL_ONES    = 18446744073709551615
         LONGEST     = 131072           # bytes of one word that Linux takes, its 0 too
@@ -400,10 +398,10 @@ functions
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11
         uses    by_size8, by_size16, by_size32, by_size64
-    # At the commas outside parentheses.  How many parts, or -1 for more than 3
-    split_operands(rdi chars: reads *u8, rsi parts: *u8)
+    # At the commas outside parentheses, each part whole.  How many, or -1 for more than 3
+    split_operands(rdi chars: reads *u8, rsi parts: **u8)
         returns rax i64
-        changes rcx, rdx, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r8-r11
     size_letter(rdi bits: i64)
         returns rax letter: u8
     needs_size(rdi name: reads *u8)
@@ -411,7 +409,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8
         uses    sized_names
     # As gcc spells it, for the comments: "movzbl (%rdi), %eax"
-    spell(rdi insn: *LearnInsn, rsi parts: *u8, rdx total: i64)
+    spell(rdi insn: *LearnInsn, rsi parts: **u8, rdx total: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes number_end, number_minus, too_big
         uses    sized_names
@@ -695,12 +693,16 @@ function word_length {
             if which = FOR_WORD && (letter = ' ' || (letter >= 9 && letter <= 13)) { mov 0, good }
             if which = FOR_SECTION && letter = ':' { mov 0, good }
             if which = FOR_FUNCTION && letter = '>' { mov 0, good }
+        } else if which = FOR_SYMBOL {
+            # A $ or a letter such as an accented e belongs to the name
+            mov 1, good
+            if letter = '+' || letter = '-' || letter = '>' { mov 0, good }
+            if letter = ' ' || letter = '\t' { mov 0, good }
         } else {
             if letter >= 'a' && letter <= 'z' { mov 1, good }
             if which != FOR_REG && letter >= 'A' && letter <= 'Z' { mov 1, good }
             if which != FOR_TAG && letter >= '0' && letter <= '9' { mov 1, good }
             if which != FOR_REG && letter = '_' { mov 1, good }
-            if which = FOR_SYMBOL && letter = '.' { mov 1, good }
         }
         if good = 0 { break }
         inc length
@@ -1184,7 +1186,7 @@ function add_range {
         add 1, rest
         mov rest, here
         mov str_length(here), size
-        if size > MOST_REST { mov MOST_REST, size }
+        if size > MOST_PLACE { mov MOST_PLACE, size }
         mov piece(here, size), where
         mov where, here
         mov lists, list
@@ -1891,39 +1893,49 @@ function read_indirect {
 }
 
 function split_operands {
-    regs  rcx depth  : i64
-          rdx j      : i64
+    regs  rbx start  : reads *u8         # of this part
+          r12 to     : **u8
+          r13 count  : i64
+          rcx depth  : i64
+          rdx j      : i64               # how much of it so far
           r8  letter : u8
-          r9  part   : *u8
-          r10 count  : i64
+          rax made   : *u8
+          rdi from   : reads *u8
+          rsi length : i64
 
-    mov parts, part
-    mov 0, depth
-    mov 0, j
-    mov 0, count
-    loop {
-        mov chars[0], letter
-        if letter = 0 { break }
-        add 1, chars
-        if letter = '(' { inc depth }
-        if letter = ')' { dec depth }
-        if letter = ',' && depth = 0 {
-            mov 0, part[j]
-            add MOST_PART + 1, part
-            inc count
-            if count = 3 { return -1 }
-            mov 0, j
-            continue
-        }
-        if j < MOST_PART {
-            mov letter, part[j]
+    preserve rbx, r12, r13 {
+        mov chars, start
+        mov parts, to
+        mov 0, count
+        mov 0, depth
+        mov 0, j
+        loop {
+            mov start[j], letter
+            if letter = 0 { break }
+            if letter = '(' { inc depth }
+            if letter = ')' { dec depth }
             inc j
+            if letter = ',' && depth = 0 {
+                dec j
+                mov start, from
+                mov j, length
+                lea start[j + 1], start
+                mov piece(from, length), made
+                mov made, to[count]
+                inc count
+                if count = 3 { return -1 }
+                mov 0, depth
+                mov 0, j
+            }
         }
+        if j = 0 && count = 0 { return 0 }
+        mov start, from
+        mov j, length
+        mov piece(from, length), made
+        mov made, to[count]
+        inc count
+        return count
     }
-    mov 0, part[j]
-    if j = 0 && count = 0 { return 0 }
-    inc count
-    return count
 }
 
 function needs_size {
@@ -1950,7 +1962,7 @@ function size_letter {
 
 function spell {
     regs  rbx to     : *LearnInsn
-          r12 part   : *u8
+          r12 part   : **u8
           r13 i      : i64
           r14 bits   : i64
           r15 here   : reads *u8
@@ -1958,7 +1970,6 @@ function spell {
           rax value  : i64
           rax whole  : u64
           rax status : i64
-          rax size   : i64
           rax letter : u8
           rax made   : *u8
           rcx operand     : *LearnOp
@@ -2013,8 +2024,7 @@ function spell {
         loop {
             cmp count, i
             jge break
-            mov part, here
-            add MOST_PART + 1, part
+            mov part[i], here
             loop {
                 cmp ' ', here[0]
                 jne break
@@ -2066,10 +2076,7 @@ function spell {
             }
             inc i
         }
-        mov spelled.length, size
-        if size > MOST_TEXT { mov MOST_TEXT, size }
-        mov spelled.p, name
-        mov piece(name, size), made
+        mov spelled.p, made
         mov made, to.words
     }
 }
@@ -2094,7 +2101,7 @@ function read_relocation {
             add 1, found
             mov found, here
         }
-        mov word_length(here, FOR_SYMBOL, MOST_SYMBOL), size
+        mov word_length(here, FOR_SYMBOL, ANY_LENGTH), size
         mov size, length
         mov piece(here, length), name
         mov name, to.callee
@@ -2141,7 +2148,7 @@ function read_jump {
             if found != 0 {
                 lea found[1], first
                 mov first, here
-                mov word_length(first, FOR_SYMBOL, MOST_SYMBOL), size
+                mov word_length(first, FOR_SYMBOL, ANY_LENGTH), size
                 mov size, length
                 mov piece(here, length), name
                 mov name, to.callee
@@ -2175,8 +2182,8 @@ function read_insn {
           rdi start  : reads *u8
           rsi length : i64
           rsi after  : reads *u8
-          rsi into   : *u8
-    stack parts : u8[3 * (MOST_PART + 1)]
+          rsi into   : **u8
+    stack parts : *u8[3]
           i     : i64
 
     preserve rbx, r12, r13, r14, r15 {
@@ -2208,7 +2215,6 @@ function read_insn {
             add 1, here
         }
         mov str_length(here), size
-        if size > MOST_REST { mov MOST_REST, size }
         mov size, length
         mov piece(here, length), name
         mov name, rest
@@ -2243,14 +2249,13 @@ function read_insn {
             mov grown as *LearnOp, operand
             mov operand, to.ops
         }
-        lea parts, into
-        mov into, here
         mov 0, i
         loop {
             cmp count, i
             jge break
-            call read_operand(here, operand)
-            add MOST_PART + 1, here
+            mov i, j
+            mov parts[j], first
+            call read_operand(first, operand)
             # A global's name, from the relocation
             if to.callee != 0 && (operand.kind = OP_MEM || operand.kind = OP_IMM) {
                 mov to.callee, name
@@ -2296,7 +2301,7 @@ function function_line {
         if rest[0] != '<' { return 0 }
         add 1, rest
         mov rest, here
-        mov word_length(here, FOR_FUNCTION, MOST_REST), size
+        mov word_length(here, FOR_FUNCTION, ANY_LENGTH), size
         if size = 0 { return 0 }
         mov size, length
         mov piece(here, length), made
@@ -2572,7 +2577,7 @@ function read_sections {
             mov section_name(line), rest
             if rest != 0 {
                 mov rest, title
-                mov word_length(title, FOR_SECTION, MOST_REST), size
+                mov word_length(title, FOR_SECTION, ANY_LENGTH), size
                 if size = 0 { continue }
                 mov size, length
                 mov piece(title, length), made
