@@ -2633,6 +2633,10 @@ check_learn() {     # JP10
     mkdir "$ld/tmp"
     TMPDIR=$PWD/$ld/tmp "$lj" learn tests/learn/broken.c > /dev/null 2>&1
     [ $? = 1 ] && [ -z "$(ls -A "$ld/tmp")" ] || { why="jp10 learn leaves its folder behind"; return 1; }
+    for each in long missing refused; do
+        [ "$each$ROOT_USER" != refusedyes ] || continue
+        why="$each: $(sh tests/learnstart.sh "$lj" "$ld/start" "$each" 2>&1)" || return 1
+    done
     for lesson in count pairs bits widen items largest list months clib casts tophalf faults moved; do
         lsrc=learn/$lesson.c
         [ $lesson = widen ] && lsrc=tests/learn/widen.c
@@ -2767,7 +2771,7 @@ run_mutant() {   # MUT ROOT
         # that comparison is gcc $LEARN_GCC's only
         skip "broken copy: ${what#\# } (not caught without the lessons' text, which is gcc $LEARN_GCC's; this is gcc ${GCC_MAJOR:-?})" \
              "gcc $LEARN_GCC"
-    elif [ "$short" = walk_stops_at_unreadable ] && [ $ROOT_USER = yes ]; then
+    elif [ $ROOT_USER = yes ] && case $short in walk_stops_at_unreadable|learn_not_refused|learn_check_not_refused) ;; *) false ;; esac; then
         skip "broken copy: ${what#\# } (section 12)" "$NEED_USER"
     elif [ "$short" = costs_needless_work ] && ! sh tests/costs.sh perf; then
         skip "broken copy: ${what#\# } (section 12)" "$NEED_PERF"
@@ -5631,6 +5635,18 @@ if [ $status = 1 ] && grep -q 'broken.c:4:.*error: expected' "$LE/broken.out" \
 else
     bad "learn: C that does not compile" "status $status" "$(cat "$LE/broken.out")"
 fi
+# how it starts gcc, objdump and jp10 check: tests/learnstart.sh, for section 12 too
+for each in "long: a TMPDIR or gcc options of thousands of bytes cut no command" \
+            "missing: without a gcc it says that gcc could not be started" \
+            "refused: a process that Linux refuses is an error, for each command it starts"; do
+    if [ "${each%%:*}$ROOT_USER" = refusedyes ]; then
+        skip "learn: ${each#*: }" "$NEED_USER"
+    elif sh tests/learnstart.sh "$JP10_SEED_ABS" "$LE/start" "${each%%:*}" > "$LE/start.out" 2>&1; then
+        ok "learn: ${each#*: }"
+    else
+        bad "learn: ${each#*: }" "$(cat "$LE/start.out")"
+    fi
+done
 # an objdump that writes something learn does not expect (here a relocation on
 # a line of its own, which -w puts beside the instruction): it stops with the
 # line, and guesses nothing

@@ -724,19 +724,45 @@ static void parse_insn(CInsn *in, unsigned long addr, const char *body)
 /* Running gcc and objdump                                            */
 /* ------------------------------------------------------------------ */
 
-static char *run_capture(const char *cmd, const char *out, int *status)
-{
-    char full[2000];
+/* Linux takes no word of a command longer than this, and all of ours is one
+ * word: what sh gets after -c.  (MAX_ARG_STRLEN, with the 0 at its end) */
+#define LONGEST_COMMAND (128 * 1024 - 1)
 
-    snprintf(full, sizeof full, "%s > '%s' 2>&1", cmd, out);
-    *status = run_stoppable(full);
+void learn_not_started(const char *tool)
+{
+    error_plain("jp10 learn: %s could not be started\n"
+                "Linux refused to start a process. Try it again.", tool);
+}
+
+/* Runs TOOL with WORDS, and gives what it wrote.  exec: sh is then the tool,
+ * and has no process of its own to start. */
+static char *run_capture(const char *tool, const char *words, const char *out, int *status)
+{
+    char *cmd = textf("exec %s %s > '%s' 2>&1", tool, words, out);
+
+    if (strlen(cmd) > LONGEST_COMMAND)
+        error_plain("jp10 learn: the gcc options are too long\nGive fewer, or shorter ones.");
+    *status = run_stoppable(cmd);
+    free(cmd);
+    if (*status == -1)
+        learn_not_started(tool);
     return read_file(out);
+}
+
+/* What objdump writes of OBJ with OPTIONS */
+static char *run_objdump(const char *options, const char *obj, const char *out, int *status)
+{
+    char *words = textf("%s '%s'", options, obj), *text;
+
+    text = run_capture("objdump", words, out, status);
+    free(words);
+    return text;
 }
 
 CFile *learn_read(const char *cpath, const char *tmpdir)
 {
     CFile *f = xmalloc(sizeof *f);
-    char cmd[2000], path[700], obj[700];
+    char *words, *path, *obj;
     char *text, **lines, *src;
     int n, status, i, j, nd, nl;
     Die *dies;
@@ -756,29 +782,27 @@ CFile *learn_read(const char *cpath, const char *tmpdir)
 
     if (strchr(cpath, '\'') != NULL)
         error_plain("a ' in the file name\nGive the file a name without one.");
-    snprintf(obj, sizeof obj, "%s/learn.o", tmpdir);
-    snprintf(path, sizeof path, "%s/gcc.txt", tmpdir);
+    obj = textf("%s/learn.o", tmpdir);
+    path = textf("%s/gcc.txt", tmpdir);
     /* the user's options first: where one says otherwise (-O2), learn's own win */
-    if (snprintf(cmd, sizeof cmd, "gcc -c %s%s%s -o '%s' '%s'",
-                 learn_user_options != NULL ? learn_user_options : "",
-                 learn_user_options != NULL ? " " : "", learn_gcc_options, obj, cpath)
-        >= (int)sizeof cmd)
-        error_plain("jp10 learn: the gcc options are too long\nGive fewer, or shorter ones.");
-    text = run_capture(cmd, path, &status);
+    words = textf("-c %s%s%s -o '%s' '%s'", learn_user_options != NULL ? learn_user_options : "",
+                  learn_user_options != NULL ? " " : "", learn_gcc_options, obj, cpath);
+    text = run_capture("gcc", words, path, &status);
+    free(words);
+    if (status == 126 || status == 127)     /* sh found none, or none it may run */
+        error_plain("jp10 learn: gcc could not be started\nIs gcc installed?");
     if (status != 0) {
         fputs(text != NULL ? text : "", stderr);
         error_plain("jp10 learn: gcc could not compile %s\nThe messages above are gcc's own.",
                     cpath);
     }
     /* the debugging information */
-    snprintf(cmd, sizeof cmd, "objdump --dwarf=info '%s'", obj);
-    text = run_capture(cmd, path, &status);
+    text = run_objdump("--dwarf=info", obj, path, &status);
     if (status != 0 || text == NULL)
         error_plain("jp10 learn: objdump --dwarf=info failed\nIs objdump (binutils) installed?");
     lines = split_lines(text, &n);
     dies = read_dies(lines, n, &nd);
-    snprintf(cmd, sizeof cmd, "objdump --dwarf=loc '%s'", obj);
-    text = run_capture(cmd, path, &status);
+    text = run_objdump("--dwarf=loc", obj, path, &status);
     lines = split_lines(text != NULL ? text : xstrdup(""), &n);
     lists = read_loclists(lines, n, &nl);
     build_types(f, dies, nd);
@@ -823,8 +847,7 @@ CFile *learn_read(const char *cpath, const char *tmpdir)
     }
 
     /* the instructions */
-    snprintf(cmd, sizeof cmd, "objdump -d -r --no-show-raw-insn -w '%s'", obj);
-    text = run_capture(cmd, path, &status);
+    text = run_objdump("-d -r --no-show-raw-insn -w", obj, path, &status);
     if (status != 0 || text == NULL)
         error_plain("jp10 learn: objdump -d failed\nIs objdump (binutils) installed?");
     lines = split_lines(text, &n);
@@ -869,8 +892,7 @@ CFile *learn_read(const char *cpath, const char *tmpdir)
     }
 
     /* the constants: text the code points to */
-    snprintf(cmd, sizeof cmd, "objdump -s '%s'", obj);
-    text = run_capture(cmd, path, &status);
+    text = run_objdump("-s", obj, path, &status);
     lines = split_lines(text != NULL ? text : xstrdup(""), &n);
     {
         CSection *cur = NULL;
@@ -917,8 +939,7 @@ CFile *learn_read(const char *cpath, const char *tmpdir)
     }
 
     /* the C line of each address */
-    snprintf(cmd, sizeof cmd, "objdump --dwarf=decodedline '%s'", obj);
-    text = run_capture(cmd, path, &status);
+    text = run_objdump("--dwarf=decodedline", obj, path, &status);
     lines = split_lines(text != NULL ? text : xstrdup(""), &n);
     {
         const char *bn = strrchr(cpath, '/') != NULL ? strrchr(cpath, '/') + 1 : cpath;

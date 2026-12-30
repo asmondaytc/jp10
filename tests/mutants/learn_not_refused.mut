@@ -1,0 +1,8 @@
+# jp10 learn goes on when Linux refuses to start gcc or objdump, and reads what the command before it wrote.
+file learn_read.c
+old
+    if (*status == -1)
+        learn_not_started(tool);
+new
+
+end

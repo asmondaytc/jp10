@@ -1,0 +1,8 @@
+# jp10 learn takes its text for checked when Linux refuses to start jp10 check.
+file learn.c
+old
+    if (status == -1)
+        learn_not_started("jp10 check");
+new
+
+end

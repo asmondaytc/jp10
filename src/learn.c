@@ -5091,7 +5091,7 @@ static void write_function(LFn *F)
 /* ------------------------------------------------------------------ */
 
 static const char *tmpdir;       /* own_folder */
-static char self_path[1024];
+static char self_path[4097];     /* no path of Linux has more than 4,096, with its 0 */
 
 typedef struct {
     int fn;                     /* which function a line of the file belongs to, or -1 */
@@ -5286,24 +5286,29 @@ static char *assemble(CFile *f, LineOwner **owner, int *nowner, const char *only
 /* Run jp10 check on the text; the first function it complains of, or -1 */
 static int check_text(CFile *f, const char *text, LineOwner *own, int nown, char **msg)
 {
-    char path[800], out[800], cmd[3000];
+    char *path = textf("%s/%s.j10", tmpdir, f->base);
+    char *out = textf("%s/check.txt", tmpdir);
+    char *cmd = textf("cd '%s' && exec '%s' check '%s.j10' > '%s' 2>&1", tmpdir, self_path,
+                      f->base, out);
     FILE *fp;
     char *res;
     int status, ln;
 
     if (getenv("JP10_LEARN_DEBUG") != NULL)
         fprintf(stderr, "---- jp10 learn, before the check:\n%s", text);
-    snprintf(path, sizeof path, "%s/%s.j10", tmpdir, f->base);
-    snprintf(out, sizeof out, "%s/check.txt", tmpdir);
     fp = fopen(path, "w");
     if (fp == NULL || fputs(text, fp) < 0 || fclose(fp) != 0)
         error_plain("cannot write %s\nCheck that there is room in %s.", path, tmpdir);
-    snprintf(cmd, sizeof cmd, "cd '%s' && '%s' check '%s.j10' > '%s' 2>&1", tmpdir, self_path,
-             f->base, out);
+    free(path);
     status = run_stoppable(cmd);
+    free(cmd);
+    if (status == -1)
+        learn_not_started("jp10 check");
     {
         FILE *rf = fopen(out, "rb");
         long n;
+
+        free(out);
 
         if (rf == NULL)
             return -1;
