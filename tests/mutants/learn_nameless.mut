@@ -1,0 +1,7 @@
+# jp10 learn goes on with a function that has no name.
+file learn_read.c
+old
+        if (d->name == NULL && d->has_low && !d->declaration)
+new
+        if (d->name == NULL && d->has_low && d->declaration)
+end

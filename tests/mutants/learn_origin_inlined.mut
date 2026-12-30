@@ -1,0 +1,7 @@
+# jp10 learn names what is in the code of another function, inlined into an inline one.
+file learn_read.c
+old
+                inlined = c->depth;
+new
+                inlined = 0;
+end

@@ -598,8 +598,8 @@ static void make_blocks(LFn *F)
     for (i = 0; i < F->ninsns; i++) {
         CInsn *in = &F->in[i];
 
-        if (in->has_target) {
-            int t = insn_at(F, in->target);
+        if (in->has_target || strcmp(in->mn, "jmp") == 0 || is_jcc(in->mn)) {
+            int t = in->has_target ? insn_at(F, in->target) : -1;   /* jmp *%rax has none */
 
             if (t < 0)
                 refuse(i, "a jump out of the function (gcc: %s), which JP10 has no form for",
@@ -2367,7 +2367,7 @@ static void assign_types(LFn *F)
                 || strcmp(bm, "ror") == 0))
                 continue;
             if (k2 == in->nops - 1 && !(strcmp(bm, "cmp") == 0 || strcmp(bm, "test") == 0)
-                && !is_two_addr(bm)
+                && (!is_two_addr(bm) || (strcmp(bm, "imul") == 0 && in->nops == 3))
                 && !(in->nops == 1 && (strcmp(bm, "div") == 0 || strcmp(bm, "idiv") == 0
                                        || strcmp(bm, "mul") == 0 || strcmp(bm, "imul") == 0
                                        || strcmp(bm, "not") == 0 || strcmp(bm, "neg") == 0

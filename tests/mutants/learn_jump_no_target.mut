@@ -1,0 +1,7 @@
+# jp10 learn looks for the target of goto *p, which has none.
+file learn.c
+old
+        if (in->has_target || strcmp(in->mn, "jmp") == 0 || is_jcc(in->mn)) {
+new
+        if (in->has_target) {
+end

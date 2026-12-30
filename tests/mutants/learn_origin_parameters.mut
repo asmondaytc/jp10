@@ -1,0 +1,7 @@
+# jp10 learn has no names for the parameters of an inline function that has code of its own.
+file learn_read.c
+old
+            if (inlined == 0 && d->origin != 0)
+new
+            if (inlined != 0 && d->origin != 0)
+end
