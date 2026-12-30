@@ -1,6 +1,6 @@
 # jp10 learn, in JP10
 
-A design paper for 2.1, of December 29, 2026. Approved, for 2.1, by Ted that day; the last section has what he decided. Steps 1 and 2 of "The order" are written: the repairs in the C, which are in 2.0.1, and `self/learnread.j10`, what gcc and objdump say. The rest is not begun.
+A design paper for 2.1, of December 29, 2026. Approved, for 2.1, by Ted that day; the last section has what he decided. Steps 1 to 3 of "The order" are written: the repairs in the C, which are in 2.0.1; `self/learnread.j10`, what gcc and objdump say; and the first half of `self/learn.j10`, the table, the blocks and the values. The rest is not begun.
 
 Decided already: `jp10 learn` moves from the C translator, `src/learn.c` and `src/learn_read.c`, into `self/check`. It uses the instruction table, `self/instr.j10`. The seven known faults are repaired with it. Until then `jp10 learn` says that it comes in 2.1, and `jp10-seed learn` does the work.
 
@@ -264,7 +264,7 @@ I stop and report after each step.
 6. **The contract, the check and the command,** under the guardian. The gate compares everything from here on.
 7. **The broken copies and the documents.**
 
-To compare steps 2 to 5 before the command is there, the seed prints what it found after each. It has a switch for that already, `JP10_LEARN_DEBUG`, which prints the text before the check.
+To compare steps 2 to 5 before the command is there, small programs print what was found after each, one in C and one in JP10. `self/learnshow.j10` does it for step 2 and `self/learnwork.j10` for step 3, and `self/cparse/` has the same two, made of `src/learn_read.c` and `src/learn.c` themselves. `self/learntest.sh` compares them.
 
 ## Decided by Ted
 

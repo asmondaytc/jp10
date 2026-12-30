@@ -1,0 +1,580 @@
+######################################################################
+##  learnwork.j10: what learn.j10 works out of each function, as text
+######################################################################
+# Prints the same bytes as self/cparse/learnwork, which has it from
+# src/learn.c: the blocks, the loops, what each instruction reads and writes,
+# and the values.  self/learntest.sh compares the two.
+#
+# Build:  jp10 build self/learnwork.j10
+# Run:    self/learnwork FILE.c FOLDER [OPTIONS]
+#
+# FOLDER is there already, and what gcc and objdump write goes in it.
+program learnwork
+use drive
+use files
+use findlib
+use guard
+use hash
+use heap
+use instr
+use learn
+use learnread
+use print
+use ptree
+use scan
+use strbuf
+use strings
+use where
+
+const   SHOWN = 24                     # so many lines after a copy are asked about
+
+text    nothing = ""
+
+functions
+    start(r14 argc: i64, r15 argv: **u8)
+    # WORDS and a number, into the line
+    say(rdi words: reads *u8, rsi number: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    say_hex(rdi words: reads *u8, rsi number: u64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    show_name(rdi name: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    show_blocks(rbx work: reads *LearnWork)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    show_loops(rbx work: reads *LearnWork)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    show_values(rbx work: reads *LearnWork)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    show_webs(rbx work: reads *LearnWork)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    show_calls(rbx work: reads *LearnWork)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    # For each copy of a register, which of the lines after it could read the first one
+    show_copies(rbx work: reads *LearnWork)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    show_work(rbx work: *LearnWork)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    instrs, word_names, word_kinds, jumps, left_out, foreign_jumps
+        asks    readlink
+    options_of(rdi argc: i64, rsi argv: **u8)
+        returns rax options: *u8       # each in ' ', or 0 for none
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+code
+
+function say {
+    regs  rbx kept : i64
+
+    preserve rbx {
+        mov number, kept
+        call print_text(words)
+        call print_i64(kept)
+    }
+}
+
+function say_hex {
+    regs  rbx kept : u64
+
+    preserve rbx {
+        mov number, kept
+        call print_text(words)
+        call print_hex(kept)
+    }
+}
+
+# A name in quotes, or - for none
+function show_name {
+    regs  rbx its : reads *u8
+
+    preserve rbx {
+        mov name, its
+        if its = 0 {
+            call print_text(" -")
+            return
+        }
+        call print_text(" \"")
+        call print_text(its)
+        call print_text("\"")
+    }
+}
+
+function show_blocks {
+    regs  r12 block  : *LearnBlock
+          r13 i      : i64
+          r14 j      : i64
+          rax from   : *i64
+          rax live   : *u64
+          rsi number : i64
+          rsi mask   : u64
+
+    preserve r12-r14 {
+        mov work.blocks, block
+        mov 0, i
+        loop {
+            cmp work.nblocks, i
+            jge break
+            mov i, number
+            call say("  block ", number)
+            mov block.start, number
+            call say(": ", number)
+            mov block.end, number
+            call say(" to ", number)
+            mov block.ends, number
+            call say(" ends ", number)
+            mov block.taken, number
+            call say(" goes ", number)
+            mov block.fall, number
+            call say(" ", number)
+            mov block.order, number
+            call say(" order ", number)
+            mov block.above, number
+            call say(" above ", number)
+            mov block.loop_in, number
+            call say(" loop ", number)
+            mov block.short, number
+            call say(" short ", number)
+            call print_text(" from")
+            mov 0, j
+            loop {
+                cmp block.nfrom, j
+                jge break
+                mov block.from, from
+                mov from[j], number
+                call say(" ", number)
+                inc j
+            }
+            mov work.live, live
+            mov live[i], mask
+            call say_hex(" live ", mask)
+            call print_text("\n")
+            add sizeof(LearnBlock), block
+            inc i
+        }
+    }
+}
+
+function show_loops {
+    regs  r12 loop0  : *LearnLoop
+          r13 left   : i64
+          r14 j      : i64
+          rax body   : *u8
+          rsi number : i64
+
+    preserve r12-r14 {
+        mov work.loops, loop0
+        mov work.nloops, left
+        loop {
+            cmp 0, left
+            jle break
+            mov loop0.head, number
+            call say("  loop ", number)
+            mov loop0.after, number
+            call say(" after ", number)
+            mov loop0.around, number
+            call say(" around ", number)
+            call print_text(" has")
+            mov 0, j
+            loop {
+                cmp work.nblocks, j
+                jge break
+                mov loop0.body, body
+                if body[j] = 1 {
+                    mov j, number
+                    call say(" ", number)
+                }
+                inc j
+            }
+            call print_text("\n")
+            add sizeof(LearnLoop), loop0
+            dec left
+        }
+    }
+}
+
+function show_values {
+    regs  r12 i      : i64
+          r13 reg_number : i64
+          r14 effect : *LearnEffect
+          r15 row    : i64
+          rbp mask   : u64
+          rax insn   : *LearnInsn
+          rax all    : *i64
+          rcx def    : i64
+          rdi words  : reads *u8
+          rsi number : i64
+          rsi set    : u64
+
+    preserve r12-r15, rbp {
+        mov work.effects, effect
+        mov 0, i
+        mov 0, row
+        loop {
+            cmp work.ninsns, i
+            jge break
+            mov i, number
+            call say("  ", number)
+            mov work.insns, insn
+            lea insn[i], insn
+            mov insn.words, words
+            call show_name(words)
+            mov work.skip, all
+            mov all[i], number
+            call say(" skip ", number)
+            mov work.block_of, all
+            mov all[i], number
+            call say(" block ", number)
+            mov effect.read, set
+            call say_hex(" reads ", set)
+            mov effect.written, set
+            call say_hex(" writes ", set)
+            mov effect.lost, set
+            call say_hex(" loses ", set)
+            mov effect.kept, set
+            call say_hex(" keeps ", set)
+            call print_text(":")
+            mov effect.read, mask
+            mov 0, reg_number
+            loop {
+                test 1, mask
+                jz {
+                    mov reg_number, number
+                    call say(" ", number)
+                    mov work.at, all
+                    mov all[row], def
+                    mov work.web_of, all
+                    mov all[def], number
+                    call say("=", number)
+                }
+                shr 1, mask
+                mov work.made, all
+                if all[row] >= 0 {
+                    mov reg_number, number
+                    call say(" ", number)
+                    mov work.made, all
+                    mov all[row], def
+                    mov work.web_of, all
+                    mov all[def], number
+                    call say(":", number)
+                }
+                inc row
+                inc reg_number
+                cmp LEARN_REGS, reg_number
+            } jl
+            call print_text("\n")
+            add sizeof(LearnEffect), effect
+            inc i
+        }
+    }
+}
+
+function show_webs {
+    regs  r12 i      : i64
+          r13 def    : *LearnDef
+          r13 web    : *LearnWeb
+          rax all    : *i64
+          rdi words  : reads *u8
+          rsi number : i64
+
+    preserve r12, r13 {
+        mov work.defs, def
+        mov 0, i
+        loop {
+            mov i, number
+            call say("  def ", number)
+            mov def.reg, number
+            call say(" reg ", number)
+            mov def.insn, number
+            call say(" at ", number)
+            mov def.by, number
+            call say(" by ", number)
+            mov work.web_of, all
+            mov all[i], number
+            call say(" web ", number)
+            mov def.name, words
+            call show_name(words)
+            call print_text("\n")
+            add sizeof(LearnDef), def
+            inc i
+            cmp work.ndefs, i
+        } jl
+        mov work.webs, web
+        mov 0, i
+        loop {
+            mov i, number
+            call say("  web ", number)
+            mov web.first_def, number
+            call say(" from ", number)
+            mov web.reg, number
+            call say(" reg ", number)
+            mov web.name, words
+            call show_name(words)
+            mov web.param, number
+            call say(" param ", number)
+            mov web.read, number
+            call say(" read ", number)
+            mov web.first, number
+            call say(" first ", number)
+            mov web.most, number
+            call say(" bits ", number)
+            mov web.least, number
+            call say(" ", number)
+            mov web.written, number
+            call say(" ", number)
+            mov web.whole_at, number
+            call say(" whole ", number)
+            call print_text("\n")
+            add sizeof(LearnWeb), web
+            inc i
+            cmp work.nwebs, i
+        } jl
+    }
+}
+
+function show_calls {
+    regs  r12 i      : i64
+          r13 call0  : *LearnCall
+          r14 j      : i64
+          rax insn   : *LearnInsn
+          rax all    : **LearnCall
+          rdi words  : reads *u8
+          rsi number : i64
+
+    preserve r12-r14 {
+        mov -1, i
+        loop {
+            inc i
+            cmp work.ninsns, i
+            jge break
+            mov work.insns, insn
+            lea insn[i], insn
+            mov insn.name, words
+            if words[0] != 'c' || words[1] != 'a' || words[2] != 'l' || words[3] != 'l' || words[4] != 0 { continue }
+            mov i, number
+            call say("  call ", number)
+            mov work.insns, insn
+            lea insn[i], insn
+            mov insn.callee, words
+            call show_name(words)
+            mov work.calls, all
+            mov all[i], call0
+            if call0 != 0 {
+                mov call0.nfixed, number
+                call say(" fixed ", number)
+                mov call0.counted_at, number
+                call say(" count at ", number)
+                mov call0.result_reg, number
+                if number = NO_PLACE { mov -1, number }
+                call say(" gives ", number)
+                mov call0.result, words
+                if words = 0 { lea nothing, words }
+                call show_name(words)
+                call print_text(" takes")
+                mov 0, j
+                loop {
+                    cmp call0.nargs, j
+                    jge break
+                    mov call0.places[j], number
+                    call say(" ", number)
+                    mov call0.types[j], words
+                    call show_name(words)
+                    inc j
+                }
+            }
+            call print_text("\n")
+        }
+    }
+}
+
+function show_copies {
+    regs  r12 i      : i64
+          r13 j      : i64
+          r14 op     : *LearnOp
+          r15 last   : i64
+          rax insn   : *LearnInsn
+          rax all    : *i64
+          rax yes    : i64
+          rdi words  : reads *u8
+          rdi reg    : i64
+          rsi number : i64
+          rsi copy   : i64
+          rdx from   : i64
+          rcx upto   : i64
+
+    preserve r12-r15 {
+        mov 0, i
+        loop {
+            mov i, j
+            inc j
+            cmp work.ninsns, j
+            jge break
+            mov i, last
+            inc i
+            mov work.skip, all
+            if all[last] != 0 { continue }
+            mov work.insns, insn
+            lea insn[last], insn
+            mov insn.name, words
+            mov insn.ops, op
+            if insn.nops != 2 || op[0].kind != OP_REG || op[1].kind != OP_REG { continue }
+            if words[0] != 'm' || words[1] != 'o' || words[2] != 'v' { continue }
+            if words[3] != 0 {
+                if words[4] != 0 || (words[3] != 'b' && words[3] != 'w' && words[3] != 'l' && words[3] != 'q') { continue }
+            }
+            mov last, number
+            call say("  copy ", number)
+            call print_text(":")
+            add SHOWN, last
+            loop {
+                cmp work.ninsns, j
+                jge break
+                mov op[0].reg, reg
+                mov op[1].reg, copy
+                mov i, from
+                mov j, upto
+                mov can_move(work, reg, copy, from, upto), yes
+                mov yes, number
+                call say("", number)
+                inc j
+                cmp last, j
+            } jle
+            call print_text("\n")
+        }
+    }
+}
+
+function show_work {
+    regs  r12 j      : i64
+          rax yes    : i64
+          rcx func   : *LearnFunc
+          rdi words  : reads *u8
+          rsi number : i64
+
+    preserve r12 {
+        call print_text("function")
+        mov work.func, func
+        mov func.name, words
+        call show_name(words)
+        call print_text("\n")
+        mov learn_values(work), yes
+        if yes = 0 {
+            mov work.why_insn, number
+            call say("  refused at ", number)
+            call print_text(": ")
+            mov work.why, words
+            call print_text(words)
+            call print_text("\n")
+            return
+        }
+        mov work.ninsns, number
+        call say("  instructions ", number)
+        mov work.has_result, number
+        call say(" result ", number)
+        mov 0, number
+        if work.has_result != 0 { mov work.result_reg, number }
+        call say(" ", number)
+        mov work.result, words
+        if words = 0 { lea nothing, words }
+        call show_name(words)
+        mov work.lined_up, number
+        call say(" lined up ", number)
+        call print_text(" pushed")
+        mov 0, j
+        loop {
+            cmp work.npushed, j
+            jge break
+            mov work.pushed[j], number
+            call say(" ", number)
+            inc j
+        }
+        call print_text("\n")
+        call show_blocks(work)
+        call show_loops(work)
+        call show_values(work)
+        call show_webs(work)
+        call show_calls(work)
+        call show_copies(work)
+    }
+}
+
+function options_of {
+    regs  rbx i     : i64
+          r12 made  : *u8
+          r13 words : **u8
+          r14 count : i64
+          rdx one   : reads *u8
+          rax whole : *u8
+
+    preserve rbx, r12-r14 {
+        mov argv, words
+        mov argc, count
+        mov 0, made
+        mov 3, i
+        loop {
+            cmp count, i
+            jge break
+            mov words[i], one
+            if made = 0 {
+                mov joined("'", one, "'", "", ""), whole
+            } else {
+                mov joined(made, " '", one, "'", ""), whole
+            }
+            mov whole, made
+            inc i
+        }
+        mov made, options
+    }
+}
+
+function start {
+    regs  rbx work   : *LearnWork
+          rbp left   : i64
+          rbp name   : reads *u8
+          r12 i      : i64
+          rax made   : *u8
+          rax read_it : *LearnFile
+          rax first  : *LearnWork
+          rax count  : i64
+          rax type   : *LearnType
+          rdi file1  : *LearnFile
+          rdi place  : i64
+          rdi words  : reads *u8
+          rdx given  : reads *u8
+
+    call keep_environment(argc, argv)
+    if argc < 3 {
+        call eprint("learnwork: FILE.c FOLDER [OPTIONS]\n")
+        call exit(2)
+    }
+    call start_guard(TO_HEADER, 0)
+    mov options_of(argc, argv), made
+    mov made, given
+    mov learn_read(argv[1], argv[2], given), read_it
+    mov read_it, file1
+    mov learn_works(file1), first
+    mov first, work
+    mov learn_count(), count
+    mov count, left
+    loop {
+        cmp 0, left
+        jle break
+        call show_work(work)
+        add sizeof(LearnWork), work
+        dec left
+    }
+    mov 0, i
+    loop {
+        mov i, place
+        mov learn_struct(place), type
+        if type = 0 { break }
+        mov type.name, words
+        mov words, name
+        call print_text("struct")
+        mov name, words
+        call show_name(words)
+        call print_text("\n")
+        inc i
+    }
+    call print_end()
+    call work_done()
+    call leave(0)
+}

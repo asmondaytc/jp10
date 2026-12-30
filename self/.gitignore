@@ -12,5 +12,8 @@ check.2
 check.2.jplmap
 itable
 learnshow
+learnwork
 learnshow.jplmap
+learnwork.jplmap
 cparse/learnshow
+cparse/learnwork

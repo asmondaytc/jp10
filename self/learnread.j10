@@ -264,7 +264,7 @@ functions
     # ---- letters and numbers
     value_of_hex(rdi letter: u8)          # 0 to 15, or -1
         returns rax value: i64
-    skip_blanks(rdi chars: reads *u8)
+    public skip_blanks(rdi chars: reads *u8)
         returns rax rest: reads *u8
         changes rcx
     # The digits as C's strtoul reads them, of width bytes at most: blanks, a sign, and 0x
@@ -285,24 +285,24 @@ functions
 
     # ---- texts
     # Where pattern first stands in s, or 0
-    find_words(rdi chars: reads *u8, rsi pattern: reads *u8)
+    public find_words(rdi chars: reads *u8, rsi pattern: reads *u8)
         returns rax place: reads *u8
         changes rcx, rdx, r8, r9
-    find_letter(rdi chars: reads *u8, rsi letter: u8)
+    public find_letter(rdi chars: reads *u8, rsi letter: u8)
         returns rax place: reads *u8
         changes rcx
-    find_last(rdi chars: reads *u8, rsi letter: u8)
+    public find_last(rdi chars: reads *u8, rsi letter: u8)
         returns rax place: reads *u8
         changes rcx, rdx
     word_length(rdi chars: reads *u8, rsi which: i64, rdx most: i64)
         returns rax length: i64
         changes rcx, r8
     # length bytes of s, as a text of its own
-    piece(rdi chars: reads *u8, rsi length: i64)
+    public piece(rdi chars: reads *u8, rsi length: i64)
         returns rax made: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
     # Room for one item more, all 0, after count items of size bytes
-    one_more(rdi items: *u8, rsi count: i64, rdx size: i64)
+    public one_more(rdi items: *u8, rsi count: i64, rdx size: i64)
         returns rax grown: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
     split_lines(rdi whole: *u8, rsi into: *Lines)
