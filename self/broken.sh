@@ -49,7 +49,8 @@ export TMPDIR=self/scratch
 # self/gtest.sh, deep self/xtest.sh, lists self/stest.sh, loud self/wtest.sh,
 # wasc self/otest.sh, samples self/ztest.sh, readmap self/maptest.sh,
 # report self/reptest.sh, find self/findtest.sh, time self/timetest.sh,
-# and learnread self/learntest.sh, whose copy is of learnshow.j10: check.j10 does not use learnread.j10 yet.
+# and learnread self/learntest.sh, whose copy is of learnshow.j10, and learn the same with work, of
+# learnwork.j10: check.j10 does not use learnread.j10 and learn.j10 yet.
 # grid is a ninth of self/grid.sh.  guard:PART is that part of self/jtest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
 # self/scan.j10, self/users.j10, self/guard.j10, self/samples.j10, self/readmap.j10, self/report.j10,
 # self/time.j10, self/findlib.j10, self/linemap.j10 or self/header.j10.
@@ -122,6 +123,110 @@ rows() {
     row learnread function_line 'if func.defined = 1 {' 'if func.defined != 9 {'
     row learnread add_range 'if size > MOST_REST { mov MOST_REST, size }' ''
     row learnread scanned_number 'if digit < 0 {' 'if digit < -1 {'
+    # jp10 learn, the blocks and the values of each function
+    row learn gcc_name 'if entry.match = START { break }' 'if entry.match = START && size > 0 { break }'
+    row learn gcc_name 'letter = '"'"'b'"'"' || ' ''
+    row learn gcc_name '&& its[size + 1] = 0' ''
+    row learn second_of 'mov entry.second, second' 'mov S_READ, second'
+    row learn is_nop '&& op[0].bits = 16' ''
+    row learn find_ctype 'if same_text(words, wanted) = 1 {' 'if same_text(words, wanted) = 2 {'
+    row learn use_struct 'if its.nmembers = 0 {' 'if its.nmembers = 9 {'
+    row learn use_struct '&& inner.count > 0' ''
+    row learn type_of 'size != 8 {' 'size != 16 {'
+    row learn type_of 'if its.is_signed != 0 {' 'if its.is_signed = 0 {'
+    row learn type_of 'if same_text(first, "signed char") = 1 {' 'if same_text(first, "signed char") = 0 {'
+    row learn type_of 'mov 1, reads_only' ''
+    row learn bits_of_type 'if type[0] = '"'"'*'"'"' { return }' ''
+    row learn bits_of_type 'if type[0] = '"'"'r'"'"' && type[1] = '"'"'e'"'"' { return }    # reads' ''
+    row learn holds_decimal 'if bare.kind != LT_CONST { break }' 'break'
+    row learn param_place 'if yes = 1 { inc decimals } else { inc whole }' 'inc whole'
+    row learn param_place 'if whole < 6 {' 'if whole < 5 {'
+    row learn read_decl 'decl.nparams >= 8' 'decl.nparams >= 3'
+    row learn read_decl 'mov 1, decl.more' ''
+    row learn section_text 'letter != '"'"'\t'"'"' && ' ''
+    row learn section_text '|| letter = 127' ''
+    row learn format_kinds '&& letter != 39' ''
+    row learn format_kinds 'if letter = '"'"'*'"'"' {' 'if letter = '"'"'Y'"'"' {'
+    row learn format_kinds 'if here[0] = '"'"'*'"'"' {' 'if here[0] = '"'"'Y'"'"' {'
+    row learn format_kinds '&& letter != '"'"'z'"'"'' ''
+    row learn writer_before 'cmp block, all[j]' 'cmp block, block'
+    row learn writer_before 'if same_text(words, "call") = 1 { break }' ''
+    row learn writer_before 'entry.instr = I_CMP || ' ''
+    row learn writer_before ' || entry.instr = I_TEST' ''
+    row learn add_arg 'if decimals < 8 {' 'if decimals < 9 {'
+    row learn read_format 'mov found, its.counted_at' ''
+    row learn read_format 'if op.number = decimals { return 1 }' 'return 1'
+    row learn read_call 'if to != 0 {' 'if to != 0 && where > 99999 {'
+    row learn read_call 'if same_text(words, "callback") = 1 {' 'if same_text(words, "callbac_") = 1 {'
+    row learn prologue 'if same_text(words, "push") = 0 { break }' 'if same_text(words, "push") = 1 { break }'
+    row learn prologue 'work.lined_up = 0 || ' ''
+    row learn make_blocks 'if same_text(words, "ret") = 1 { mov 1, leads[i + 1] }' ''
+    row learn end_block 'if block.ends = ENDS_JUMP { return 1 }' ''
+    row learn order_blocks 'if seen[i] = 0 {' 'if seen[i] = 9 {'
+    row learn is_above 'mov 0, yes' 'mov 1, yes'
+    row learn way_out 'if depth > 3 {' 'if depth > 9 {'
+    row learn way_out 'if same_text(words, "pop") = 1 { continue }' ''
+    row learn way_out 'if one.nfrom > 1 && one.ends != ENDS_RETURN {' 'if one.nfrom > 1 {'
+    row learn way_out 'add count, more' ''
+    row learn fill_loop 'if body[its] = 1 { return }' ''
+    row learn smallest_loop 'i != skipped && ' ''
+    row learn find_loops 'if lines <= 3 {' 'if lines <= 2 {'
+    row learn find_loops '(loop0.after < 0 || block_number = loop0.head)' 'loop0.after < 0'
+    row learn add_width 'inc its.nwidths' ''
+    row learn call_effect 'if call0.counted_at >= 0 { or AX_BIT, its.read }' ''
+    row learn call_effect 'or AX_BIT, its.read' ''
+    row learn operand_widths 'if kind = IK_SHIFT && left = 2 { mov 1, shift }' ''
+    row learn operand_widths 'if kind = IK_COMPARE { mov 1, reads_last }' ''
+    row learn operand_widths 'if last.kind = OP_REG { mov last.bits, address }' ''
+    row learn operand_widths '|| mask != 0 {' '{'
+    row learn reads_of 'if last.kind = OP_REG { mov mask, its.written } else { mov mask, its.read }' 'mov mask, its.written'
+    row learn reads_of 'if entry.instr = I_IMUL && insn.nops != 3 { mov S_BOTH, does }' 'if entry.instr = I_IMUL { mov S_BOTH, does }'
+    row learn reads_of 'insn.nops = 1 || entry.instr = I_DIV' 'entry.instr = I_DIV'
+    row learn reads_of 'if does = S_READ || last.kind = OP_MEM {' 'if does = S_READ {'
+    row learn reads_of 'op.base = last.reg && op.index' 'op.index'
+    row learn reads_of '&& op.index != last.reg' ''
+    row learn is_there 'range.low <= at' 'range.low < at'
+    row learn is_there '&& at < range.high' ''
+    row learn line_assigns 'if after[0] = '"'"'+'"'"' && after[1] = '"'"'+'"'"' { return }' ''
+    row learn line_assigns 'if after[0] = '"'"'-'"'"' && after[1] = '"'"'-'"'"' { return }' ''
+    row learn line_assigns 'if before = '"'"'+'"'"' && before2 = '"'"'+'"'"' { return }' ''
+    row learn line_assigns 'if before = '"'"'-'"'"' && before2 = '"'"'-'"'"' { return }' ''
+    row learn line_assigns 'cmp '"'"' '"'"', after[0]' 'cmp '"'"'_'"'"', after[0]'
+    row learn line_assigns 'if letter = '"'"'='"'"' && next != '"'"'='"'"' { return }' 'if letter = '"'"'='"'"' { return }'
+    row learn line_assigns 'letter = '"'"'+'"'"' || ' ''
+    row learn line_assigns 'letter = '"'"'-'"'"' || ' ''
+    row learn line_assigns 'letter = '"'"'*'"'"' || ' ''
+    row learn line_assigns 'letter = '"'"'/'"'"' || ' ''
+    row learn line_assigns 'letter = '"'"'%'"'"' || ' ''
+    row learn line_assigns 'letter = '"'"'&'"'"' || ' ''
+    row learn line_assigns 'letter = '"'"'|'"'"' || ' ''
+    row learn line_assigns 'if (letter = '"'"'<'"'"' || letter = '"'"'>'"'"') && next = letter && after[2] = '"'"'='"'"' { return }' ''
+    row learn name_at 'if line_assigns(file0, number, words) = 1 {' 'if line_assigns(file0, number, words) = 2 {'
+    row learn find_live 'or effect.lost, writes' ''
+    row learn join_defs 'if root < first {' 'if root > first {'
+    row learn name_ends 'if reg < FIRST_XMM || name = 0 {' 'if name = 0 {'
+    row learn name_ends 'xor 1, yes' 'mov 0, yes'
+    row learn make_defs 'mov insn.next, at' 'mov insn.at, at'
+    row learn make_defs '} else if also != 0 {' '} else if also = 0 {'
+    row learn pass_insn 'if mask != 0 && now0[reg_number - 1] >= 0 {' 'if mask != 0 && now0[reg_number - 1] < 0 {'
+    row learn pass_insn '} else if rest = 0 {' '} else if rest != 0 {'
+    row learn pass_on 'if mask = 0 { continue }' ''
+    row learn note_width 'bits = 64 && web.whole_at = 0 && copies = 0' 'bits = 64 && copies = 0'
+    row learn note_width 'bits = 64 && web.whole_at = 0 && copies = 0' 'bits = 64 && web.whole_at = 0'
+    row learn note_width 'web.least = 0 || ' ''
+    row learn make_webs '&& def.by = BY_INSN' ''
+    row learn make_webs 'if def.by = AT_START { mov -1, web.first }' ''
+    row learn make_webs 'inc web.param' ''
+    row learn make_webs 'if i < web.first { mov i, web.first }' ''
+    row learn web_widths 'if bits > found.written { mov bits, found.written }' 'mov bits, found.written'
+    row learn can_move 'if i = goal && written = 1 {' 'if i = goal {'
+    row learn can_move 'if made[copied] >= 0 {' 'if made[copied] >= 0 && i < 0 {'
+    row learn can_move 'if made[its] >= 0 { mov 1, written }' 'if made[its] >= 0 && i > goal { mov 1, written }'
+    row learn can_move 'add place, next' ''
+    row learn can_move 'if seen[next] = 0 {' 'if next != 0 {'
+    row learn sort_works 'if low < one.low {' 'if low > one.low {'
+    row learn first_look 'if yes = 0 {' 'if yes = 9 {'
+    row learn first_look 'if func.nparams > 6 {' 'if func.nparams > 7 {'
 
     # jp10 time: starting the program, and what it needs for that
     row time get_map 'if st = -ENOMEM { call no_memory() }' ''
@@ -1477,6 +1582,11 @@ agree() {
         pkill -KILL -f "^$PWD/$1 "
         return "$same"
     fi
+    if [ "$2" = learn ]; then
+        JP10_LEARN_SHORT=1 JP10_LEARN_SEEDS=12 JP10_BUILT=1 DTEST_FIRST=1 JP10_PART= \
+            timeout 90 sh self/learntest.sh work "$1" > "$3/test.said" 2>&1
+        return $?
+    fi
     if [ "$2" = learnread ]; then
         JP10_LEARN_SHORT=1 JP10_LEARN_SEEDS=12 JP10_BUILT=1 DTEST_FIRST=1 JP10_PART= \
             timeout 90 sh self/learntest.sh "$1" > "$3/test.said" 2>&1
@@ -1538,10 +1648,10 @@ check_that_failed() {
 }
 
 # The program that a copy is built of, for TEST
-program_of() { case $1 in learnread) echo learnshow ;; *) echo check ;; esac; }
+program_of() { case $1 in learnread) echo learnshow ;; learn) echo learnwork ;; *) echo check ;; esac; }
 
 # (self/ftest.sh gives a file that is not in the translator)
-files="${BROKEN_FILES:-self/check.j10 self/guard.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/samples.j10 self/readmap.j10 self/report.j10 self/time.j10 self/findlib.j10 self/learnread.j10 self/first.sh}"
+files="${BROKEN_FILES:-self/check.j10 self/guard.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/samples.j10 self/readmap.j10 self/report.j10 self/time.j10 self/findlib.j10 self/learnread.j10 self/learn.j10 self/first.sh}"
 
 if [ "${1:-}" = fit ]; then
     if [ -n "${2:-}" ]; then
@@ -1570,7 +1680,7 @@ if [ "${1:-}" = fit ]; then
                 if (func_of[i] == "send_signal") why = "no copy may have that one broken"
                 else if (test[i] ~ /^first:/) { if (name !~ /^[0-4]$/) why = "self/ytest.sh has no part " name }
                 else if (test[i] ~ /^(152:)?guard:/) { if (!(name in part)) why = "self/jtest.sh has no part " name }
-                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|grid|samples|readmap|report|time|find|learnread)$/ && (getline line < t) < 0) why = "there is no test " t
+                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|grid|samples|readmap|report|time|find|learnread|learn)$/ && (getline line < t) < 0) why = "there is no test " t
                 if (why != "") ;
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if ((test[i] ~ /^first:/) != (func_of[i] in in_sh)) why = "a test first:PART is for self/first.sh, and no other is"
@@ -1694,8 +1804,9 @@ jobs=$(sh self/jobs.sh) || exit 2
 make -s jp10-seed self/where.j10 tests/tools/noreap tests/tools/stopat tests/tools/ptyrun tests/tools/hashagree || exit 2
 cp self/*.j10 "$top/whole/"
 ./jp10-seed build "$top/whole/check.j10" || exit 2
-if grep -qx learnread "$top/tests"; then
-    sh self/learntest.sh build && ./jp10-seed build "$top/whole/learnshow.j10" || exit 2
+if grep -qxE 'learnread|learn' "$top/tests"; then
+    sh self/learntest.sh build && ./jp10-seed build "$top/whole/learnshow.j10" \
+        && ./jp10-seed build "$top/whole/learnwork.j10" || exit 2
 fi
 PATH=$PWD/$top/limit:$PATH
 # with_nothing_broken WHY: says so, with what the test said from its first FAIL, and keeps all of it

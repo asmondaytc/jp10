@@ -1,0 +1,4616 @@
+######################################################################
+##  learn.j10: jp10 learn, from gcc's instructions to JP10
+######################################################################
+# What src/learn.c does, as far as it is written: the paper is
+# docs/papers/learn.md, and this is its step 3.  learnread.j10 has read what
+# gcc and objdump say.  Each function is a LearnWork, and learn_values does
+# this with it:
+#
+#   blocks   its instructions, cut at the jumps, and the loops they make
+#   effects  what each instruction reads and writes: reads_of, and nobody else
+#   values   each register followed through the blocks.  A web is one value of
+#            one register, from where it is written to where it is read, joined
+#            where ways meet.  Each becomes one JP10 name.
+#
+# A function that cannot be written in JP10 is refused, with the reason.  What
+# can refuse gives 0 then, and its caller has to ask: a refusal goes up through
+# every caller, and the first reason stays.
+library learn
+use drive
+use files
+use findlib
+use heap
+use instr
+use learnread
+use print
+use ptree
+use scan
+use strbuf
+use strings
+
+const   # The registers followed, in the order of learnread: 16 for whole numbers, 16 xmm
+        public LEARN_REGS = 32
+        GENERAL     = 16
+        AX          = 0                # rax, and so on: gcc's names without the r
+        SP          = 7
+        FIRST_XMM   = 16
+        AX_BIT      = 1                # and as one bit of a set of registers
+        DX_BIT      = 8
+        KEPT        = 61506            # rbx, rbp, r12-r15: what C keeps
+        LOST        = 4294905661       # rax, rcx, rdx, rsi, rdi, r8-r11 and every xmm
+
+        # What a name of gcc's does with its operands
+        G_OTHER     = 0                # writes the last one, reads the others
+        G_INSTR     = 1                # what instrs says of instr
+        G_SECOND    = 2                # the same, with second from here: JP10 has no such one
+        G_DECIMAL   = 3                # two operands, one or both in xmm; instr, or second
+        G_ZERO      = 4                # xor of an xmm with itself: 0
+        G_WIDE      = 5                # with one operand it reads and writes rax and rdx too
+        G_IMPLIED   = 6                # only registers it does not name
+        G_SET       = 7                # setl ...: writes its one operand
+        G_CALL      = 8
+        G_RETURN    = 9
+        NO_INSTR    = -1
+
+        # How a name is held against gcc's
+        WHOLE       = 0
+        SIZED       = 1                # a b, w, l or q may follow
+        START       = 2                # anything may follow
+        NNAMES      = 64
+
+        public ENDS_FALL = 0           # how a block ends: it goes on to the next
+        public ENDS_TEST = 1           # a jump that may be taken
+        public ENDS_JUMP = 2
+        public ENDS_RETURN = 3
+
+        public AT_START = 0            # where a value comes from: the caller
+        public BY_INSN  = 1
+        public BY_CALL  = 2            # a call destroyed the register
+        NOT_YET     = 1073741824
+
+        public MOST_ARGS = 16          # of a call
+        MOST_TYPE   = 95               # bytes of a type: what is longer is cut, as in C
+        MOST_DEPTH  = 1000             # of a type in types
+
+struct  # One of gcc's names
+        GccName {
+            name:    reads *u8
+            match:   i64               # WHOLE, SIZED or START
+            does:    i64               # G_
+            instr:   i64               # its place in instrs, or NO_INSTR
+            second:  i64               # S_, when instrs does not say it
+            also_reads: u64            # registers that are not in its operands
+            also_writes: u64
+        }
+        # So many bits of a register are read
+        public LearnWidth { reg: i64, bits: i64 }
+        # What an instruction reads and writes, each set with a bit for a register
+        public LearnEffect {
+            read:    u64
+            written: u64
+            lost:    u64               # what a call destroys
+            kept:    u64               # read and written as one value: add 1, x
+            widths:  *LearnWidth
+            nwidths: i64
+        }
+        public LearnBlock {
+            start:   i64               # its instructions, [start, end)
+            end:     i64
+            ends:    i64               # ENDS_
+            taken:   i64               # the blocks it goes to, or -1
+            fall:    i64
+            from:    *i64              # the blocks that go to it
+            nfrom:   i64
+            order:   i64               # its place among those in work.order
+            above:   i64               # the block every way to it goes through last
+            loop_in: i64               # the innermost loop it is in, or -1
+            short:   i64               # a short way to a ret: written at each jump to it
+        }
+        public LearnLoop {
+            head:    i64
+            after:   i64               # the block after it, or -1
+            around:  i64               # the loop it is in, or -1
+            body:    *u8               # body[i] is 1: block i is in it
+        }
+        # One writing of a register
+        public LearnDef {
+            reg:     i64
+            insn:    i64               # -1 at the start
+            by:      i64               # AT_START, BY_INSN or BY_CALL
+            joined_to: i64             # one of the same value; itself for the first of them
+            name:    reads *u8         # the C's, or 0
+        }
+        public LearnWeb {
+            first_def: i64
+            reg:     i64
+            name:    reads *u8         # the C's, or 0
+            sign:    i64               # 1 signed, 0 unsigned, -1 not known
+            param:   i64               # 1 for the first parameter, 0 for none
+            read:    i64               # it is read somewhere
+            first:   i64               # the first instruction that writes or reads it
+            most:    i64               # bits, of the widest and the narrowest reading
+            least:   i64
+            written: i64               # bits, of the widest writing
+            whole_at: i64              # 1 + the first that reads all 64 bits, but for a mov
+        }
+        # A C function that cstd or cmath declares
+        public CDecl {
+            name:    *u8
+            lib:     reads *u8
+            types:   *u8[8]            # of its parameters, in JP10
+            names:   *u8[8]
+            nparams: i64
+            more:    i64               # ... at the end
+            result:  *u8               # 0 for none
+        }
+        public LearnCall {
+            to:      *LearnWork        # a function of the file
+            decl:    *CDecl            # or one of the C library
+            places:  i64[MOST_ARGS]    # the register of each
+            types:   *u8[MOST_ARGS]    # "" after the ...
+            nargs:   i64
+            nfixed:  i64
+            result_reg: i64            # or NO_PLACE
+            result:  *u8
+            counted_at: i64            # gcc's mov of how many decimals into al, or -1
+        }
+        public LearnWork {
+            file:    *LearnFile
+            func:    *LearnFunc
+            insns:   *LearnInsn        # without gcc's nops
+            ninsns:  i64
+            skip:    *i64              # 2: of the prologue or the epilogue, no line
+            pushed:  i64[8]            # the registers it keeps for its caller
+            npushed: i64
+            lined_up: i64              # gcc's subq $8, %rsp
+            has_result: i64
+            result:  *u8
+            result_reg: i64
+            effects: *LearnEffect
+            calls:   **LearnCall       # 0 for one that nobody declares
+            blocks:  *LearnBlock
+            nblocks: i64
+            block_of: *i64
+            order:   *i64              # the blocks, each after those it is reached from
+            norder:  i64
+            seen:    *u8
+            loops:   *LearnLoop
+            nloops:  i64
+            defs:    *LearnDef
+            ndefs:   i64
+            at:      *i64              # at[32 * i + r]: the def of r that reaches instruction i
+            made:    *i64              # and the one it makes, or -1
+            live:    *u64              # by block: what is read before it is written
+            webs:    *LearnWeb
+            nwebs:   i64
+            web_of:  *i64              # by def
+            refused: i64
+            why:     *u8
+            why_insn: i64              # the instruction it is about, or -1
+        }
+
+data    # What gcc's names mean.  With an instr, instrs knows the rest.
+        gcc_names : GccName[NNAMES] = {
+            { name = "mov", match = SIZED, does = G_INSTR, instr = I_MOV },
+            { name = "movabs", match = WHOLE, does = G_INSTR, instr = I_MOV },
+            { name = "add", match = SIZED, does = G_INSTR, instr = I_ADD },
+            { name = "sub", match = SIZED, does = G_INSTR, instr = I_SUB },
+            { name = "and", match = SIZED, does = G_INSTR, instr = I_AND },
+            { name = "or", match = SIZED, does = G_INSTR, instr = I_OR },
+            { name = "xor", match = SIZED, does = G_INSTR, instr = I_XOR },
+            { name = "cmp", match = SIZED, does = G_INSTR, instr = I_CMP },
+            { name = "test", match = SIZED, does = G_INSTR, instr = I_TEST },
+            { name = "inc", match = SIZED, does = G_INSTR, instr = I_INC },
+            { name = "dec", match = SIZED, does = G_INSTR, instr = I_DEC },
+            { name = "neg", match = SIZED, does = G_INSTR, instr = I_NEG },
+            { name = "not", match = SIZED, does = G_INSTR, instr = I_NOT },
+            { name = "shl", match = SIZED, does = G_INSTR, instr = I_SHL },
+            { name = "shr", match = SIZED, does = G_INSTR, instr = I_SHR },
+            { name = "sar", match = SIZED, does = G_INSTR, instr = I_SAR },
+            { name = "sal", match = SIZED, does = G_INSTR, instr = I_SHL },
+            { name = "rol", match = SIZED, does = G_INSTR, instr = I_ROL },
+            { name = "ror", match = SIZED, does = G_INSTR, instr = I_ROR },
+            { name = "lea", match = SIZED, does = G_INSTR, instr = I_LEA },
+            { name = "imul", match = SIZED, does = G_WIDE, instr = I_IMUL, also_reads = AX_BIT, also_writes = AX_BIT + DX_BIT },
+            { name = "mul", match = SIZED, does = G_WIDE, instr = NO_INSTR, second = S_WRITE, also_reads = AX_BIT, also_writes = AX_BIT + DX_BIT },
+            { name = "idiv", match = SIZED, does = G_WIDE, instr = I_IDIV, also_reads = AX_BIT + DX_BIT, also_writes = AX_BIT + DX_BIT },
+            { name = "div", match = SIZED, does = G_WIDE, instr = I_DIV, also_reads = AX_BIT + DX_BIT, also_writes = AX_BIT + DX_BIT },
+            { name = "push", match = SIZED, does = G_SECOND, instr = NO_INSTR, second = S_READ },
+            { name = "adc", match = WHOLE, does = G_SECOND, instr = NO_INSTR, second = S_BOTH },
+            { name = "sbb", match = WHOLE, does = G_SECOND, instr = NO_INSTR, second = S_BOTH },
+            { name = "cqto", match = WHOLE, does = G_IMPLIED, instr = NO_INSTR, also_reads = AX_BIT, also_writes = DX_BIT },
+            { name = "cltd", match = WHOLE, does = G_IMPLIED, instr = NO_INSTR, also_reads = AX_BIT, also_writes = DX_BIT },
+            { name = "cltq", match = WHOLE, does = G_IMPLIED, instr = NO_INSTR, also_reads = AX_BIT, also_writes = AX_BIT },
+            { name = "call", match = WHOLE, does = G_CALL, instr = NO_INSTR },
+            { name = "ret", match = WHOLE, does = G_RETURN, instr = NO_INSTR },
+            { name = "set", match = START, does = G_SET, instr = NO_INSTR },
+            { name = "pxor", match = WHOLE, does = G_ZERO, instr = NO_INSTR },
+            { name = "xorpd", match = WHOLE, does = G_ZERO, instr = NO_INSTR },
+            { name = "xorps", match = WHOLE, does = G_ZERO, instr = NO_INSTR },
+            { name = "addsd", match = WHOLE, does = G_DECIMAL, instr = I_ADDSD },
+            { name = "subsd", match = WHOLE, does = G_DECIMAL, instr = I_SUBSD },
+            { name = "mulsd", match = WHOLE, does = G_DECIMAL, instr = I_MULSD },
+            { name = "divsd", match = WHOLE, does = G_DECIMAL, instr = I_DIVSD },
+            { name = "sqrtsd", match = WHOLE, does = G_DECIMAL, instr = I_SQRTSD },
+            { name = "addss", match = WHOLE, does = G_DECIMAL, instr = I_ADDSS },
+            { name = "subss", match = WHOLE, does = G_DECIMAL, instr = I_SUBSS },
+            { name = "mulss", match = WHOLE, does = G_DECIMAL, instr = I_MULSS },
+            { name = "divss", match = WHOLE, does = G_DECIMAL, instr = I_DIVSS },
+            { name = "sqrtss", match = WHOLE, does = G_DECIMAL, instr = I_SQRTSS },
+            { name = "minsd", match = WHOLE, does = G_DECIMAL, instr = NO_INSTR, second = S_BOTH },
+            { name = "maxsd", match = WHOLE, does = G_DECIMAL, instr = NO_INSTR, second = S_BOTH },
+            { name = "minss", match = WHOLE, does = G_DECIMAL, instr = NO_INSTR, second = S_BOTH },
+            { name = "maxss", match = WHOLE, does = G_DECIMAL, instr = NO_INSTR, second = S_BOTH },
+            { name = "movsd", match = WHOLE, does = G_DECIMAL, instr = NO_INSTR, second = S_WRITE },
+            { name = "movss", match = WHOLE, does = G_DECIMAL, instr = NO_INSTR, second = S_WRITE },
+            { name = "movapd", match = WHOLE, does = G_DECIMAL, instr = NO_INSTR, second = S_WRITE },
+            { name = "movaps", match = WHOLE, does = G_DECIMAL, instr = NO_INSTR, second = S_WRITE },
+            { name = "ucomisd", match = WHOLE, does = G_DECIMAL, instr = I_UCOMISD },
+            { name = "ucomiss", match = WHOLE, does = G_DECIMAL, instr = I_UCOMISS },
+            { name = "ucomis", match = START, does = G_DECIMAL, instr = NO_INSTR, second = S_READ },
+            { name = "comis", match = START, does = G_DECIMAL, instr = NO_INSTR, second = S_READ },
+            { name = "cvtsi2sd", match = WHOLE, does = G_DECIMAL, instr = I_CVTSI2SD },
+            { name = "cvtsi2ss", match = WHOLE, does = G_DECIMAL, instr = I_CVTSI2SS },
+            { name = "cvtss2sd", match = WHOLE, does = G_DECIMAL, instr = I_CVTSS2SD },
+            { name = "cvtsd2ss", match = WHOLE, does = G_DECIMAL, instr = I_CVTSD2SS },
+            { name = "cvt", match = START, does = G_DECIMAL, instr = NO_INSTR, second = S_WRITE },
+            # The last one: what is not above, such as movslq and cmovg
+            { name = "", match = START, does = G_OTHER, instr = NO_INSTR, second = S_WRITE } }
+        # Where C has the first six parameters that are no decimals: rdi, rsi, rdx, rcx, r8, r9
+        arg_regs : i64[6] = { 5, 4, 3, 2, 8, 9 }
+
+        works    : *LearnWork = 0      # the functions of the file, in its order
+        nworks   : i64 = 0
+        ctypes   : **LearnType = 0    # the C structs the functions use
+        nctypes  : i64 = 0
+        why_type : reads *u8 = ""      # why a type has none in JP10
+        cdecls   : *CDecl = 0
+        ncdecls  : i64 = 0
+        decls_read : i64 = 0
+
+text    # Why a type has none in JP10
+        no_name     = "a struct with no name"
+        word_name   = "a struct whose name is a JP10 word"
+        no_fields   = "a struct whose fields the debugging information does not give"
+        word_field  = "a struct with a field whose name is a JP10 word, or that has none"
+        array_field = "a struct with an array field JP10 has no form for"
+        no_type     = "a type the debugging information does not give"
+        odd_number  = "a whole number of a size JP10 does not have"
+        odd_decimal = "a decimal of a size JP10 does not have (long double)"
+        a_constant  = "a constant"
+        a_struct    = "a struct as a value (a JP10 function takes and gives a pointer to one)"
+        an_array    = "an array variable (it would be on the stack)"
+        no_match    = "a C type JP10 has no match for (a union, an enum or a function)"
+        # and why a function is refused
+        odd_push     = "a push of something other than a register C keeps"
+        odd_pop      = "a pop of something other than a register C keeps"
+        late_push    = "a push in the middle of the function"
+        stack_room   = "room on the stack for variables (jp10 learn does not write them yet)"
+        stack_change = "a change of the stack JP10 does itself"
+        on_stack     = "a variable on the stack (jp10 learn does not write them yet)"
+        last_jump    = "a jump at the end of the function"
+        past_end     = "the code runs past the end of the function"
+        unreached    = "a block of gcc's code that nothing reaches"
+        nothing      = "no instructions"
+        seven        = "more than six parameters"
+        no_value     = "a register read before anything gives it a value"
+        two_ways     = "a loop that is entered in two places, which JP10 cannot write without a label"
+
+functions
+    # A LearnWork for each function with code in the file, in the C's order
+    public learn_works(rdi file0: *LearnFile)
+        returns rax first: *LearnWork
+        changes rcx, rdx, rsi, rdi, r8-r11, works, nworks
+    public learn_count()               # how many they are
+        returns rax count: i64
+        uses    nworks
+    # The blocks, the effects and the values of one.  0: refused
+    public learn_values(rbx work: *LearnWork)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes ctypes, nctypes, why_type, cdecls, ncdecls, decls_read
+        uses    works, nworks, arg_regs, gcc_names, instrs, word_names, word_kinds, jumps, left_out, foreign_jumps
+        asks    readlink
+    # The struct number place of those the functions use, or 0
+    public learn_struct(rdi place: i64)
+        returns rax type: *LearnType
+        uses    ctypes, nctypes
+    # gcc copied register reg into register copy, and the copy is read at instruction
+    # upto.  May that line read reg itself instead?  Not when reg is written on some way
+    # from instruction from on: the names do not show that, as a value changed in place
+    # keeps its name.  A way ends where copy gets another value.
+    public can_move(rbx work: reads *LearnWork, rdi reg: i64, rsi copy: i64, rdx from: i64, rcx upto: i64)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+    sort_works()
+        changes rax, rcx, rdx, rsi, rdi, r8, r9
+        uses    works, nworks
+    first_look(rbx work: *LearnWork)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, ctypes, nctypes, why_type
+        uses    word_names, word_kinds, instrs, jumps, left_out, foreign_jumps
+    copy_insn(rdi insn: reads *LearnInsn, rsi copy: *LearnInsn)
+        changes rax, rcx, rsi, rdi
+    types_of_vars(rbx work: *LearnWork, rdi vars: *LearnVar, rsi count: i64, rdx what: reads *u8)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, ctypes, nctypes, why_type
+        uses    word_names, word_kinds, instrs, jumps, left_out, foreign_jumps
+
+    # ---- small ones
+    refuse(rbx work: *LearnWork, rdi insn: i64, rsi why: *u8)
+        changes rax
+    same_text(rdi one: reads *u8, rsi another: reads *u8)    # 0 when either is 0
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    starts(rdi chars: reads *u8, rsi start: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx
+    bit_of(rdi reg: i64)               # 0 for one that is not followed
+        returns rax mask: u64
+        changes rcx
+    # The number as text
+    written_number(rdi number: i64)
+        returns rax made: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    insn_of(rbx work: reads *LearnWork, rdi i: i64)
+        returns rax insn: *LearnInsn
+        changes r11
+    learn_block(rbx work: reads *LearnWork, rdi block_number: i64)
+        returns rax block: *LearnBlock
+        changes r11
+    goes_to(rbx work: reads *LearnWork, rdi block_number: i64, rsi way: i64)    # way 0: a jump taken
+        returns rax next: i64
+        changes r11
+    gcc_name(rdi name: reads *u8)
+        returns rax found: reads *GccName
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    gcc_names
+    # The second operand of a name: S_
+    second_of(rdi entry: reads *GccName)
+        returns rax second: i64
+        uses    instrs
+        changes r11
+    is_nop(rdi insn: *LearnInsn)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+    # ---- types
+    find_ctype(rdi name: reads *u8)
+        returns rax type: *LearnType
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    ctypes, nctypes
+    is_taken(rdi name: reads *u8)      # a JP10 word, or no name at all
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names, word_kinds, instrs, jumps, left_out, foreign_jumps
+    # A struct a function uses.  All its fields must have JP10 types.  0, and why_type
+    use_struct(rdi type: *LearnType, rsi depth: i64)
+        returns rax name: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11, ctypes, nctypes, why_type
+        uses    word_names, word_kinds, instrs, jumps, left_out, foreign_jumps
+    # The JP10 type of a C type, or 0, and why_type
+    type_of(rdi type: *LearnType, rsi depth: i64)
+        returns rax made: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11, ctypes, nctypes, why_type
+        uses    word_names, word_kinds, instrs, jumps, left_out, foreign_jumps
+    cut_type(rdi type: *LearnType)     # the same, "" for none, and not too long
+        returns rax made: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11, ctypes, nctypes, why_type
+        uses    word_names, word_kinds, instrs, jumps, left_out, foreign_jumps
+    bits_of_type(rdi type: reads *u8)
+        returns rax bits: i64
+        changes rcx, rdx, r8
+    holds_decimal(rdi type: *LearnType)
+        returns rax yes: i64
+        changes rcx, rdx, rdi
+    result_place(rdi func: *LearnFunc)      # NO_PLACE when it gives nothing
+        returns rax reg: i64
+        changes rcx, rdx, rdi, r8
+    param_place(rdi func: *LearnFunc, rsi param: i64)
+        returns rax reg: i64
+        changes rcx, rdx, rdi, r8-r11
+        uses    arg_regs
+
+    # ---- the C library
+    place_of(rdi chars: reads *u8, rsi words: reads *u8)    # or -1
+        returns rcx place: i64
+        changes rax, rdx, rsi, rdi
+    trimmed(rdi first: *u8)
+        returns rax chars: *u8
+        changes rcx, rdx
+    read_decl(rdi line: *u8, rsi lib: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, cdecls, ncdecls
+    read_decls(rdi lib: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, cdecls, ncdecls
+        asks    readlink
+    find_cdecl(rdi name: reads *u8)     # or 0
+        returns rax found: *CDecl
+        changes rcx, rdx, rsi, rdi, r8-r11, cdecls, ncdecls, decls_read
+        asks    readlink
+    find_work(rdi name: reads *u8)     # or 0
+        returns rax found: *LearnWork
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    works, nworks
+
+    # ---- a call
+    # The bytes of a text in the constants, or 0: refused
+    section_text(rbx work: *LearnWork, rdi insn: i64, rsi symbol: reads *u8, rdx offset: i64)
+        returns rax bytes: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # The kinds of what a printf format asks for: i a whole number or a pointer, f a
+    # decimal.  0 for a format this cannot read
+    format_kinds(rdi format: reads *u8)
+        returns rax kinds: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # The instruction that last wrote reg before instruction i, in its block, or -1
+    writer_before(rbx work: *LearnWork, rdi i: i64, rsi reg: i64)
+        returns rax found: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    gcc_names
+    # "a call to NAME" and words
+    refuse_call(rbx work: *LearnWork, rdi insn: i64, rsi call0: *LearnCall, rdx words: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    # An instruction that moves a number: movl $1, %edi
+    moves_number(rdi insn: *LearnInsn)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        uses    gcc_names
+    add_arg(rbx work: *LearnWork, rdi call0: *LearnCall, rsi type: *u8, rdx decimal: i64, rcx i: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    arg_regs
+    read_format(rbx work: *LearnWork, rdi call0: *LearnCall, rsi i: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    arg_regs, gcc_names
+    read_call(rbx work: *LearnWork, rdi i: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes ctypes, nctypes, why_type, cdecls, ncdecls, decls_read
+        uses    works, nworks, arg_regs, word_names, word_kinds, instrs, jumps, left_out, foreign_jumps, gcc_names
+        asks    readlink
+
+    # ---- the blocks
+    refuse_as(rbx work: *LearnWork, rdi insn: i64, rsi why: reads *u8)    # why from text
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    on_stack_pointer(rdi insn: *LearnInsn, rsi instr: i64)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    gcc_names
+    add_from(rbx work: *LearnWork, rdi block_number: i64, rsi way: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    prologue(rbx work: *LearnWork)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    gcc_names
+    insn_at(rbx work: reads *LearnWork, rdi at: u64)
+        returns rax i: i64
+        changes rcx
+    make_blocks(rbx work: *LearnWork)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    end_block(rbx work: *LearnWork, rdi block_number: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    walk_blocks(rbx work: *LearnWork, rdi block_number: i64)
+        changes rax, rcx, rdx, rsi, rdi, r11
+    order_blocks(rbx work: *LearnWork)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    is_above(rbx work: reads *LearnWork, rdi upper: i64, rsi lower: i64)
+        returns rax yes: i64
+        changes rcx, rsi, r11
+    way_out(rbx work: reads *LearnWork, rdi block_number: i64, rsi depth: i64)
+        returns rax lines: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    gcc_names
+    new_loop(rbx work: *LearnWork, rdi head: i64)    # or the one that has it
+        returns rax found: *LearnLoop
+        changes rcx, rdx, rsi, rdi, r8-r11
+    fill_loop(rbx work: *LearnWork, rdi loop0: *LearnLoop, rsi block_number: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    # The smallest loop with the block in it, but for the loop skipped; or -1
+    smallest_loop(rbx work: reads *LearnWork, rdi block_number: i64, rsi skipped: i64)
+        returns rax best: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    find_loops(rbx work: *LearnWork)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    gcc_names
+
+    # ---- what an instruction reads and writes
+    add_width(rdi effect: *LearnEffect, rsi reg: i64, rdx bits: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    # The registers of an operand: itself, or those of its address
+    regs_of(rdi operand: *LearnOp)
+        returns rax mask: u64
+        changes rcx, rdx, rdi, r8
+    call_effect(rbx work: *LearnWork, rdi effect: *LearnEffect, rsi i: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    arg_regs
+    operand_widths(rdi effect: *LearnEffect, rsi insn: *LearnInsn, rdx entry: reads *GccName)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    instrs
+    # The one place that knows what an instruction reads: each register, and how many of
+    # its bits.  Into work.effects.  0: refused
+    reads_of(rbx work: *LearnWork, rdi i: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes ctypes, nctypes, why_type, cdecls, ncdecls, decls_read
+        uses    works, nworks, arg_regs, gcc_names, instrs, word_names, word_kinds, jumps, left_out, foreign_jumps
+        asks    readlink
+
+    # ---- the values
+    is_there(rdi var: reads *LearnVar, rsi reg: i64, rdx at: u64)
+        returns rax yes: i64
+        changes rcx, r8
+    byte_before(rdi here: reads *u8, rsi first: reads *u8)
+        returns rax letter: u8
+        changes rsi
+    word_letter(rdi letter: u8)
+        returns rax yes: i64
+    line_assigns(rdi file0: reads *LearnFile, rsi line: i64, rdx name: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    var_of(rbx work: reads *LearnWork, rdi place: i64)    # the parameters first; or 0
+        returns rax var: *LearnVar
+        changes rcx, rdi, r11
+    # The C's variable in register reg at an address.  When there are two, the one that
+    # line gives a value to; else the one in no other register there; else the first
+    name_at(rbx work: reads *LearnWork, rdi reg: i64, rsi at: u64, rdx line: i64)
+        returns rax name: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    find_live(rbx work: *LearnWork)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    first_def(rbx work: reads *LearnWork, rdi def: i64)
+        returns rax root: i64
+        changes rcx, rdx, rsi, r11
+    join_defs(rbx work: reads *LearnWork, rdi one: i64, rsi another: i64)    # 1: they were two
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r11
+    new_def(rbx work: *LearnWork, rdi reg: i64, rsi insn: i64, rdx by: i64)
+        returns rax place: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # The C's variable leaves the register with a decimal instruction that reads and
+    # writes it, and what is written has no name: a new value
+    name_ends(rbx work: reads *LearnWork, rdi i: i64, rsi reg: i64, rdx name: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    make_defs(rbx work: *LearnWork)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    arg_regs
+    # now has the def of each register before instruction i, and then after it.  A value read
+    # and written as one stays one.  1: something is new
+    pass_insn(rbx work: *LearnWork, rdi i: i64, rsi now: *i64)
+        returns rax again: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # From the end of a block to one it goes to, whose row of starts to is.  1: something is new
+    pass_on(rbx work: *LearnWork, rdi next: i64, rsi now: *i64, rdx to: *i64)
+        returns rax again: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    follow_values(rbx work: *LearnWork)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+
+    # ---- the webs
+    web_at(rbx work: reads *LearnWork, rdi def: i64)
+        returns rax web: *LearnWeb
+        changes rdi, r11
+    note_width(rdi web: *LearnWeb, rsi bits: i64, rdx i: i64, rcx copies: i64)
+        changes rax
+    web_widths(rbx work: *LearnWork, rdi i: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    gcc_names
+    make_webs(rbx work: *LearnWork)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    arg_regs, gcc_names
+
+code
+# ---------------------------------------------------------------------
+# Small ones
+# ---------------------------------------------------------------------
+
+function learn_count {
+    mov nworks, count
+}
+
+function learn_struct {
+    regs  rax type_list : **LearnType
+
+    mov 0, type
+    if place >= 0 && place < nctypes {
+        mov ctypes, type_list
+        mov type_list[place], type
+    }
+}
+
+function refuse {
+    if work.refused = 0 {
+        mov 1, work.refused
+        mov insn, work.why_insn
+        mov why, work.why
+    }
+}
+
+function same_text {
+    regs  rcx order : i64
+
+    if one = 0 || another = 0 {
+        mov 0, yes
+        return
+    }
+    mov str_compare(one, another), order
+    mov 0, yes
+    if order = 0 { mov 1, yes }
+}
+
+function starts {
+    regs  rcx i      : i64
+          rdx letter : u8
+
+    mov 0, i
+    mov 0, yes
+    loop {
+        mov start[i], letter
+        if letter = 0 { break }
+        cmp letter, chars[i]
+        je { return }
+        inc i
+    }
+    mov 1, yes
+}
+
+function bit_of {
+    mov 0, mask
+    if reg >= 0 && reg < LEARN_REGS {
+        mov 1, mask
+        shl reg, mask
+    }
+}
+
+function written_number {
+    regs  rbx kept : i64
+          rdi buffer    : *StrBuf
+          rsi digits    : i64
+          rax status   : i64
+    stack text0 : StrBuf
+
+    preserve rbx {
+        mov number, kept
+        lea text0, buffer
+        mov strbuf_init(buffer), status
+        if status != 0 { call out_of_memory() }
+        lea text0, buffer
+        mov kept, digits
+        mov strbuf_add_i64(buffer, digits), status
+        if status != 0 { call out_of_memory() }
+        mov text0.p, made
+    }
+}
+
+function insn_of {
+    mov work.insns, insn
+    lea insn[i], insn
+}
+
+function learn_block {
+    mov work.blocks, block
+    lea block[block_number], block
+}
+
+function goes_to {
+    regs  rax block : *LearnBlock
+
+    mov learn_block(work, block_number), block
+    if way = 0 {
+        mov block.taken, next
+    } else {
+        mov block.fall, next
+    }
+}
+
+function gcc_name {
+    regs  rbx its    : reads *u8
+          r12 entry  : reads *GccName
+          r13 size   : i64
+          rax length : i64
+          rax order  : i32
+          rcx letter : u8
+          rdi first  : reads *u8
+          rsi word   : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov name, its
+        lea gcc_names, entry
+        loop {
+            mov entry.name, first
+            mov str_length(first), length
+            mov length, size
+            mov entry.name, word
+            mov its, first
+            if starts(first, word) = 1 {
+                if entry.match = START { break }
+                mov its[size], letter
+                if letter = 0 { break }
+                if entry.match = SIZED && (letter = 'b' || letter = 'w' || letter = 'l' || letter = 'q') && its[size + 1] = 0 { break }
+            }
+            add sizeof(GccName), entry
+        }
+        mov entry, found
+    }
+}
+
+function second_of {
+    regs  rax place : i64
+
+    if entry.instr = NO_INSTR {
+        mov entry.second, second
+    } else {
+        mov entry.instr, place
+        mov instrs[place].second, second
+    }
+}
+
+# nopw and friends, and xchg %ax, %ax
+function is_nop {
+    regs  rbx its   : *LearnInsn
+          r12 op    : *LearnOp
+          rdi words : reads *u8
+
+    preserve rbx, r12 {
+        mov insn, its
+        mov its.name, words
+        if starts(words, "nop") = 1 {
+            mov 1, yes
+            return
+        }
+        mov its.name, words
+        if same_text(words, "xchg") = 0 {
+            mov 0, yes
+            return
+        }
+        mov its.ops, op
+        mov 0, yes
+        if its.nops = 2 && op[0].kind = OP_REG && op[1].kind = OP_REG && op[0].reg = AX && op[1].reg = AX && op[0].bits = 16 { mov 1, yes }
+    }
+}
+
+# ---------------------------------------------------------------------
+# Types
+# ---------------------------------------------------------------------
+
+function find_ctype {
+    regs  rbx its   : reads *u8
+          r12 i     : i64
+          rax list  : **LearnType
+          rax one   : *LearnType
+          rdi words : reads *u8
+          rsi wanted : reads *u8
+
+    preserve rbx, r12 {
+        mov name, its
+        mov 0, i
+        loop {
+            cmp nctypes, i
+            jge break
+            mov ctypes, list
+            mov list[i], one
+            mov one.name, words
+            mov its, wanted
+            if same_text(words, wanted) = 1 {
+                mov ctypes, list
+                mov list[i], type
+                return
+            }
+            inc i
+        }
+        mov 0, type
+    }
+}
+
+function is_taken {
+    if name = 0 {
+        mov 1, yes
+        return
+    }
+    mov is_reserved(name), yes
+}
+
+function use_struct {
+    regs  rbx its     : *LearnType
+          r12 mine    : i64            # its place in the list
+          r13 left    : i64
+          r14 member  : *LearnMember
+          r15 deeper  : i64
+          rbp inner   : *LearnType
+          rax list    : **LearnType
+          rax stripped : *LearnType
+          rax grown   : *u8
+          rcx yes     : i64
+          rcx names   : reads *u8
+          rdi words   : reads *u8
+          rdi items   : *u8
+          rdi one     : *LearnType
+          rsi count   : i64
+          rsi more    : i64
+
+    preserve rbx, r12-r15, rbp {
+        mov type, its
+        mov depth, deeper
+        inc deeper
+        mov its.name, names
+        if names = 0 {
+            lea no_name, names
+            mov names, why_type
+            mov 0, name
+            return
+        }
+        if names[0] = 0 {
+            lea no_name, names
+            mov names, why_type
+            mov 0, name
+            return
+        }
+        mov its.name, words
+        if find_ctype(words) != 0 {
+            mov its.name, name
+            return
+        }
+        mov its.name, words
+        if is_taken(words) = 1 {
+            lea word_name, names
+            mov names, why_type
+            mov 0, name
+            return
+        }
+        if its.nmembers = 0 {
+            lea no_fields, names
+            mov names, why_type
+            mov 0, name
+            return
+        }
+        # Listed before its fields are looked at: a struct may point to itself.  If a field is
+        # refused it goes again, and so does every struct its fields brought in after it: one
+        # of them may point back to it.
+        mov nctypes, mine
+        mov ctypes as *u8, items
+        mov nctypes, count
+        mov one_more(items, count, 8), grown
+        mov grown as **LearnType, list
+        mov list, ctypes
+        mov its, list[mine]
+        inc nctypes
+        mov its.nmembers, left
+        mov its.members, member
+        loop {
+            cmp 0, left
+            jle break
+            mov member.name, words
+            if is_taken(words) = 1 {
+                mov mine, nctypes
+                lea word_field, names
+                mov names, why_type
+                mov 0, name
+                return
+            }
+            mov member.type, one
+            mov learn_strip(one), stripped
+            mov stripped, inner
+            mov deeper, more
+            mov 0, name
+            if inner != 0 && inner.kind = LT_ARRAY {
+                mov inner.target, one
+                mov learn_strip(one), stripped
+                mov stripped, one
+                mov 0, yes
+                if stripped != 0 && inner.count > 0 && (one.kind = LT_INT || one.kind = LT_CHAR || one.kind = LT_FLOAT) { mov 1, yes }
+                if yes = 1 { mov type_of(one, more), name } else { mov 0, name }
+                if name = 0 {
+                    lea array_field, names
+                    mov names, why_type
+                }
+            } else if inner != 0 && inner.kind = LT_STRUCT {
+                mov inner, one
+                mov use_struct(one, more), name
+            } else {
+                mov inner, one
+                mov type_of(one, more), name
+            }
+            if name = 0 {
+                mov mine, nctypes
+                return
+            }
+            add sizeof(LearnMember), member
+            dec left
+        }
+        mov its.name, name
+    }
+}
+
+function type_of {
+    regs  rbx its   : *LearnType
+          r12 deeper : i64
+          r13 reads_only : i64
+          rax bare  : *LearnType
+          rax inner : *u8
+          rax size  : i64
+          rcx words : reads *u8
+          rdi one   : *LearnType
+          rdi number : i64
+          rdi first : reads *u8
+          rsi more  : i64
+          rsi rest  : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov depth, deeper
+        inc deeper
+        mov learn_strip(type), bare
+        mov bare, its
+        if its = 0 || deeper > MOST_DEPTH {
+            lea no_type, words
+            mov words, why_type
+            mov 0, made
+            return
+        }
+        if its.kind = LT_INT {
+            mov its.size, size
+            if size != 1 && size != 2 && size != 4 && size != 8 {
+                lea odd_number, words
+                mov words, why_type
+                mov 0, made
+                return
+            }
+            mov size, number
+            shl 3, number
+            mov written_number(number), inner
+            mov inner, rest
+            if its.is_signed != 0 {
+                mov joined("i", rest, "", "", ""), made
+            } else {
+                mov joined("u", rest, "", "", ""), made
+            }
+            return
+        }
+        if its.kind = LT_CHAR {
+            # Text is u8 in JP10; only "signed char" is i8
+            mov its.name, first
+            if same_text(first, "signed char") = 1 {
+                mov joined("i8", "", "", "", ""), made
+            } else {
+                mov joined("u8", "", "", "", ""), made
+            }
+            return
+        }
+        if its.kind = LT_BOOL {
+            mov joined("u8", "", "", "", ""), made
+            return
+        }
+        if its.kind = LT_POINTER {
+            mov its.target, one
+            if one = 0 {
+                mov joined("*u8", "", "", "", ""), made    # void *
+                return
+            }
+            mov 0, reads_only
+            mov learn_strip(one), bare
+            mov bare, one
+            if bare != 0 && one.kind = LT_CONST {
+                mov 1, reads_only
+                mov one.target, one
+                if one = 0 {
+                    mov joined("reads *u8", "", "", "", ""), made
+                    return
+                }
+            }
+            mov learn_strip(one), bare
+            mov bare, one
+            mov deeper, more
+            if bare != 0 && one.kind = LT_STRUCT {
+                mov use_struct(one, more), inner
+            } else {
+                mov type_of(one, more), inner
+            }
+            if inner = 0 {
+                mov 0, made
+                return
+            }
+            mov inner, rest
+            if reads_only = 1 {
+                mov joined("reads *", rest, "", "", ""), made
+            } else {
+                mov joined("*", rest, "", "", ""), made
+            }
+            return
+        }
+        if its.kind = LT_FLOAT {
+            mov its.size, number
+            if number != 4 && number != 8 {
+                lea odd_decimal, words
+                mov words, why_type
+                mov 0, made
+                return
+            }
+            if number = 4 {
+                mov joined("f32", "", "", "", ""), made
+            } else {
+                mov joined("f64", "", "", "", ""), made
+            }
+            return
+        }
+        if its.kind = LT_CONST {
+            mov its.target, one
+            mov deeper, more
+            mov type_of(one, more), made
+            return
+        }
+        lea no_match, words
+        if its.kind = LT_STRUCT { lea a_struct, words }
+        if its.kind = LT_ARRAY { lea an_array, words }
+        mov words, why_type
+        mov 0, made
+    }
+}
+
+function cut_type {
+    regs  rax size  : i64
+          rbx whole : *u8
+          rdi first : reads *u8
+          rsi length : i64
+
+    preserve rbx {
+        mov type_of(type, 0), whole
+        if whole = 0 {
+            mov zero_room(1), made
+            return
+        }
+        mov whole, first
+        mov str_length(first), size
+        if size > MOST_TYPE { mov 0, whole[MOST_TYPE] }
+        mov whole, made
+    }
+}
+
+function bits_of_type {
+    regs  rcx letter : u8
+          rdx place  : i64
+          r8  digit  : i64
+
+    mov 64, bits
+    if type[0] = '*' { return }
+    if type[0] = 'r' && type[1] = 'e' { return }    # reads
+    mov 0, bits
+    if type[0] = 0 { return }
+    mov 1, place
+    loop {
+        mov type[place], letter
+        if letter < '0' || letter > '9' { break }
+        imul 10, bits
+        sub '0', letter
+        mov letter, digit
+        add digit, bits
+        inc place
+    }
+}
+
+function holds_decimal {
+    regs  rdx left : i64
+          rax bare : *LearnType
+
+    mov MOST_DEPTH, left
+    loop {
+        mov learn_strip(type), bare
+        if bare = 0 { break }
+        if bare.kind != LT_CONST { break }
+        mov bare.target, type
+        dec left
+    } jnz
+    mov bare, type
+    mov 0, yes
+    if type = 0 { return }
+    if type.kind = LT_FLOAT { mov 1, yes }
+}
+
+function result_place {
+    regs  r8  its  : *LearnFunc
+          rax bare : *LearnType
+          rax yes  : i64
+          rdi type : *LearnType
+
+    mov func, its
+    mov its.type, type
+    mov learn_strip(type), bare
+    mov bare, type
+    mov NO_PLACE, reg
+    if type = 0 { return }
+    if type.kind = LT_VOID { return }
+    mov its.type, type
+    mov holds_decimal(type), yes
+    if yes = 1 { mov FIRST_XMM, reg } else { mov AX, reg }
+}
+
+# Whole numbers and pointers in rdi, rsi ..., decimals in xmm0, xmm1 ...
+function param_place {
+    regs  r8  var      : *LearnVar
+          r9  left     : i64
+          r10 whole    : i64
+          r11 decimals : i64
+          rax yes      : i64
+          rdi type     : *LearnType
+
+    mov func.params, var
+    mov param, left
+    mov 0, whole
+    mov 0, decimals
+    loop {
+        mov var.type, type
+        mov holds_decimal(type), yes
+        cmp 0, left
+        jle break
+        if yes = 1 { inc decimals } else { inc whole }
+        add sizeof(LearnVar), var
+        dec left
+    }
+    if yes = 1 {
+        mov NO_PLACE, reg
+        if decimals < 8 {
+            mov decimals, reg
+            add FIRST_XMM, reg
+        }
+    } else {
+        mov NO_PLACE, reg
+        if whole < 6 { mov arg_regs[whole], reg }
+    }
+}
+
+# ---------------------------------------------------------------------
+# The C library: what cstd and cmath declare
+# ---------------------------------------------------------------------
+
+# Without the blanks at both ends
+function trimmed {
+    regs  rcx last   : i64
+          rdx letter : u8
+
+    mov first, chars
+    loop {
+        mov chars[0], letter
+        if letter != ' ' && letter != '\t' { break }
+        add 1, chars
+    }
+    mov 0, last
+    loop {
+        cmp 0, chars[last]
+        je break
+        inc last
+    }
+    loop {
+        cmp 0, last
+        jle break
+        mov chars[last - 1], letter
+        if letter != ' ' && letter != '\t' && letter != '\n' { break }
+        dec last
+        mov 0, chars[last]
+    }
+}
+
+# A line "public c NAME(ARG: TYPE, ...) returns TYPE   # ..." as one more in cdecls
+function read_decl {
+    regs  rbx decl   : *CDecl
+          r12 here   : *u8
+          r13 close  : *u8
+          r14 from   : reads *u8
+          r15 comma  : *u8
+          rbp words  : *u8
+          rax found  : reads *u8
+          rax grown  : *u8
+          rax order  : i64
+          rcx j      : i64
+          rdi first  : reads *u8
+          rdi room   : *u8
+          rsi part   : reads *u8
+          rsi count  : i64
+          rsi length : i64
+
+    preserve rbx, r12-r15, rbp {
+        mov lib, from
+        mov line, words
+        if words[0] = '#' { return }
+        mov words, first
+        mov place_of(first, "public c "), j
+        if j < 0 { return }
+        lea words[j + 9], here
+        mov here, first
+        mov place_of(first, "("), j
+        if j < 0 { return }
+        lea here[j], words             # the (
+        lea words[1], first
+        mov place_of(first, ")"), j
+        if j < 0 { return }
+        lea words[j + 1], close
+        mov ncdecls, count
+        mov cdecls as *u8, room
+        mov one_more(room, count, sizeof(CDecl)), grown
+        mov grown as *CDecl, decl
+        mov decl, cdecls
+        mov ncdecls, j
+        lea decl[j], decl
+        inc ncdecls
+        mov 0, words[0]
+        mov here, first
+        mov joined(first, "", "", "", ""), grown
+        mov grown, decl.name
+        mov from, decl.lib
+        mov 0, close[0]
+        lea words[1], here
+        loop {
+            mov here, room
+            mov trimmed(room), grown
+            if grown[0] = 0 || decl.nparams >= 8 { break }
+            mov here, first
+            mov place_of(first, ","), j
+            mov 0, comma
+            if j >= 0 {
+                lea here[j], comma
+                mov 0, comma[0]
+            }
+            mov here, room
+            mov trimmed(room), grown
+            mov grown, first
+            if same_text(first, "...") = 1 {
+                mov 1, decl.more
+                break
+            }
+            mov here, first
+            mov place_of(first, ":"), j
+            if j < 0 { break }
+            mov 0, here[j]
+            lea here[j + 1], words
+            mov here, room
+            mov trimmed(room), grown
+            mov grown, first
+            mov joined(first, "", "", "", ""), grown
+            mov decl.nparams, j
+            mov grown, decl.names[j]
+            mov words, room
+            mov trimmed(room), grown
+            mov grown, first
+            mov joined(first, "", "", "", ""), grown
+            mov decl.nparams, j
+            mov grown, decl.types[j]
+            inc decl.nparams
+            if comma = 0 { break }
+            lea comma[1], here
+        }
+        lea close[1], here
+        mov here, first
+        mov place_of(first, "returns "), j
+        if j < 0 { return }
+        lea here[j + 8], here
+        mov here, first
+        mov place_of(first, "#"), j
+        if j >= 0 { mov 0, here[j] }
+        mov here, room
+        mov trimmed(room), grown
+        mov grown, first
+        mov joined(first, "", "", "", ""), grown
+        mov grown, decl.result
+        mov grown, first
+        if same_text(first, "never") = 1 { mov 0, decl.result }
+    }
+}
+
+function place_of {
+    regs  r12 from : reads *u8
+          r13 i    : i64
+          rdi here : reads *u8
+          rsi word : reads *u8
+          rbx its  : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov chars, from
+        mov words, its
+        mov 0, i
+        loop {
+            lea from[i], here
+            mov its, word
+            if starts(here, word) = 1 { break }
+            if from[i] = 0 {
+                mov -1, place
+                return
+            }
+            inc i
+        }
+        mov i, place
+    }
+}
+
+# Without the file nothing is declared, and each call of its functions is refused
+function read_decls {
+    regs  rbx its    : reads *u8
+          r12 here   : *u8
+          r13 next   : *u8
+          rax folder : reads *u8
+          rax path   : *u8
+          rax status : i64
+          rdi first  : reads *u8
+          rdi line   : *u8
+          rsi out    : **u8
+          rsi rest   : reads *u8
+          rdx size_at : *i64
+    stack bytes : *u8
+          size  : i64
+
+    preserve rbx, r12, r13 {
+        mov lib, its
+        call find_lib()
+        mov lib_dir(), folder
+        mov folder, first
+        mov its, rest
+        mov joined(first, rest, ".j10", "", ""), path
+        mov path, first
+        lea bytes, out
+        lea size, size_at
+        mov file_read_all(first, out, size_at), status
+        if status != 0 { return }
+        mov bytes, here
+        loop {
+            cmp 0, here[0]
+            je break
+            mov here, next
+            loop {
+                if next[0] = 0 || next[0] = '\n' { break }
+                add 1, next
+            }
+            if next[0] = '\n' {
+                mov 0, next[0]
+                add 1, next
+            }
+            mov here, line
+            mov its, rest
+            call read_decl(line, rest)
+            mov next, here
+        }
+    }
+}
+
+function find_cdecl {
+    regs  rbx its   : reads *u8
+          r12 decl  : *CDecl
+          r13 left  : i64
+          rdi words : reads *u8
+          rsi wanted : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov name, its
+        if decls_read = 0 {
+            mov 1, decls_read
+            call read_decls("cstd")
+            call read_decls("cmath")
+        }
+        mov cdecls, decl
+        mov ncdecls, left
+        loop {
+            cmp 0, left
+            jle break
+            mov decl.name, words
+            mov its, wanted
+            if same_text(words, wanted) = 1 {
+                mov decl, found
+                return
+            }
+            add sizeof(CDecl), decl
+            dec left
+        }
+        mov 0, found
+    }
+}
+
+function find_work {
+    regs  rbx its   : reads *u8
+          r12 one   : *LearnWork
+          r13 left  : i64
+          rax func  : *LearnFunc
+          rdi words : reads *u8
+          rsi wanted : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov name, its
+        mov works, one
+        mov nworks, left
+        loop {
+            cmp 0, left
+            jle break
+            mov one.func, func
+            mov func.name, words
+            mov its, wanted
+            if same_text(words, wanted) = 1 {
+                mov one, found
+                return
+            }
+            add sizeof(LearnWork), one
+            dec left
+        }
+        mov 0, found
+    }
+}
+
+# ---------------------------------------------------------------------
+# A call: its arguments, in C's order
+# ---------------------------------------------------------------------
+
+function section_text {
+    regs  r12 its     : i64            # the instruction
+          r13 wanted  : reads *u8
+          r14 from    : i64
+          r15 section : *LearnSection
+          rbp left    : i64
+          rax said    : *u8
+          rcx all     : *u8
+          rdx letter  : u8
+          r8  i       : i64
+          rsi length  : i64
+          rsi why     : *u8
+          rsi rest    : reads *u8
+          rdi file0   : *LearnFile
+          rdi words   : reads *u8
+          rdi number  : i64
+          rdi first   : reads *u8
+          rdi at_insn : i64
+
+    preserve r12-r15, rbp {
+        mov insn, its
+        mov symbol, wanted
+        mov offset, from
+        mov work.file, file0
+        mov file0.sections, section
+        mov file0.nsections, left
+        loop {
+            cmp 0, left
+            jle break
+            mov section.name, words
+            mov wanted, rest
+            if same_text(words, rest) = 1 {
+                if from < 0 || from >= section.size { break }
+                mov section.bytes, all
+                mov from, i
+                loop {
+                    cmp section.size, i
+                    jge break
+                    mov all[i], letter
+                    if letter = 0 {
+                        lea all[from], first
+                        sub from, i
+                        mov i, length
+                        mov piece(first, length), bytes
+                        return
+                    }
+                    if (letter < 32 && letter != '\n' && letter != '\t' && letter != '\r') || letter = 127 {
+                        mov letter, number
+                        mov written_number(number), said
+                        mov said, rest
+                        mov joined("a text with the byte ", rest, " in it, which JP10 has no escape for", "", ""), said
+                        mov said, why
+                        mov its, at_insn
+                        call refuse(work, at_insn, why)
+                        mov 0, bytes
+                        return
+                    }
+                    inc i
+                }
+                break
+            }
+            add sizeof(LearnSection), section
+            dec left
+        }
+        mov wanted, rest
+        if rest = 0 { lea a_constant, rest }
+        mov joined("the address of ", rest, ", which is not a text in the file (globals come later)", "", ""), said
+        mov said, why
+        mov its, at_insn
+        call refuse(work, at_insn, why)
+        mov 0, bytes
+    }
+}
+
+function format_kinds {
+    regs  rbx here   : reads *u8
+          r12 to     : *u8
+          r13 count  : i64
+          rax yes    : i64
+          rax length : i64
+          rdi letter : u8
+          rdi room   : i64
+
+    preserve rbx, r12, r13 {
+        mov format, here
+        mov str_length(format), length
+        mov length, room
+        inc room
+        mov zero_room(room), kinds
+        mov kinds, to
+        mov 0, count
+        loop {
+            mov here[0], letter
+            if letter = 0 { break }
+            add 1, here
+            if letter != '%' { continue }
+            mov here[0], letter
+            if letter = '%' {
+                add 1, here
+                continue
+            }
+            loop {                     # the flags
+                mov here[0], letter
+                if letter != '-' && letter != '+' && letter != ' ' && letter != '#' && letter != '0' && letter != 39 { break }
+                add 1, here
+            }
+            if letter = '*' {
+                mov 'i', to[count]
+                inc count
+                add 1, here
+            }
+            loop {
+                mov here[0], letter
+                if letter < '0' || letter > '9' { break }
+                add 1, here
+            }
+            if letter = '.' {
+                add 1, here
+                if here[0] = '*' {
+                    mov 'i', to[count]
+                    inc count
+                    add 1, here
+                }
+                loop {
+                    mov here[0], letter
+                    if letter < '0' || letter > '9' { break }
+                    add 1, here
+                }
+            }
+            loop {                     # the size
+                mov here[0], letter
+                if letter != 'h' && letter != 'l' && letter != 'L' && letter != 'q' && letter != 'j' && letter != 'z' && letter != 't' { break }
+                add 1, here
+            }
+            if letter = 'd' || letter = 'i' || letter = 'o' || letter = 'u' || letter = 'x' || letter = 'X' || letter = 'c' || letter = 's' || letter = 'p' || letter = 'n' {
+                mov 'i', to[count]
+            } else if letter = 'f' || letter = 'F' || letter = 'e' || letter = 'E' || letter = 'g' || letter = 'G' || letter = 'a' || letter = 'A' {
+                mov 'f', to[count]
+            } else {
+                mov 0, kinds
+                return
+            }
+            inc count
+            add 1, here
+        }
+        mov to, kinds
+    }
+}
+
+function writer_before {
+    regs  r12 j      : i64
+          r13 its    : i64             # the register
+          r14 block  : i64
+          r15 insn   : *LearnInsn
+          rax all    : *i64
+          rax one    : *LearnInsn
+          rax entry  : reads *GccName
+          rcx op     : *LearnOp
+          rdx last   : i64
+          rdi words  : reads *u8
+
+    preserve r12-r15 {
+        mov i, j
+        mov reg, its
+        mov work.block_of, all
+        mov all[j], block
+        loop {
+            dec j
+            cmp 0, j
+            jl break
+            mov work.block_of, all
+            cmp block, all[j]
+            jne break
+            mov insn_of(work, j), one
+            mov one, insn
+            mov insn.name, words
+            if same_text(words, "call") = 1 { break }
+            mov insn.nops, last
+            if last = 0 { continue }
+            dec last
+            mov insn.ops, op
+            lea op[last], op
+            if op.kind != OP_REG { continue }
+            cmp its, op.reg
+            jne continue
+            mov insn.name, words
+            mov gcc_name(words), entry
+            if entry.instr = I_CMP || entry.instr = I_TEST { continue }
+            mov j, found
+            return
+        }
+        mov -1, found
+    }
+}
+
+# One argument more, in the next register for its kind.  0: refused, there is none
+function add_arg {
+    regs  r12 its   : *LearnCall
+          r13 text0 : *u8
+          r14 where : i64              # the instruction
+          rcx j     : i64
+          r10 whole : i64
+          r8  decimals : i64
+          r9  reg   : i64
+          rdi insn  : i64
+          rsi call1 : *LearnCall
+
+    preserve r12-r14 {
+        mov call0, its
+        mov type, text0
+        mov i, where
+        mov 0, j
+        mov 0, whole
+        mov 0, decimals
+        loop {
+            cmp its.nargs, j
+            jge break
+            if its.places[j] >= FIRST_XMM { inc decimals } else { inc whole }
+            inc j
+        }
+        mov NO_PLACE, reg
+        if decimal = 1 {
+            if decimals < 8 {
+                mov decimals, reg
+                add FIRST_XMM, reg
+            }
+        } else {
+            if whole < 6 { mov arg_regs[whole], reg }
+        }
+        if reg = NO_PLACE {
+            mov where, insn
+            mov its, call1
+            call refuse_call(work, insn, call1, " with arguments on the stack")
+            return 0
+        }
+        mov reg, its.places[j]
+        mov text0, its.types[j]
+        inc its.nargs
+        return 1
+    }
+}
+
+function refuse_call {
+    regs  r12 its  : i64
+          rax decl : *CDecl
+          rax said : *u8
+          rdi first : reads *u8
+          rdi at_insn : i64
+          rsi name : reads *u8
+          rsi why  : *u8
+
+    preserve r12 {
+        mov insn, its
+        mov call0.decl, decl
+        mov decl.name, name
+        mov joined("a call to ", name, words, "", ""), said
+        mov said, why
+        mov its, at_insn
+        call refuse(work, at_insn, why)
+    }
+}
+
+function moves_number {
+    regs  rbx its   : *LearnInsn
+          rax entry : reads *GccName
+          rcx op    : *LearnOp
+          rdi words : reads *u8
+
+    preserve rbx {
+        mov insn, its
+        mov its.name, words
+        mov gcc_name(words), entry
+        if entry.instr != I_MOV || its.nops = 0 {
+            mov 0, yes
+            return
+        }
+        mov its.ops, op
+        mov 0, yes
+        if op.kind = OP_IMM { mov 1, yes }
+    }
+}
+
+# What comes after the parameters that are declared, from the format: a text in the file
+function read_format {
+    regs  r12 its      : *LearnCall
+          r13 where    : i64           # the call
+          r14 j        : i64
+          r15 kinds    : *u8
+          rbp decimals : i64
+          rax decl     : *CDecl
+          rax one      : *LearnInsn
+          rax found    : i64
+          rax said     : *u8
+          rcx op       : *LearnOp
+          rdi words    : reads *u8
+          rdi insn     : i64
+          rdi call1    : *LearnCall
+          rdi mover    : *LearnInsn
+          rsi reg      : i64
+          rsi symbol   : reads *u8
+          rsi call2    : *LearnCall
+          rsi type     : *u8
+          rsi rest     : reads *u8
+          rsi why      : *u8
+          rdx offset   : i64
+          rdx decimal  : i64
+          rcx at_insn  : i64
+
+    preserve r12-r15, rbp {
+        mov call0, its
+        mov i, where
+        # The parameter with the name format: the last one of that name, or -1
+        mov its.nfixed, j
+        loop {
+            dec j
+            cmp 0, j
+            jl break
+            mov its.decl, decl
+            mov decl.names[j], words
+            if same_text(words, "format") = 1 { break }
+        }
+        mov 0, kinds                   # until it is found to be a text
+        if j >= 0 {
+            mov its.places[j], reg
+            mov where, insn
+            mov writer_before(work, insn, reg), found
+            mov found, j
+        }
+        if j >= 0 {
+            mov insn_of(work, j), one
+            mov one, mover
+            if moves_number(mover) = 1 {
+                mov insn_of(work, j), one
+                mov one.ops, op
+                if op.symbol != 0 {
+                    mov op.symbol, symbol
+                    mov op.added, offset
+                    mov j, insn
+                    mov section_text(work, insn, symbol, offset), said
+                    if said = 0 { return 0 }
+                    mov said, kinds
+                }
+            }
+        }
+        if kinds = 0 {
+            mov where, insn
+            mov its, call2
+            call refuse_call(work, insn, call2, " whose format is not a text written in the call, so what follows it is not known")
+            return 0
+        }
+        mov kinds, words
+        mov format_kinds(words), said
+        mov said, kinds
+        if kinds = 0 {
+            mov where, insn
+            mov its, call2
+            call refuse_call(work, insn, call2, " with a format jp10 learn cannot read")
+            return 0
+        }
+        mov 0, j
+        mov 0, decimals
+        loop {
+            cmp 0, kinds[j]
+            je break
+            if its.nargs >= MOST_ARGS {
+                mov where, insn
+                mov its, call2
+                call refuse_call(work, insn, call2, " with too many arguments")
+                return 0
+            }
+            mov 0, decimal
+            if kinds[j] = 'f' {
+                mov 1, decimal
+                inc decimals
+            }
+            lea kinds[j], type
+            loop {                     # "", at the end of the kinds
+                cmp 0, type[0]
+                je break
+                add 1, type
+            }
+            mov its, call1
+            mov where, at_insn
+            if add_arg(work, call1, type, decimal, at_insn) = 0 { return 0 }
+            inc j
+        }
+        # al: how many decimals, which JP10 sets itself
+        mov where, insn
+        mov writer_before(work, insn, AX), found
+        mov found, its.counted_at
+        mov found, j
+        if j >= 0 {
+            mov insn_of(work, j), one
+            mov one, mover
+            if moves_number(mover) = 1 {
+                mov insn_of(work, j), one
+                mov one.ops, op
+                if op.number = decimals { return 1 }
+            }
+        }
+        mov where, insn
+        mov insn_of(work, insn), one
+        mov one.words, rest
+        mov joined("gcc: ", rest, " without the count of decimal arguments in al that the format says", "", ""), said
+        mov said, why
+        mov where, insn
+        call refuse(work, insn, why)
+        return 0
+    }
+}
+
+# Into work.calls[i].  It stays 0 for a function that nobody declares: that is refused later
+function read_call {
+    regs  r12 its    : *LearnCall
+          r13 where  : i64
+          r14 j      : i64
+          r15 func   : *LearnFunc
+          r15 decl   : *CDecl
+          rbp var    : *LearnVar
+          rax one    : *LearnInsn
+          rax made   : *u8
+          rax to     : *LearnWork
+          rax found  : *CDecl
+          rax reg    : i64
+          rcx all    : **LearnCall
+          rcx at_insn : i64
+          rdi words  : reads *u8
+          rdi its_func : *LearnFunc
+          rdi type   : *LearnType
+          rdi insn   : i64
+          rdi call1  : *LearnCall
+          rsi call2  : *LearnCall
+          rsi param  : i64
+          rsi type1  : *u8
+          rdx decimal : i64
+          rcx result : *u8
+
+    preserve r12-r15, rbp {
+        mov i, where
+        mov zero_room(sizeof(LearnCall)), made
+        mov made as *LearnCall, its
+        mov -1, its.counted_at
+        mov NO_PLACE, its.result_reg
+        mov insn_of(work, where), one
+        mov one.callee, words
+        mov find_work(words), to
+        if to != 0 {
+            mov to, its.to
+            mov to.func, func
+            mov func.params, var
+            mov 0, j
+            loop {
+                if j >= func.nparams || j >= MOST_ARGS { break }
+                mov var.type, type
+                mov cut_type(type), made
+                mov made, its.types[j]
+                mov func, its_func
+                mov j, param
+                mov param_place(its_func, param), reg
+                mov reg, its.places[j]
+                add sizeof(LearnVar), var
+                inc j
+            }
+            mov j, its.nargs
+            mov j, its.nfixed
+            mov func, its_func
+            mov result_place(its_func), reg
+            if reg != NO_PLACE {
+                mov reg, its.result_reg
+                mov func.type, type
+                mov cut_type(type), made
+                mov made, its.result
+            }
+        } else {
+            mov insn_of(work, where), one
+            mov one.callee, words
+            mov find_cdecl(words), found
+            if found = 0 { return 1 }
+            mov found, decl
+            mov decl, its.decl
+            mov 0, j
+            loop {
+                cmp decl.nparams, j
+                jge break
+                mov decl.types[j], words
+                if same_text(words, "callback") = 1 {
+                    mov where, insn
+                    mov its, call2
+                    call refuse_call(work, insn, call2, ", which takes a function C calls back; jp10 learn does not write that yet")
+                    return 0
+                }
+                mov decl.types[j], type1
+                mov 0, decimal
+                if type1[0] = 'f' { mov 1, decimal }
+                mov its, call1
+                mov where, at_insn
+                if add_arg(work, call1, type1, decimal, at_insn) = 0 { return 0 }
+                inc j
+            }
+            mov j, its.nfixed
+            mov decl.result, result
+            if result != 0 {
+                mov result, its.result
+                mov AX, its.result_reg
+                if result[0] = 'f' { mov FIRST_XMM, its.result_reg }
+            }
+            if decl.more = 1 {
+                mov its, call1
+                mov where, param
+                if read_format(work, call1, param) = 0 { return 0 }
+            }
+        }
+        mov work.calls, all
+        mov its, all[where]
+        return 1
+    }
+}
+
+# ---------------------------------------------------------------------
+# The prologue and the blocks
+# ---------------------------------------------------------------------
+
+# pushq and popq of the registers C keeps, and subq/addq $8, %rsp to line up the stack
+function prologue {
+    regs  r12 i     : i64
+          r13 insn  : *LearnInsn
+          r14 op    : *LearnOp
+          r15 skip  : *i64
+          rbp j     : i64
+          rax one   : *LearnInsn
+          rax room  : *u8
+          rax yes   : i64
+          rax mask  : u64
+          rcx count : i64
+          rdi words : reads *u8
+          rdi reg   : i64
+          rdi size  : i64
+          rsi at_insn : i64
+
+    preserve r12-r15, rbp {
+        mov work.ninsns, size
+        shl 3, size
+        mov zero_room(size), room
+        mov room as *i64, skip
+        mov skip, work.skip
+        mov 0, i
+        loop {
+            cmp work.ninsns, i
+            jge break
+            mov insn_of(work, i), one
+            mov one, insn
+            mov insn.name, words
+            if same_text(words, "push") = 0 { break }
+            mov insn.ops, op
+            mov 0, yes
+            if op.kind = OP_REG {
+                mov op.reg, reg
+                mov bit_of(reg), mask
+                and KEPT, mask
+                mov mask as i64, yes
+            }
+            if yes = 0 {
+                mov i, at_insn
+                lea odd_push, words
+                call refuse_as(work, at_insn, words)
+                return 0
+            }
+            mov work.npushed, count
+            if count < 8 {
+                mov op.reg, reg
+                mov reg, work.pushed[count]
+                inc work.npushed
+            }
+            mov 2, skip[i]
+            inc i
+        }
+        if i < work.ninsns {
+            mov insn_of(work, i), one
+            mov one, insn
+            if on_stack_pointer(insn, I_SUB) = 1 {
+                mov insn.ops, op
+                if op.kind != OP_IMM || op.number != 8 {
+                    mov i, at_insn
+                    lea stack_room, words
+                    call refuse_as(work, at_insn, words)
+                    return 0
+                }
+                mov 1, work.lined_up
+                mov 2, skip[i]
+            }
+        }
+        mov 0, i
+        loop {
+            cmp work.ninsns, i
+            jge break
+            if skip[i] != 0 {
+                inc i
+                continue
+            }
+            mov insn_of(work, i), one
+            mov one, insn
+            mov insn.ops, op
+            mov insn.name, words
+            if same_text(words, "pop") = 1 {
+                mov 0, yes
+                if op.kind = OP_REG {
+                    mov op.reg, reg
+                    mov bit_of(reg), mask
+                    and KEPT, mask
+                    mov mask as i64, yes
+                }
+                if yes = 0 {
+                    mov i, at_insn
+                    lea odd_pop, words
+                    call refuse_as(work, at_insn, words)
+                    return 0
+                }
+                mov 2, skip[i]
+                inc i
+                continue
+            }
+            if on_stack_pointer(insn, I_ADD) = 1 {
+                if work.lined_up = 0 || op.kind != OP_IMM || op.number != 8 {
+                    mov i, at_insn
+                    lea stack_change, words
+                    call refuse_as(work, at_insn, words)
+                    return 0
+                }
+                mov 2, skip[i]
+                inc i
+                continue
+            }
+            mov insn.name, words
+            if same_text(words, "push") = 1 {
+                mov i, at_insn
+                lea late_push, words
+                call refuse_as(work, at_insn, words)
+                return 0
+            }
+            mov 0, j
+            loop {
+                cmp insn.nops, j
+                jge break
+                if (op.kind = OP_REG && op.reg = SP) || (op.kind = OP_MEM && (op.base = SP || op.index = SP)) {
+                    mov i, at_insn
+                    lea on_stack, words
+                    call refuse_as(work, at_insn, words)
+                    return 0
+                }
+                add sizeof(LearnOp), op
+                inc j
+            }
+            inc i
+        }
+        return 1
+    }
+}
+
+# subq or addq of the stack pointer: which one instr says
+function on_stack_pointer {
+    regs  r12 its   : *LearnInsn
+          r13 row   : i64
+          rax entry : reads *GccName
+          rax op    : *LearnOp
+          rdi words : reads *u8
+
+    preserve r12, r13 {
+        mov insn, its
+        mov instr, row
+        mov its.name, words
+        mov gcc_name(words), entry
+        if entry.instr != row {
+            mov 0, yes
+            return
+        }
+        mov its.ops, op
+        if op[1].kind = OP_REG && op[1].reg = SP { mov 1, yes } else { mov 0, yes }
+    }
+}
+
+# With a reason from text
+function refuse_as {
+    regs  r12 its  : i64
+          rax made : *u8
+          rdi at_insn : i64
+          rsi copy : *u8
+
+    preserve r12 {
+        mov insn, its
+        mov joined(why, "", "", "", ""), made
+        mov made, copy
+        mov its, at_insn
+        call refuse(work, at_insn, copy)
+    }
+}
+
+function insn_at {
+    regs  rcx insn : *LearnInsn
+
+    mov work.insns, insn
+    mov 0, i
+    loop {
+        cmp work.ninsns, i
+        jge break
+        cmp at, insn.at
+        jne { return }
+        add sizeof(LearnInsn), insn
+        inc i
+    }
+    mov -1, i
+}
+
+function make_blocks {
+    regs  r12 i      : i64
+          r13 leads  : *u8             # 1: a block starts there
+          r14 insn   : *LearnInsn
+          r15 of     : *i64
+          rbp block  : *LearnBlock
+          rax one    : *LearnInsn
+          rax room   : *u8
+          rax place  : i64
+          rax said   : *u8
+          rcx count  : i64
+          rdi size   : i64
+          rdi goal   : u64
+          rdi words  : reads *u8
+          rdi items  : *u8
+          rdi block_number      : i64
+          rdi at_insn : i64
+          rsi why    : *u8
+          rsi rest   : reads *u8
+          rsi number : i64
+
+    preserve r12-r15, rbp {
+        mov work.ninsns, size
+        inc size
+        mov zero_room(size), room
+        mov room, leads
+        mov 1, leads[0]
+        mov 0, i
+        loop {
+            cmp work.ninsns, i
+            jge break
+            mov insn_of(work, i), one
+            mov one, insn
+            if insn.has_target != 0 {
+                mov insn.target, goal
+                mov insn_at(work, goal), place
+                if place < 0 {
+                    mov insn.words, rest
+                    mov joined("a jump out of the function (gcc: ", rest, "), which JP10 has no form for", "", ""), said
+                    mov said, why
+                    mov i, at_insn
+                    call refuse(work, at_insn, why)
+                    return 0
+                }
+                mov 1, leads[place]
+                mov 1, leads[i + 1]
+            }
+            mov insn.name, words
+            if same_text(words, "ret") = 1 { mov 1, leads[i + 1] }
+            inc i
+        }
+        mov work.ninsns, size
+        shl 3, size
+        mov zero_room(size), room
+        mov room as *i64, of
+        mov of, work.block_of
+        mov 0, i
+        loop {
+            cmp work.ninsns, i
+            jge break
+            if leads[i] = 1 {
+                mov work.blocks as *u8, items
+                mov work.nblocks, number
+                mov one_more(items, number, sizeof(LearnBlock)), room
+                mov room as *LearnBlock, block
+                mov block, work.blocks
+                mov work.nblocks, count
+                lea block[count], block
+                inc work.nblocks
+                mov i, block.start
+                mov -1, block.taken
+                mov -1, block.fall
+                mov -1, block.loop_in
+            }
+            mov work.nblocks, count
+            dec count
+            mov count, of[i]
+            mov work.blocks, block
+            lea block[count], block
+            inc i
+            mov i, block.end
+        }
+        mov 0, i
+        loop {
+            cmp work.nblocks, i
+            jge break
+            mov i, block_number
+            if end_block(work, block_number) = 0 { return 0 }
+            inc i
+        }
+        # The blocks that go to each
+        mov 0, i
+        loop {
+            cmp work.nblocks, i
+            jge break
+            mov 0, place
+            loop {
+                preserve rax {
+                    mov i, block_number
+                    mov place, number
+                    call add_from(work, block_number, number)
+                }
+                inc place
+                cmp 2, place
+            } jl
+            inc i
+        }
+        return 1
+    }
+}
+
+# The block is one more of those its next one, that way, comes from
+function add_from {
+    regs  r12 its   : i64
+          r13 to    : *LearnBlock
+          rax next  : i64
+          rax one   : *LearnBlock
+          rax grown : *u8
+          rcx count : i64
+          rdi items : *u8
+          rdi place : i64
+          rsi number : i64
+          rax list  : *i64
+
+    preserve r12, r13 {
+        mov block_number, its
+        mov goes_to(work, block_number, way), next
+        if next < 0 { return }
+        mov next, place
+        mov learn_block(work, place), one
+        mov one, to
+        mov to.from as *u8, items
+        mov to.nfrom, number
+        mov one_more(items, number, 8), grown
+        mov grown as *i64, list
+        mov list, to.from
+        mov to.nfrom, count
+        mov its, list[count]
+        inc to.nfrom
+    }
+}
+
+# How a block ends, and where it goes
+function end_block {
+    regs  r12 its   : i64
+          r13 block : *LearnBlock
+          r14 last  : *LearnInsn
+          rax one   : *LearnBlock
+          rax insn  : *LearnInsn
+          rax place : i64
+          rax said  : *u8
+          rcx all   : *i64
+          rcx next  : i64
+          rdi words : reads *u8
+          rdi i     : i64
+          rdi goal  : u64
+          rdi at_insn : i64
+          rsi rest  : reads *u8
+          rsi why   : *u8
+
+    preserve r12-r14 {
+        mov block_number, its
+        mov learn_block(work, block_number), one
+        mov one, block
+        mov block.end, i
+        dec i
+        mov insn_of(work, i), insn
+        mov insn, last
+        mov last.name, words
+        if same_text(words, "ret") = 1 {
+            mov ENDS_RETURN, block.ends
+            return 1
+        }
+        mov ENDS_FALL, block.ends
+        mov last.name, words
+        if words[0] = 'j' {
+            mov ENDS_TEST, block.ends
+            if same_text(words, "jmp") = 1 { mov ENDS_JUMP, block.ends }
+            mov -1, place
+            if last.has_target != 0 {
+                mov last.target, goal
+                mov insn_at(work, goal), place
+            }
+            if place < 0 {             # jmp *%rax
+                mov last.words, rest
+                mov joined("a jump out of the function (gcc: ", rest, "), which JP10 has no form for", "", ""), said
+                mov said, why
+                mov block.end, at_insn
+                dec at_insn
+                call refuse(work, at_insn, why)
+                return 0
+            }
+            mov work.block_of, all
+            mov all[place], next
+            mov next, block.taken
+            if block.ends = ENDS_JUMP { return 1 }
+        }
+        mov its, next
+        inc next
+        if next >= work.nblocks {
+            mov block.end, at_insn
+            dec at_insn
+            if block.ends = ENDS_TEST { lea last_jump, rest } else { lea past_end, rest }
+            call refuse_as(work, at_insn, rest)
+            return 0
+        }
+        mov next, block.fall
+        return 1
+    }
+}
+
+# The blocks from this one on that were not seen: each comes after all it goes to
+function walk_blocks {
+    regs  r12 its   : i64
+          rax next  : i64
+          rcx seen  : *u8
+          rcx order : *i64
+          rdx count : i64
+          rdi to    : i64
+
+    preserve r12 {
+        mov block_number, its
+        mov work.seen, seen
+        mov 1, seen[its]
+        mov goes_to(work, its, 1), next    # the next one first, then the jump
+        mov work.seen, seen
+        if next >= 0 && seen[next] = 0 {
+            mov next, to
+            call walk_blocks(work, to)
+        }
+        mov goes_to(work, its, 0), next
+        mov work.seen, seen
+        if next >= 0 && seen[next] = 0 {
+            mov next, to
+            call walk_blocks(work, to)
+        }
+        mov work.order, order
+        mov work.norder, count
+        mov its, order[count]
+        inc work.norder
+    }
+}
+
+# work.order, and what is above each block
+function order_blocks {
+    regs  r12 i     : i64
+          r13 order : *i64
+          r14 blocks : *LearnBlock
+          r15 again : i64
+          rax room  : *u8
+          rax block : *LearnBlock
+          rcx last  : i64
+          rcx seen  : *u8
+          rdx one   : i64
+          rsi other : i64
+          rdi size  : i64
+          rdi at_insn : i64
+          r8  left  : i64
+          r9  from  : *i64
+          r10 found : i64
+          rdi next_block     : i64
+          rsi why   : reads *u8
+
+    preserve r12-r15 {
+        mov work.nblocks, size
+        mov zero_room(size), room
+        mov room, work.seen
+        mov work.nblocks, size
+        shl 3, size
+        mov zero_room(size), room
+        mov room as *i64, order
+        mov order, work.order
+        call walk_blocks(work, 0)
+        # Backwards: now each comes before those it goes to, but for loops
+        mov 0, i
+        mov work.norder, last
+        dec last
+        loop {
+            cmp last, i
+            jge break
+            mov order[i], one
+            mov order[last], other
+            mov other, order[i]
+            mov one, order[last]
+            inc i
+            dec last
+        }
+        mov work.blocks, blocks
+        mov 0, i
+        loop {
+            mov order[i], one
+            lea blocks[one], block
+            mov i, block.order
+            inc i
+            cmp work.norder, i
+        } jl
+        mov 0, i
+        loop {
+            cmp work.nblocks, i
+            jge break
+            mov work.seen, seen
+            lea blocks[i], block
+            if seen[i] = 0 {
+                mov block.start, at_insn
+                lea unreached, why
+                call refuse_as(work, at_insn, why)
+                return 0
+            }
+            mov -1, block.above
+            inc i
+        }
+        mov 0, blocks.above
+        loop {
+            mov 0, again
+            mov 1, i
+            loop {
+                cmp work.norder, i
+                jge break
+                mov order[i], one
+                lea blocks[one], block
+                mov block.nfrom, left
+                mov block.from, from
+                mov -1, found
+                loop {
+                    cmp 0, left
+                    jle break
+                    mov from[0], next_block
+                    add 8, from
+                    dec left
+                    lea blocks[next_block], block
+                    cmp 0, block.above
+                    jl continue
+                    if found < 0 {
+                        mov next_block, found
+                        continue
+                    }
+                    # The nearest that is above both
+                    loop {
+                        cmp next_block, found
+                        je break
+                        lea blocks[next_block], block
+                        mov block.order, last
+                        lea blocks[found], block
+                        if last > block.order {
+                            lea blocks[next_block], block
+                            mov block.above, next_block
+                        } else {
+                            mov block.above, found
+                        }
+                    }
+                }
+                mov order[i], one
+                lea blocks[one], block
+                if found >= 0 && block.above != found {
+                    mov found, block.above
+                    mov 1, again
+                }
+                inc i
+            }
+            cmp 1, again
+        } je
+        return 1
+    }
+}
+
+# Does every way to the lower block go through the upper one?
+function is_above {
+    regs  rcx blocks : *LearnBlock
+
+    mov work.blocks, blocks
+    mov 1, yes
+    loop {
+        cmp upper, lower
+        je break
+        if lower = 0 {
+            mov 0, yes
+            break
+        }
+        lea blocks[lower], blocks
+        mov blocks.above, lower
+        mov work.blocks, blocks
+    }
+}
+
+# How many lines a way from the block to a ret has, or 99: no calls, no tests, at most one jmp onwards
+function way_out {
+    regs  r12 block : *LearnBlock
+          r13 i     : i64
+          r14 count : i64
+          r15 deeper : i64
+          rbp insn  : *LearnInsn
+          rax one   : *LearnBlock
+          rax its   : *LearnInsn
+          rax more  : i64
+          rdi checked : *LearnInsn
+          rdi words : reads *u8
+          rdi next  : i64
+          rsi level : i64
+
+    if depth > 3 {
+        mov 99, lines
+        return
+    }
+    preserve r12-r15, rbp {
+        mov depth, deeper
+        mov learn_block(work, block_number), one
+        mov one, block
+        mov 0, count
+        mov block.start, i
+        loop {
+            cmp block.end, i
+            jge break
+            mov insn_of(work, i), its
+            mov its, insn
+            inc i
+            mov insn.name, words
+            if words[0] = 'j' {
+                if same_text(words, "jmp") = 1 { continue }
+                mov 99, lines
+                return
+            }
+            if same_text(words, "call") = 1 {
+                mov 99, lines
+                return
+            }
+            mov insn.name, words
+            if same_text(words, "pop") = 1 { continue }
+            mov insn.name, words
+            if same_text(words, "ret") = 1 { continue }
+            if insn.nops = 2 {
+                mov insn, checked
+                if on_stack_pointer(checked, I_ADD) = 1 { continue }
+            }
+            inc count
+        }
+        mov count, lines
+        if block.ends = ENDS_RETURN { return }
+        mov 99, lines
+        if block.ends = ENDS_TEST { return }
+        mov block.taken, next
+        if block.ends = ENDS_FALL { mov block.fall, next }
+        mov learn_block(work, next), one
+        if one.nfrom > 1 && one.ends != ENDS_RETURN {
+            mov 99, lines
+            return
+        }
+        mov deeper, level
+        inc level
+        mov way_out(work, next, level), more
+        add count, more
+        mov more, lines
+    }
+}
+
+# ---------------------------------------------------------------------
+# The loops
+# ---------------------------------------------------------------------
+
+function new_loop {
+    regs  r12 its   : i64
+          rax grown : *u8
+          rcx left  : i64
+          rcx body  : *u8
+          rdi items : *u8
+          rdi size  : i64
+          rsi count : i64
+          r13 loop0 : *LearnLoop
+
+    preserve r12, r13 {
+        mov head, its
+        mov work.loops, found
+        mov work.nloops, left
+        loop {
+            cmp 0, left
+            jle break
+            cmp its, found.head
+            jne { return }
+            add sizeof(LearnLoop), found
+            dec left
+        }
+        mov work.loops as *u8, items
+        mov work.nloops, count
+        mov one_more(items, count, sizeof(LearnLoop)), grown
+        mov grown as *LearnLoop, loop0
+        mov loop0, work.loops
+        mov work.nloops, left
+        lea loop0[left], loop0
+        inc work.nloops
+        mov its, loop0.head
+        mov -1, loop0.after
+        mov -1, loop0.around
+        mov work.nblocks, size
+        mov zero_room(size), grown
+        mov grown, loop0.body
+        mov grown, body
+        mov 1, body[its]
+        mov loop0, found
+    }
+}
+
+# The block goes back to the head: it and all that lead to it are in the loop
+function fill_loop {
+    regs  r12 body  : *u8
+          r13 its   : i64
+          r14 blocks : *LearnBlock
+          rax room  : *u8
+          rax todo  : *i64
+          rcx count : i64
+          rdx left  : i64
+          rsi from  : *i64
+          rdi size  : i64
+          rdi one   : *LearnBlock
+          r8  next_block     : i64
+
+    preserve r12-r14 {
+        mov loop0.body, body
+        mov block_number, its
+        if body[its] = 1 { return }
+        mov work.blocks, blocks
+        mov work.nblocks, size
+        shl 3, size
+        mov zero_room(size), room
+        mov room as *i64, todo
+        mov 1, body[its]
+        mov its, todo[0]
+        mov 1, count
+        loop {
+            dec count
+            mov todo[count], next_block
+            lea blocks[next_block], one
+            mov one.from, from
+            mov one.nfrom, left
+            loop {
+                cmp 0, left
+                jle break
+                mov from[0], next_block
+                add 8, from
+                dec left
+                if body[next_block] = 0 {
+                    mov 1, body[next_block]
+                    mov next_block, todo[count]
+                    inc count
+                }
+            }
+            cmp 0, count
+        } jg
+    }
+}
+
+function smallest_loop {
+    regs  rcx i     : i64
+          rdx loops : *LearnLoop
+          r8  body  : *u8
+          r9  size  : i64
+          r10 least : i64
+          r11 x     : i64
+
+    mov -1, best
+    mov 0, i
+    mov NOT_YET, least
+    mov work.loops, loops
+    loop {
+        cmp work.nloops, i
+        jge break
+        mov loops.body, body
+        if i != skipped && body[block_number] = 1 {
+            mov 0, size
+            mov 0, x
+            loop {
+                cmp 0, body[x]
+                je { inc size }
+                inc x
+                cmp work.nblocks, x
+            } jl
+            if size < least {
+                mov size, least
+                mov i, best
+            }
+        }
+        add sizeof(LearnLoop), loops
+        inc i
+    }
+}
+
+function find_loops {
+    regs  r12 block_number      : i64
+          r13 way    : i64
+          r14 next   : i64
+          r15 loop0  : *LearnLoop
+          r15 block  : *LearnBlock
+          rbp first  : i64
+          rax found  : *LearnLoop
+          rax to     : i64
+          rax best   : i64
+          rax lines  : i64
+          rax other  : *LearnBlock
+          rcx body   : *u8
+          rdi from   : i64
+          rdi loop1  : *LearnLoop
+          rdi at_insn : i64
+          rsi which  : i64
+          rsi why    : reads *u8
+
+    preserve r12-r15, rbp {
+        mov 0, block_number
+        loop {
+            mov 0, way
+            loop {
+                mov goes_to(work, block_number, way), to
+                mov to, next
+                if next >= 0 {
+                    mov next, from
+                    mov block_number, which
+                    if is_above(work, from, which) = 1 {
+                        mov next, from
+                        mov new_loop(work, from), found
+                        mov found, loop1
+                        mov block_number, which
+                        call fill_loop(work, loop1, which)
+                    }
+                }
+                inc way
+                cmp 2, way
+            } jl
+            inc block_number
+            cmp work.nblocks, block_number
+        } jl
+        # Back to a block that is not above: a loop with two ways in
+        mov 0, block_number
+        loop {
+            mov 0, way
+            loop {
+                mov goes_to(work, block_number, way), to
+                mov to, next
+                if next >= 0 {
+                    mov work.blocks, block
+                    lea block[next], other
+                    lea block[block_number], block
+                    mov other.order, first
+                    if first <= block.order {
+                        mov next, from
+                        mov block_number, which
+                        if is_above(work, from, which) = 0 {
+                            mov block.end, at_insn
+                            dec at_insn
+                            lea two_ways, why
+                            call refuse_as(work, at_insn, why)
+                            return 0
+                        }
+                    }
+                }
+                inc way
+                cmp 2, way
+            } jl
+            inc block_number
+            cmp work.nblocks, block_number
+        } jl
+        mov 0, block_number
+        mov work.loops, loop0
+        loop {
+            cmp work.nloops, block_number
+            jge break
+            mov loop0.head, from
+            mov block_number, which
+            mov smallest_loop(work, from, which), best
+            mov best, loop0.around
+            add sizeof(LearnLoop), loop0
+            inc block_number
+        }
+        mov 0, block_number
+        mov work.blocks, block
+        loop {
+            mov block_number, from
+            mov smallest_loop(work, from, -1), best
+            mov best, block.loop_in
+            mov block_number, from
+            mov way_out(work, from, 0), lines
+            if lines <= 3 { mov 1, block.short }
+            add sizeof(LearnBlock), block
+            inc block_number
+            cmp work.nblocks, block_number
+        } jl
+        # Where a loop goes on when it is left: from its head, or else from the first block
+        mov 0, first
+        loop {
+            cmp work.nloops, first
+            jge break
+            mov 0, block_number
+            loop {
+                mov 0, way
+                loop {
+                    mov goes_to(work, block_number, way), to
+                    mov work.loops, loop0
+                    lea loop0[first], loop0
+                    mov loop0.body, body
+                    if to >= 0 && body[block_number] = 1 && body[to] = 0 && (loop0.after < 0 || block_number = loop0.head) { mov to, loop0.after }
+                    inc way
+                    cmp 2, way
+                } jl
+                inc block_number
+                cmp work.nblocks, block_number
+            } jl
+            inc first
+        }
+        return 1
+    }
+}
+
+# ---------------------------------------------------------------------
+# What an instruction reads and writes
+# ---------------------------------------------------------------------
+
+function add_width {
+    regs  r12 its   : *LearnEffect
+          r13 which : i64
+          r14 many  : i64
+          rax grown : *u8
+          rcx place : i64
+          rdi items : *u8
+          rsi count : i64
+          rax width : *LearnWidth
+
+    preserve r12-r14 {
+        mov effect, its
+        mov reg, which
+        mov bits, many
+        mov its.widths as *u8, items
+        mov its.nwidths, count
+        mov one_more(items, count, sizeof(LearnWidth)), grown
+        mov grown as *LearnWidth, width
+        mov width, its.widths
+        mov its.nwidths, place
+        lea width[place], width
+        mov which, width.reg
+        mov many, width.bits
+        inc its.nwidths
+    }
+}
+
+function regs_of {
+    regs  rdx op   : *LearnOp
+          r8  sum  : u64
+          rdi reg  : i64
+
+    mov operand, op
+    if op.kind = OP_REG {
+        mov op.reg, reg
+        mov bit_of(reg), mask
+        return
+    }
+    mov 0, mask
+    if op.kind != OP_MEM { return }
+    mov op.base, reg
+    mov bit_of(reg), mask
+    mov mask, sum
+    mov op.index, reg
+    mov bit_of(reg), mask
+    or sum, mask
+}
+
+# A call reads its arguments and destroys what C does not keep
+function call_effect {
+    regs  r12 its   : *LearnEffect
+          r13 call0 : *LearnCall
+          r14 j     : i64
+          rax all   : **LearnCall
+          rax mask  : u64
+          rax many  : i64
+          rcx type  : *u8
+          rdi reg   : i64
+          rdi to    : *LearnEffect
+          rdi words : *u8
+          rdx bits  : i64
+          rsi which : i64
+
+    preserve r12-r14 {
+        mov effect, its
+        mov work.calls, all
+        mov all[i], call0
+        mov LOST, mask
+        mov mask, its.lost
+        mov 0, j
+        if call0 = 0 {
+            mov AX_BIT, its.written
+            loop {
+                mov arg_regs[j], reg
+                mov bit_of(reg), mask
+                or mask, its.read
+                inc j
+                cmp 6, j
+            } jl
+            return
+        }
+        mov call0.result_reg, reg
+        mov bit_of(reg), mask
+        mov mask, its.written
+        if call0.counted_at >= 0 { or AX_BIT, its.read }
+        loop {
+            cmp call0.nargs, j
+            jge break
+            mov call0.places[j], reg
+            mov bit_of(reg), mask
+            or mask, its.read
+            mov call0.types[j], type
+            if type[0] != 0 && type[0] != 'f' && call0.places[j] < GENERAL {
+                mov type, words
+                mov bits_of_type(words), many
+                mov call0.places[j], which
+                mov many, bits
+                mov its, to
+                call add_width(to, which, bits)
+            }
+            inc j
+        }
+    }
+}
+
+# The widths of the operands: an address reads 64 bits, but lea's arithmetic what it writes
+function operand_widths {
+    regs  r12 its    : *LearnEffect
+          r13 op     : *LearnOp
+          r14 left   : i64
+          r15 shift  : i64             # 1: the first operand is only a count
+          rbp reads_last : i64         # 1: cmp and test
+          rbx address : i64
+          rax kind   : i64
+          rax mask   : u64
+          rax place  : i64
+          rax last   : *LearnOp
+          rdi to     : *LearnEffect
+          rdi reg    : i64
+          rsi which  : i64
+          rdx bits   : i64
+
+    preserve rbx, r12-r15, rbp {
+        mov effect, its
+        mov insn.ops, op
+        mov insn.nops, left
+        mov 64, address
+        mov 0, shift
+        mov 0, reads_last
+        if left = 0 { return }
+        mov entry.instr, place
+        if place != NO_INSTR {
+            mov instrs[place].kind, kind
+            if kind = IK_SHIFT && left = 2 { mov 1, shift }
+            if kind = IK_COMPARE { mov 1, reads_last }
+            if kind = IK_ADDRESS {
+                mov left, place
+                dec place
+                lea op[place], last
+                if last.kind = OP_REG { mov last.bits, address }
+            }
+        }
+        loop {
+            if op.kind = OP_MEM {
+                if op.base >= 0 {
+                    mov its, to
+                    mov op.base, which
+                    mov address, bits
+                    call add_width(to, which, bits)
+                }
+                if op.index >= 0 {
+                    mov its, to
+                    mov op.index, which
+                    mov address, bits
+                    call add_width(to, which, bits)
+                }
+            }
+            if op.kind = OP_REG && op.reg < GENERAL && shift = 0 {
+                mov op.reg, reg
+                mov bit_of(reg), mask
+                and its.kept, mask
+                if left > 1 || reads_last = 1 || mask != 0 {
+                    mov its, to
+                    mov op.reg, which
+                    mov op.bits, bits
+                    call add_width(to, which, bits)
+                }
+            }
+            mov 0, shift
+            add sizeof(LearnOp), op
+            dec left
+        } jnz
+    }
+}
+
+function reads_of {
+    regs  r12 its    : *LearnEffect
+          r13 insn   : *LearnInsn
+          r14 entry  : reads *GccName
+          r15 last   : *LearnOp        # its last operand
+          rbp does   : i64
+          rax effects : *LearnEffect
+          rax one    : *LearnInsn
+          rax found  : reads *GccName
+          rax mask   : u64
+          r8  kind   : i64
+          rax type   : *u8
+          rax many   : i64
+          rcx skip   : *i64
+          rcx op     : *LearnOp
+          rcx count  : i64
+          rcx left   : i64
+          rdx second : i64
+          rdx third  : reads *GccName
+          rdx bits   : i64
+          rdi words  : reads *u8
+          rdi chars  : *u8
+          rdi reg    : i64
+          rdi operand : *LearnOp
+          rdi at_insn : i64
+          rdi to     : *LearnEffect
+          rdi func   : *LearnFunc
+          rdi named  : reads *GccName
+          rsi which  : i64
+          rsi insn1  : *LearnInsn
+    stack j : i64
+
+    preserve r12-r15, rbp {
+        mov work.effects, effects
+        lea effects[i], its
+        mov work.skip, skip
+        if skip[i] = 2 { return 1 }
+        mov i, j
+        mov insn_of(work, i), one
+        mov one, insn
+        mov insn.name, words
+        mov gcc_name(words), found
+        mov found, entry
+        mov entry.does, does
+        mov insn.nops, count
+        if does = G_CALL {
+            mov j, at_insn
+            if read_call(work, at_insn) = 0 { return 0 }
+            mov its, to
+            mov j, which
+            call call_effect(work, to, which)
+            mov its, to
+            mov insn, insn1
+            mov entry, third
+            call operand_widths(to, insn1, third)
+            return 1
+        }
+        if does = G_RETURN {
+            if work.has_result = 0 { return 1 }
+            mov work.result_reg, reg
+            mov bit_of(reg), mask
+            mov mask, its.read
+            if work.result_reg = AX {
+                mov work.result, chars
+                mov bits_of_type(chars), many
+                mov its, to
+                mov many, bits
+                call add_width(to, AX, bits)
+            }
+            return 1
+        }
+        if insn.has_target != 0 { return 1 }
+        if does = G_IMPLIED {
+            mov entry.also_reads, mask
+            mov mask, its.read
+            mov entry.also_writes, mask
+            mov mask, its.written
+            return 1
+        }
+        if count = 0 { return 1 }
+        dec count
+        mov insn.ops, last
+        lea last[count], last
+        mov last, operand
+        mov regs_of(operand), mask
+        if does = G_SET {
+            if last.kind = OP_REG { mov mask, its.written } else { mov mask, its.read }
+            mov its, to
+            mov insn, insn1
+            mov entry, third
+            call operand_widths(to, insn1, third)
+            return 1
+        }
+        # What it does with its last operand
+        mov entry, named
+        mov second_of(named), kind
+        mov kind, second
+        mov insn.ops, op
+        if (does = G_DECIMAL || does = G_ZERO) && insn.nops != 2 { mov S_WRITE, second }
+        if does = G_ZERO && insn.nops = 2 {
+            mov S_WRITE, second
+            if op.kind = OP_REG && last.kind = OP_REG && op.reg = last.reg {
+                mov last.reg, reg
+                mov bit_of(reg), mask
+                mov mask, its.written   # a new zero
+                return 1
+            }
+        }
+        mov second, does               # from here on
+        if entry.does = G_WIDE {
+            mov S_WRITE, does
+            if entry.instr = I_IMUL && insn.nops != 3 { mov S_BOTH, does }
+            if insn.nops = 1 || entry.instr = I_DIV || entry.instr = I_IDIV {
+                mov last, operand
+                mov regs_of(operand), mask
+                or entry.also_reads, mask
+                mov mask, its.read
+                mov entry.also_writes, mask
+                mov mask, its.written
+                mov its, to
+                mov insn, insn1
+                mov entry, third
+                call operand_widths(to, insn1, third)
+                if insn.nops != 1 { return 1 }
+                if last.kind = OP_REG && last.reg < GENERAL {
+                    mov its, to
+                    mov last.reg, which
+                    mov last.bits, bits
+                    call add_width(to, which, bits)
+                }
+                # It reads rax at its own width: movl $10, %eax and then divq reads all 64
+                mov its, to
+                mov last.bits, bits
+                call add_width(to, AX, bits)
+                return 1
+            }
+        }
+        # The others are read
+        mov insn.nops, j
+        dec j
+        loop {
+            cmp 0, j
+            jle break
+            dec j
+            mov j, left
+            mov insn.ops, operand
+            lea operand[left], operand
+            mov regs_of(operand), mask
+            or mask, its.read
+        }
+        mov last, operand
+        mov regs_of(operand), mask
+        if does = S_READ || last.kind = OP_MEM {
+            or mask, its.read
+        } else if last.kind = OP_REG {
+            mov mask, its.written
+            mov entry.instr, kind
+            mov insn.ops, op
+            if does = S_BOTH && kind = I_XOR && insn.nops = 2 && op.kind = OP_REG && op.reg = last.reg {
+                mov 0, its.read       # xor %eax, %eax: a new zero
+            } else if does = S_BOTH {
+                mov its.written, mask
+                or mask, its.read
+                mov mask, its.kept
+            }
+            # lea 8(%rax), %rax goes on with the value
+            if kind = I_LEA && insn.nops = 2 && op.kind = OP_MEM && op.base = last.reg && op.index != last.reg {
+                mov its.written, mask
+                mov mask, its.kept
+            }
+        }
+        mov its, to
+        mov insn, insn1
+        mov entry, third
+        call operand_widths(to, insn1, third)
+        return 1
+    }
+}
+
+# ---------------------------------------------------------------------
+# The values
+# ---------------------------------------------------------------------
+
+function is_there {
+    regs  rcx left  : i64
+          r8  range : *LearnRange
+
+    mov 1, yes
+    if var.whole != 0 && var.whole_reg = reg { return }
+    mov var.ranges, range
+    mov var.nranges, left
+    loop {
+        cmp 0, left
+        jle break
+        if range.reg = reg && range.low <= at && at < range.high { return }
+        add sizeof(LearnRange), range
+        dec left
+    }
+    mov 0, yes
+}
+
+function word_letter {
+    mov 0, yes
+    if (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z') || (letter >= '0' && letter <= '9') || letter = '_' { mov 1, yes }
+}
+
+# Does the C line give name a value: "name = ...", "name += ...", "name++", "long name = ..."?
+function line_assigns {
+    regs  rbx here   : reads *u8       # the name in the line
+          r12 its    : reads *u8
+          r13 size   : i64
+          r14 first  : reads *u8
+          r15 before : u8              # the letter before it, and the one before that
+          rbp before2 : u8
+          rax lines  : **u8
+          rax length : i64
+          rax found  : reads *u8
+          rcx after  : reads *u8
+          rcx place  : i64
+          rdx letter : u8
+          rsi next   : u8
+          rdi words  : reads *u8
+          rdi one    : u8
+          rsi pattern : reads *u8
+
+    preserve rbx, r12-r15, rbp {
+        mov name, its
+        if line < 1 || line > file0.nlines || its = 0 {
+            mov 0, yes
+            return
+        }
+        mov file0.lines, lines
+        mov lines[line - 1], first
+        mov its, words
+        mov str_length(words), length
+        mov length, size
+        if size = 0 {
+            mov 0, yes
+            return
+        }
+        mov first, here
+        loop {
+            mov here, words
+            mov its, pattern
+            mov find_words(words, pattern), found
+            if found = 0 {
+                mov 0, yes
+                return
+            }
+            mov found, here
+            mov 0, before
+            mov 0, before2
+            if here != first {
+                mov here[-1], before
+                if before != 0 { mov byte_before(here, first), before2 }
+            }
+            lea here[size], after
+            mov here, words
+            add size, here
+            mov before, one
+            if word_letter(one) = 1 { continue }
+            mov after[0], one
+            if word_letter(one) = 1 { continue }
+            mov 1, yes
+            if after[0] = '+' && after[1] = '+' { return }
+            if after[0] = '-' && after[1] = '-' { return }
+            if before = '+' && before2 = '+' { return }
+            if before = '-' && before2 = '-' { return }
+            loop {
+                cmp ' ', after[0]
+                jne break
+                add 1, after
+            }
+            mov after[0], letter
+            if letter = 0 { continue }
+            mov after[1], next
+            if letter = '=' && next != '=' { return }
+            if next = '=' && (letter = '+' || letter = '-' || letter = '*' || letter = '/' || letter = '%' || letter = '&' || letter = '|' || letter = '^') { return }
+            if (letter = '<' || letter = '>') && next = letter && after[2] = '=' { return }
+        }
+    }
+}
+
+# The second byte before here, or 0 when the line does not have it
+function byte_before {
+    mov 0, letter
+    add 1, first
+    if here != first { mov here[-2], letter }
+}
+
+function var_of {
+    regs  rcx func : *LearnFunc
+
+    mov work.func, func
+    mov 0, var
+    if place < func.nparams {
+        mov func.params, var
+        lea var[place], var
+        return
+    }
+    sub func.nparams, place
+    if place < func.nvars {
+        mov func.vars, var
+        lea var[place], var
+    }
+}
+
+function name_at {
+    regs  r12 i      : i64
+          r13 its    : i64
+          r14 address : u64
+          r15 one    : *LearnVar
+          rbp other_reg      : i64
+          rax var    : *LearnVar
+          rax yes    : i64
+          rcx j      : i64
+          rdi place  : i64
+          rdi looked : reads *LearnVar
+          rdi file0  : *LearnFile
+          rsi which  : i64
+          rsi number : i64
+          rdx here   : u64
+          rdx words  : reads *u8
+    stack there : *LearnVar[MOST_ARGS]  # those in the register, 16 at most
+          count : i64
+          line0 : i64
+
+    preserve r12-r15, rbp {
+        mov reg, its
+        mov at, address
+        mov line, line0
+        mov 0, count
+        mov 0, i
+        loop {
+            mov i, place
+            mov var_of(work, place), var
+            if var = 0 || count >= MOST_ARGS { break }
+            mov var, one
+            mov one, looked
+            mov its, which
+            mov address, here
+            if is_there(looked, which, here) = 1 {
+                mov count, j
+                mov one, there[j]
+                inc count
+            }
+            inc i
+        }
+        mov 0, name
+        if count = 0 { return }
+        if count = 1 {
+            mov there[0], var
+            mov var.name, name
+            return
+        }
+        mov 0, i
+        if line0 > 0 {
+            loop {
+                mov there[i], one
+                mov work.file, file0
+                mov line0, number
+                mov one.name, words
+                if line_assigns(file0, number, words) = 1 {
+                    mov one.name, name
+                    return
+                }
+                inc i
+                cmp count, i
+            } jl
+        }
+        mov 0, i
+        loop {
+            mov there[i], one
+            mov 0, other_reg
+            loop {
+                mov 0, yes
+                if other_reg != its {
+                    mov one, looked
+                    mov other_reg, which
+                    mov address, here
+                    mov is_there(looked, which, here), yes
+                }
+                if yes = 1 { break }
+                inc other_reg
+                cmp LEARN_REGS, other_reg
+            } jl
+            if other_reg = LEARN_REGS {
+                mov one.name, name
+                return
+            }
+            inc i
+            cmp count, i
+        } jl
+        mov there[0], var
+        mov var.name, name
+    }
+}
+
+# What each block, and those after it, read before they write it
+function find_live {
+    regs  r12 first  : *u64            # what a block reads itself, and then what it writes
+          r13 live   : *u64
+          r14 blocks : *LearnBlock
+          rax room   : *u8
+          rax effect : *LearnEffect
+          rcx block_number      : i64
+          rdx i      : i64
+          rsi reads0 : u64
+          rdi size   : i64
+          rdi writes : u64
+          r8  one    : *LearnBlock
+          r9  mask   : u64
+          r10 again  : i64
+          r11 next   : i64
+
+    preserve r12-r14 {
+        mov work.nblocks, size
+        shl 4, size
+        mov zero_room(size), room
+        mov room as *u64, first
+        mov work.nblocks, size
+        shl 3, size
+        mov zero_room(size), room
+        mov room as *u64, live
+        mov live, work.live
+        mov work.blocks, blocks
+        mov 0, block_number
+        loop {
+            lea blocks[block_number], one
+            mov 0, reads0
+            mov 0, writes
+            mov one.start, i
+            mov work.effects, effect
+            lea effect[i], effect
+            loop {
+                mov writes, mask
+                not mask
+                and effect.read, mask
+                or mask, reads0
+                or effect.written, writes
+                or effect.lost, writes
+                add sizeof(LearnEffect), effect
+                inc i
+                cmp one.end, i
+            } jl
+            mov reads0, live[block_number]
+            mov block_number, i
+            shl 1, i
+            mov reads0, first[i]
+            mov writes, first[i + 1]
+            inc block_number
+            cmp work.nblocks, block_number
+        } jl
+        loop {
+            mov 0, again
+            mov work.nblocks, block_number
+            loop {
+                dec block_number
+                cmp 0, block_number
+                jl break
+                lea blocks[block_number], one
+                mov 0, mask
+                mov one.taken, next
+                if next >= 0 { or live[next], mask }
+                mov one.fall, next
+                if next >= 0 { or live[next], mask }
+                mov block_number, i
+                shl 1, i
+                mov first[i + 1], writes
+                not writes
+                and writes, mask
+                or first[i], mask
+                if mask != live[block_number] {
+                    mov mask, live[block_number]
+                    mov 1, again
+                }
+            }
+            cmp 1, again
+        } je
+    }
+}
+
+# The first of the defs that are one value.  Each step also halves the way for the next one
+function first_def {
+    regs  rcx defs : *LearnDef
+          rdx one  : *LearnDef
+          rsi next : i64
+
+    mov work.defs, defs
+    mov def, root
+    loop {
+        lea defs[root], one
+        mov one.joined_to, next
+        cmp root, next
+        je break
+        lea defs[next], one
+        mov one.joined_to, next
+        lea defs[root], one
+        mov next, one.joined_to
+        mov next, root
+    }
+}
+
+function join_defs {
+    regs  r8  other : i64
+          r9  first : i64
+          rax root  : i64
+          rcx defs  : *LearnDef
+          rdi def   : i64
+
+    mov another, other
+    mov first_def(work, one), root
+    mov root, first
+    mov other, def
+    mov first_def(work, def), root
+    if root = first { return 0 }
+    # The earlier one stays: the start, then the first writing
+    mov work.defs, defs
+    if root < first {
+        lea defs[first], defs
+        mov root, defs.joined_to
+    } else {
+        lea defs[root], defs
+        mov first, defs.joined_to
+    }
+    return 1
+}
+
+function new_def {
+    regs  r12 its    : i64
+          r13 where  : i64
+          r14 kind   : i64
+          rax grown  : *u8
+          rcx def    : *LearnDef
+          rdi items  : *u8
+          rsi count  : i64
+
+    preserve r12-r14 {
+        mov reg, its
+        mov insn, where
+        mov by, kind
+        mov work.defs as *u8, items
+        mov work.ndefs, count
+        mov one_more(items, count, sizeof(LearnDef)), grown
+        mov grown as *LearnDef, def
+        mov def, work.defs
+        mov work.ndefs, place
+        inc work.ndefs
+        lea def[place], def
+        mov its, def.reg
+        mov where, def.insn
+        mov kind, def.by
+        mov place, def.joined_to
+    }
+}
+
+function name_ends {
+    regs  r12 j      : i64
+          r13 its    : i64
+          r14 wanted : reads *u8
+          r15 insn   : *LearnInsn
+          rbp var    : *LearnVar
+          rax one    : *LearnInsn
+          rax found  : *LearnVar
+          rdi place  : i64
+          rdi words  : reads *u8
+          rdi looked : reads *LearnVar
+          rsi rest   : reads *u8
+          rsi which  : i64
+          rdx here   : u64
+
+    if reg < FIRST_XMM || name = 0 {
+        mov 0, yes
+        return
+    }
+    preserve r12-r15, rbp {
+        mov reg, its
+        mov name, wanted
+        mov insn_of(work, i), one
+        mov one, insn
+        mov 0, j
+        loop {
+            mov j, place
+            mov var_of(work, place), found
+            if found = 0 {
+                mov 0, yes
+                return
+            }
+            mov found, var
+            mov var.name, words
+            mov wanted, rest
+            if same_text(words, rest) = 1 { break }
+            inc j
+        }
+        mov var, looked
+        mov its, which
+        mov insn.at, here
+        mov is_there(looked, which, here), yes
+        if yes = 0 { return }
+        mov var, looked
+        mov its, which
+        mov insn.next, here
+        mov is_there(looked, which, here), yes
+        xor 1, yes
+    }
+}
+
+# Every writing of a register, and first what each has at the start
+function make_defs {
+    regs  r12 i      : i64
+          r13 reg_number      : i64
+          r14 made   : *i64            # of this instruction
+          r15 effect : *LearnEffect
+          rbp insn   : *LearnInsn
+          rax room   : *u8
+          rax place  : i64
+          rax reg0   : i64
+          rax name   : reads *u8
+          rcx def    : *LearnDef
+          rcx var    : *LearnVar
+          rcx func   : *LearnFunc
+          rdi size   : i64
+          rdi which  : i64
+          rdi func1  : *LearnFunc
+          rsi number : i64
+          rsi at     : u64
+          rax mask   : u64
+          rdx also   : u64
+          rdx line   : i64
+          rdx def1   : *LearnDef
+
+    preserve r12-r15, rbp {
+        mov 0, reg_number
+        loop {
+            mov reg_number, which
+            mov new_def(work, which, -1, AT_START), place
+            inc reg_number
+            cmp LEARN_REGS, reg_number
+        } jl
+        mov 0, i
+        loop {
+            mov work.func, func
+            cmp func.nparams, i
+            jge break
+            mov work.func, func1
+            mov i, number
+            mov param_place(func1, number), reg0
+            if reg0 != NO_PLACE {
+                mov work.defs, def1
+                lea def1[reg0], def1
+                mov work.func, func
+                mov func.params, var
+                lea var[i], var
+                mov var.name, name
+                mov name, def1.name
+            }
+            inc i
+        }
+        mov work.ninsns, size
+        shl 8, size                    # 32 registers, 8 bytes each
+        mov zero_room(size), room
+        mov room as *i64, made
+        mov made, work.made
+        mov work.effects, effect
+        mov work.insns, insn
+        mov 0, i
+        loop {
+            mov 0, reg_number
+            loop {
+                mov -1, made[reg_number]
+                mov reg_number, which
+                mov bit_of(which), mask
+                mov mask, also
+                and effect.written, mask
+                and effect.lost, also
+                if mask != 0 {
+                    mov reg_number, which
+                    mov i, number
+                    mov new_def(work, which, number, BY_INSN), place
+                    mov place, made[reg_number]
+                    mov reg_number, which
+                    mov insn.next, at
+                    mov insn.line, line
+                    mov name_at(work, which, at, line), name
+                    mov work.defs, def
+                    mov made[reg_number], number
+                    lea def[number], def
+                    mov name, def.name
+                } else if also != 0 {
+                    mov reg_number, which
+                    mov i, number
+                    mov new_def(work, which, number, BY_CALL), place
+                    mov place, made[reg_number]
+                }
+                inc reg_number
+                cmp LEARN_REGS, reg_number
+            } jl
+            add 256, made
+            add sizeof(LearnEffect), effect
+            add sizeof(LearnInsn), insn
+            inc i
+            cmp work.ninsns, i
+        } jl
+    }
+}
+
+function pass_insn {
+    regs  r12 now0   : *i64
+          r13 made   : *i64
+          r14 reg_number      : i64
+          r15 keeps  : u64
+          rbp where  : i64
+          rax effect : *LearnEffect
+          rax root   : i64
+          rax yes    : i64
+          rax one    : i64
+          rax mask   : u64
+          rcx row    : *i64
+          rcx defs   : *LearnDef
+          rcx place  : i64
+          rdi def    : i64
+          rdi words  : reads *u8
+          rdi at_insn : i64
+          rsi which  : i64
+          rsi rest   : reads *u8
+          rsi old    : i64
+          rdx name   : reads *u8
+          r8  its    : *LearnDef
+    stack again0 : i64
+          before : reads *u8           # the name of the value until here
+
+    preserve r12-r15, rbp {
+        mov i, where
+        mov now, now0
+        mov 0, again0
+        mov work.effects, effect
+        lea effect[where], effect
+        mov effect.kept, keeps
+        shl 5, i
+        mov work.at, row
+        lea row[i], row
+        mov work.made, made
+        lea made[i], made
+        mov 0, reg_number
+        loop {
+            mov now0[reg_number], one
+            mov one, row[reg_number]
+            inc reg_number
+            cmp LEARN_REGS, reg_number
+        } jl
+        mov 0, reg_number
+        loop {
+            cmp LEARN_REGS, reg_number
+            jge break
+            mov reg_number, def
+            inc reg_number
+            if made[def] < 0 { continue }
+            mov bit_of(def), mask
+            and keeps, mask
+            if mask != 0 && now0[reg_number - 1] >= 0 {
+                mov now0[reg_number - 1], def
+                mov first_def(work, def), root
+                mov work.defs, its
+                lea its[root], its
+                mov its.name, rest
+                mov rest, before
+                mov made[reg_number - 1], place
+                mov work.defs, its
+                lea its[place], its
+                mov its.name, words
+                if words = 0 {
+                    mov where, at_insn
+                    mov reg_number, which
+                    dec which
+                    mov before, name
+                    mov name_ends(work, at_insn, which, name), yes
+                    xor 1, yes
+                } else if rest = 0 {
+                    mov 1, yes
+                } else {
+                    mov same_text(words, rest), yes
+                }
+                if yes = 1 {
+                    mov made[reg_number - 1], def
+                    mov now0[reg_number - 1], old
+                    if join_defs(work, def, old) = 1 { mov 1, again0 }
+                }
+            }
+            mov made[reg_number - 1], one
+            mov one, now0[reg_number - 1]
+        }
+        mov again0, again
+    }
+}
+
+function pass_on {
+    regs  r12 now0  : *i64
+          r13 start : *i64
+          r14 reg_number     : i64
+          r15 live  : u64
+          rbp again0 : i64
+          rax lives : *u64
+          rax mask  : u64
+          rax one   : i64
+          rdi def   : i64
+          rsi other : i64
+
+    preserve r12-r15, rbp {
+        mov now, now0
+        mov to, start
+        mov work.live, lives
+        mov lives[next], live
+        mov 0, again0
+        mov 0, reg_number
+        loop {
+            cmp LEARN_REGS, reg_number
+            jge break
+            mov reg_number, def
+            inc reg_number
+            mov now0[def], one
+            if one < 0 { continue }
+            if start[def] < 0 {
+                mov one, start[def]
+                mov 1, again0
+                continue
+            }
+            mov bit_of(def), mask
+            and live, mask
+            if mask = 0 { continue }
+            mov start[reg_number - 1], def
+            mov now0[reg_number - 1], other
+            if join_defs(work, def, other) = 1 { mov 1, again0 }
+        }
+        mov again0, again
+    }
+}
+
+# Goes through the blocks until nothing is new: work.at, and which defs are one value
+function follow_values {
+    regs  r12 j      : i64
+          r13 block_number      : i64
+          r14 again0 : i64
+          r15 in     : *i64            # a row for each block: what reaches its start
+          rbp i      : i64
+          rax room   : *u8
+          rax again  : i64
+          rax next   : i64
+          rax block  : *LearnBlock
+          rcx order  : *i64
+          rcx place  : i64
+          rcx reg_number      : i64
+          rdi size   : i64
+          rdi which  : i64
+          rdi b0     : i64
+          rsi row    : *i64
+          rsi way0   : i64
+          rdx to     : *i64
+          rdx one    : i64
+    stack now : i64[LEARN_REGS]
+          way : i64
+
+    preserve r12-r15, rbp {
+        mov work.ninsns, size
+        shl 8, size
+        mov zero_room(size), room
+        mov room as *i64, work.at
+        mov work.nblocks, size
+        shl 8, size
+        mov zero_room(size), room
+        mov room as *i64, in
+        mov work.nblocks, place
+        shl 5, place
+        loop {
+            dec place
+            mov -1, in[place]
+            cmp LEARN_REGS, place
+        } jg
+        loop {                         # at the start each has its own def, of the same number
+            dec place
+            mov place, in[place]
+            cmp 0, place
+        } jg
+        loop {
+            mov 0, again0
+            mov 0, j
+            loop {
+                mov work.order, order
+                mov order[j], block_number
+                mov block_number, place
+                shl 5, place
+                lea in[place], row
+                lea now, to
+                mov 0, reg_number
+                loop {
+                    mov row[reg_number], one
+                    mov one, now[reg_number]
+                    inc reg_number
+                    cmp LEARN_REGS, reg_number
+                } jl
+                mov block_number, b0
+                mov learn_block(work, b0), block
+                mov block.start, i
+                loop {
+                    mov i, which
+                    lea now, row
+                    mov pass_insn(work, which, row), again
+                    or again, again0
+                    inc i
+                    mov block_number, b0
+                    mov learn_block(work, b0), block
+                    cmp block.end, i
+                } jl
+                mov 0, way
+                loop {
+                    mov block_number, b0
+                    mov way, way0
+                    mov goes_to(work, b0, way0), next
+                    if next >= 0 {
+                        mov next, which
+                        mov next, place
+                        shl 5, place
+                        lea in[place], to
+                        lea now, row
+                        mov pass_on(work, which, row, to), again
+                        or again, again0
+                    }
+                    inc way
+                    cmp 2, way
+                } jl
+                inc j
+                cmp work.norder, j
+            } jl
+            cmp 0, again0
+        } jne
+    }
+}
+
+# ---------------------------------------------------------------------
+# The webs
+# ---------------------------------------------------------------------
+
+function web_at {
+    regs  rax of : *i64
+
+    mov work.web_of, of
+    mov of[def], def
+    mov work.webs, web
+    lea web[def], web
+}
+
+# copies is 1 for a plain mov between registers: that can say "as u32", so a reading of all
+# 64 bits there does not count
+function note_width {
+    if bits <= 0 || bits > 64 { return }
+    if bits = 64 && web.whole_at = 0 && copies = 0 {
+        mov i, web.whole_at
+        inc web.whole_at
+    }
+    if bits > web.most { mov bits, web.most }
+    if web.least = 0 || bits < web.least { mov bits, web.least }
+}
+
+function make_webs {
+    regs  r12 i      : i64
+          r13 of     : *i64
+          r14 def    : *LearnDef
+          r14 effect : *LearnEffect
+          r15 reg_number      : i64
+          rbp web    : *LearnWeb
+          rax room   : *u8
+          rax root   : i64
+          rax reg0   : i64
+          rax found  : *LearnWeb
+          rax mask   : u64
+          rax name   : reads *u8
+          rcx place  : i64
+          rcx func   : *LearnFunc
+          rcx var    : *LearnVar
+          rdi size   : i64
+          rdi which  : i64
+          rdi items  : *u8
+          rdi func1  : *LearnFunc
+          rsi number : i64
+          rsi at     : u64
+          rsi all    : *i64
+          rsi why    : reads *u8
+          rsi insn1  : *LearnInsn
+          rdx row    : i64
+
+    preserve r12-r15, rbp {
+        mov work.ndefs, size
+        shl 3, size
+        mov zero_room(size), room
+        mov room as *i64, of
+        mov of, work.web_of
+        mov 0, i
+        loop {
+            mov work.defs, def
+            lea def[i], def
+            mov i, which
+            mov first_def(work, which), root
+            if root = i {
+                mov work.webs as *u8, items
+                mov work.nwebs, number
+                mov one_more(items, number, sizeof(LearnWeb)), room
+                mov room as *LearnWeb, web
+                mov web, work.webs
+                mov work.nwebs, place
+                inc work.nwebs
+                lea web[place], web
+                mov place, of[i]
+                mov i, web.first_def
+                mov def.reg, place
+                mov place, web.reg
+                mov -1, web.sign
+                mov NOT_YET, web.first
+            } else {
+                mov of[root], place
+                mov place, of[i]
+                mov work.webs, web
+                lea web[place], web
+            }
+            if web.name = 0 {
+                mov def.name, name
+                mov name, web.name
+            }
+            mov def.insn, place
+            if place >= 0 && place < web.first && def.by = BY_INSN { mov place, web.first }
+            if def.by = AT_START { mov -1, web.first }
+            inc i
+            cmp work.ndefs, i
+        } jl
+        # The parameters: the def of each register at the start has the register's number
+        mov 0, i
+        loop {
+            mov work.func, func
+            cmp func.nparams, i
+            jge break
+            mov work.func, func1
+            mov i, number
+            mov param_place(func1, number), reg0
+            if reg0 != NO_PLACE {
+                mov reg0, which
+                mov web_at(work, which), found
+                mov found, web
+                mov work.func, func
+                mov func.params, var
+                lea var[i], var
+                mov var.name, name
+                mov name, web.name
+                mov i, web.param
+                inc web.param
+            }
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp work.ninsns, i
+            jge break
+            mov work.effects, effect
+            lea effect[i], effect
+            mov 0, reg_number
+            loop {
+                mov reg_number, which
+                mov bit_of(which), mask
+                and effect.read, mask
+                if mask != 0 {
+                    mov i, row
+                    shl 5, row
+                    add reg_number, row
+                    mov work.at, all
+                    mov all[row], which
+                    if which < 0 {
+                        mov i, which
+                        lea no_value, why
+                        call refuse_as(work, which, why)
+                        return 0
+                    }
+                    mov web_at(work, which), found
+                    mov found, web
+                    mov 1, web.read
+                    if web.name = 0 {
+                        mov work.insns, insn1
+                        lea insn1[i], insn1
+                        mov insn1.at, at
+                        mov reg_number, which
+                        mov name_at(work, which, at, 0), name
+                        mov name, web.name
+                    }
+                    if i < web.first { mov i, web.first }
+                }
+                inc reg_number
+                cmp LEARN_REGS, reg_number
+            } jl
+            mov 0, reg_number
+            loop {
+                mov reg_number, which
+                mov bit_of(which), mask
+                and effect.written, mask
+                if mask != 0 {
+                    mov i, row
+                    shl 5, row
+                    add reg_number, row
+                    mov work.made, all
+                    mov all[row], which
+                    mov web_at(work, which), found
+                    if i < found.first { mov i, found.first }
+                }
+                inc reg_number
+                cmp LEARN_REGS, reg_number
+            } jl
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp work.ninsns, i
+            jge break
+            mov i, which
+            if web_widths(work, which) = 0 { return 0 }
+            inc i
+        }
+        return 1
+    }
+}
+
+# The bits instruction i reads of each register, and how many it writes of the last one
+function web_widths {
+    regs  r12 where  : i64
+          r13 effect : *LearnEffect
+          r14 insn   : *LearnInsn
+          r15 j      : i64
+          rbp copies0 : i64
+          rax one    : *LearnInsn
+          rax found  : *LearnWeb
+          rax entry  : reads *GccName
+          rax mask   : u64
+          rcx op     : *LearnOp
+          rcx copies : i64
+          rcx all    : *i64
+          rdx row    : i64
+          rdx at_insn : i64
+          rdi words  : reads *u8
+          rdi def    : i64
+          rdi web    : *LearnWeb
+          rdi reg    : i64
+          rsi bits   : i64
+          rsi why    : reads *u8
+          r8  width  : *LearnWidth
+          r8  last   : i64
+
+    preserve r12-r15, rbp {
+        mov i, where
+        mov work.effects, effect
+        lea effect[where], effect
+        mov insn_of(work, i), one
+        mov one, insn
+        mov insn.name, words
+        mov gcc_name(words), entry
+        mov insn.ops, op
+        mov 0, copies0
+        if entry.instr = I_MOV && insn.nops = 2 && op[0].kind = OP_REG && op[1].kind = OP_REG { mov 1, copies0 }
+        mov 0, j
+        loop {
+            cmp effect.nwidths, j
+            jge break
+            mov effect.widths, width
+            lea width[j], width
+            mov where, row
+            shl 5, row
+            add width.reg, row
+            mov work.at, all
+            mov all[row], def
+            if def < 0 {
+                mov where, def
+                lea no_value, why
+                call refuse_as(work, def, why)
+                return 0
+            }
+            mov web_at(work, def), found
+            mov found, web
+            mov width.bits, bits
+            mov where, at_insn
+            mov copies0, copies
+            call note_width(web, bits, at_insn, copies)
+            inc j
+        }
+        mov insn.nops, last
+        if last = 0 { return 1 }
+        dec last
+        mov insn.ops, op
+        lea op[last], op
+        if op.kind != OP_REG || op.reg >= GENERAL { return 1 }
+        mov op.bits, bits
+        mov op.reg, reg
+        mov bit_of(reg), mask
+        and effect.written, mask
+        if mask = 0 { return 1 }
+        mov where, row
+        shl 5, row
+        add reg, row
+        mov work.made, all
+        mov all[row], def
+        mov web_at(work, def), found
+        if bits > found.written { mov bits, found.written }
+        return 1
+    }
+}
+
+# ---------------------------------------------------------------------
+# May a copy be left out?
+# ---------------------------------------------------------------------
+
+function can_move {
+    regs  r12 seen    : *u8            # by block, and whether reg was written on the way there
+          r13 todo    : *i64
+          r14 its     : i64
+          r15 copied  : i64
+          rbp written : i64
+          rax room    : *u8
+          rax next    : i64
+          rax block   : *LearnBlock
+          rcx i       : i64
+          rcx j       : i64
+          rdx made    : *i64
+          rdi size    : i64
+          rdi b0      : i64
+          rdi items   : *u8
+          rsi way     : i64
+          r8  waiting : i64
+          r9  block_number       : i64
+          r10 done    : i64
+          r11 place   : i64
+    stack from0 : i64
+          goal  : i64
+          answer : i64
+
+    preserve r12-r15, rbp {
+        mov reg, its
+        mov copy, copied
+        mov upto, goal
+        mov from, from0
+        mov 1, answer
+        mov work.nblocks, size
+        shl 1, size
+        mov zero_room(size), room
+        mov room, seen
+        mov work.nblocks, size
+        shl 4, size
+        mov zero_room(size), room
+        mov room as *i64, todo
+        mov 0, waiting
+        mov 0, written
+        mov work.block_of, made
+        mov from0, i
+        mov made[i], block_number
+        loop {
+            mov i, place
+            shl 5, place
+            mov work.made, made
+            lea made[place], made
+            mov block_number, b0
+            mov learn_block(work, b0), block
+            mov 0, done
+            loop {
+                cmp block.end, i
+                jge break
+                if i = goal && written = 1 {
+                    mov 0, answer
+                    break
+                }
+                if made[copied] >= 0 {
+                    mov 1, done
+                    break
+                }
+                if made[its] >= 0 { mov 1, written }
+                add 256, made
+                inc i
+            }
+            if answer = 0 { break }
+            mov 0, j
+            loop {
+                if done = 1 { break }
+                mov block_number, b0
+                mov j, way
+                mov goes_to(work, b0, way), next
+                if next >= 0 {
+                    mov written, place
+                    shl 1, next
+                    add place, next
+                    if seen[next] = 0 {
+                        mov 1, seen[next]
+                        mov next, todo[waiting]
+                        inc waiting
+                    }
+                }
+                inc j
+                cmp 2, j
+            } jl
+            cmp 0, waiting
+            je break
+            dec waiting
+            mov todo[waiting], block_number
+            mov block_number, written
+            and 1, written
+            shr 1, block_number as u64
+            mov block_number, b0
+            mov learn_block(work, b0), block
+            mov block.start, i
+        }
+        mov todo as *u8, items
+        call heap_free(items)
+        mov seen, items
+        call heap_free(items)
+        mov answer, yes
+    }
+}
+
+# ---------------------------------------------------------------------
+# One function after the other
+# ---------------------------------------------------------------------
+
+function learn_works {
+    regs  rbx file1  : *LearnFile
+          r12 func   : *LearnFunc
+          r13 left   : i64
+          r14 one    : *LearnWork
+          r15 low    : u64
+          rax grown  : *u8
+          rax func1  : *LearnFunc
+          rcx place  : i64
+          rdx other  : *LearnFunc
+          rdi items  : *u8
+          rsi count  : i64
+
+    preserve rbx, r12-r15 {
+        mov file0, file1
+        mov 0, works
+        mov 0, nworks
+        mov file1.funcs, func
+        mov file1.nfuncs, left
+        loop {
+            cmp 0, left
+            jle break
+            if func.defined != 0 {
+                mov works as *u8, items
+                mov nworks, count
+                mov one_more(items, count, sizeof(LearnWork)), grown
+                mov grown as *LearnWork, one
+                mov one, works
+                mov nworks, place
+                inc nworks
+                lea one[place], one
+                mov file1, one.file
+                mov func, one.func
+                mov -1, one.why_insn
+            }
+            add sizeof(LearnFunc), func
+            dec left
+        }
+        call sort_works()
+        mov works, first
+    }
+}
+
+# By address, as gcc keeps the C's order.  Only file, func and why_insn are set yet
+function sort_works {
+    regs  rax early    : *LearnWork
+          rcx late    : *LearnWork
+          rdx i    : i64
+          rsi j    : i64
+          rdi one  : *LearnFunc
+          r8  other : *LearnFunc
+          r9  low  : u64
+
+    mov 0, i
+    mov works, early
+    loop {
+        cmp nworks, i
+        jge break
+        mov i, j
+        mov early, late
+        loop {
+            inc j
+            cmp nworks, j
+            jge break
+            add sizeof(LearnWork), late
+            mov late.func, other
+            mov other.low, low
+            mov early.func, one
+            if low < one.low {
+                mov other, early.func
+                mov one, late.func
+            }
+        }
+        add sizeof(LearnWork), early
+        inc i
+    }
+}
+
+# Its instructions, without the nops gcc fills up with, and what it takes and gives
+function first_look {
+    regs  r12 func   : *LearnFunc
+          r13 from   : *LearnInsn
+          r14 left   : i64
+          r15 var    : *LearnVar
+          rbp to     : *LearnInsn
+          rax room   : *u8
+          rax yes    : i64
+          rax made   : *u8
+          rax reg    : i64
+          rdi size   : i64
+          rdi insn   : *LearnInsn
+          rsi copy   : *LearnInsn
+          rdi its    : *LearnFunc
+          rdi type   : *LearnType
+          rsi name   : reads *u8
+          rsi why    : *u8
+          rcx why1   : reads *u8
+
+    preserve r12-r15, rbp {
+        mov work.func, func
+        mov func.ninsns, left
+        mov left, size
+        inc size
+        imul sizeof(LearnInsn), size
+        mov zero_room(size), room
+        mov room as *LearnInsn, to
+        mov to, work.insns
+        mov func.insns, from
+        loop {
+            cmp 0, left
+            jle break
+            mov from, insn
+            mov is_nop(insn), yes
+            if yes = 0 {
+                mov from, insn
+                mov to, copy
+                call copy_insn(insn, copy)
+                if to.ops = 0 {        # none: three that are nothing, so that all can be read
+                    mov zero_room(3 * sizeof(LearnOp)), room
+                    mov room as *LearnOp, to.ops
+                }
+                add sizeof(LearnInsn), to
+                inc work.ninsns
+            }
+            add sizeof(LearnInsn), from
+            dec left
+        }
+        if work.ninsns = 0 {
+            lea nothing, name
+            call refuse_as(work, -1, name)
+            return 0
+        }
+        mov func, its
+        mov result_place(its), reg
+        mov reg, work.result_reg
+        if reg != NO_PLACE {
+            mov 1, work.has_result
+            mov func.type, type
+            mov type_of(type, 0), made
+            if made = 0 {
+                mov why_type, name
+                mov joined("the function gives ", name, "", "", ""), made
+                mov made, why
+                call refuse(work, -1, why)
+                return 0
+            }
+            mov func.type, type
+            mov cut_type(type), made
+            mov made, work.result
+        }
+        if func.nparams > 6 {
+            lea seven, name
+            call refuse_as(work, -1, name)
+            return 0
+        }
+        mov func.params, var
+        mov func.nparams, left
+        if types_of_vars(work, var, left, "the parameter ") = 0 { return 0 }
+        mov func.vars, var
+        mov func.nvars, left
+        if types_of_vars(work, var, left, "the variable ") = 0 { return 0 }
+        return 1
+    }
+}
+
+function copy_insn {
+    regs  rax word : u64
+          rcx i    : i64
+          rsi to0  : *u64
+          rdi from0 : reads *u64
+    mov insn as reads *u64, from0
+    mov copy as *u64, to0
+    mov 0, i
+    loop {
+        mov from0[i], word
+        mov word, to0[i]
+        inc i
+        cmp sizeof(LearnInsn) / 8, i
+    } jl
+}
+
+# Each has to have a JP10 type.  A variable whose type is not known is let through
+function types_of_vars {
+    regs  r12 var   : *LearnVar
+          r13 left  : i64
+          r14 title : reads *u8
+          rax made  : *u8
+          rdi first : reads *u8
+          rdi type  : *LearnType
+          rsi name  : reads *u8
+          rsi why   : *u8
+          rcx reason : reads *u8
+
+    preserve r12-r14 {
+        mov vars, var
+        mov count, left
+        mov what, title
+        loop {
+            cmp 0, left
+            jle break
+            mov var.type, type
+            if type != 0 || var.is_param != 0 {
+                mov type_of(type, 0), made
+                if made = 0 {
+                    mov title, first
+                    mov var.name, name
+                    mov why_type, reason
+                    mov joined(first, name, " is ", reason, ""), made
+                    mov made, why
+                    call refuse(work, -1, why)
+                    return 0
+                }
+            }
+            add sizeof(LearnVar), var
+            dec left
+        }
+        return 1
+    }
+}
+
+function learn_values {
+    regs  r12 i    : i64
+          rax room : *u8
+          rdi size : i64
+          rdi which : i64
+
+    preserve r12 {
+        if first_look(work) = 0 { return 0 }
+        if prologue(work) = 0 { return 0 }
+        if make_blocks(work) = 0 { return 0 }
+        if order_blocks(work) = 0 { return 0 }
+        if find_loops(work) = 0 { return 0 }
+        mov work.ninsns, size
+        imul sizeof(LearnEffect), size
+        mov zero_room(size), room
+        mov room as *LearnEffect, work.effects
+        mov work.ninsns, size
+        shl 3, size
+        mov zero_room(size), room
+        mov room as **LearnCall, work.calls
+        mov 0, i
+        loop {
+            mov i, which
+            if reads_of(work, which) = 0 { return 0 }
+            inc i
+            cmp work.ninsns, i
+        } jl
+        call find_live(work)
+        call make_defs(work)
+        call follow_values(work)
+        if make_webs(work) = 0 { return 0 }
+        return 1
+    }
+}
