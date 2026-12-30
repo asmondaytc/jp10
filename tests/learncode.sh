@@ -243,7 +243,31 @@ END
     code longtype six | grep -q 'q\.six' || wrong "q.six is not read"
 }
 
+# The lines are in a table that moves as it grows.  Whether it moves is up to realloc, so
+# this one always does, and blanks the old place, which nothing else gets: what is written
+# there is lost every time, on every machine
+always_moves() {
+    cat > "$out/moves.c" << 'END'
+#include <malloc.h>
+#include <stdlib.h>
+#include <string.h>
+void *realloc(void *old, size_t size)
+{
+    char *new = malloc(size);
+    size_t had = old != NULL ? malloc_usable_size(old) : 0;
+
+    if (new == NULL || old == NULL)
+        return new;
+    memcpy(new, old, had < size ? had : size);
+    memset(old, 0, had);
+    return new;
+}
+END
+    gcc -shared -fPIC -O1 -fno-builtin -o "$out/moves.so" "$out/moves.c" || wrong "moves.c does not build"
+}
+
 keptnote() {
+    always_moves
     : > "$out/keptnote.c"
     # The lines are kept in a table that moves as it grows: one of these is at its end
     steps=
@@ -251,7 +275,10 @@ keptnote() {
         steps="$steps b $([ $((count % 2)) = 1 ] && echo '*=' || echo '^=') a;"
         echo "long f$count(long a, long b) {$steps return b * 4 + a + 9; }" >> "$out/keptnote.c"
     done
+    # (the last: with AddressSanitizer, make sanitize, its own library need not come first)
+    export LD_PRELOAD="$out/moves.so" ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}verify_asan_link_order=0"
     learns_soon keptnote
+    unset LD_PRELOAD
     for count in $(seq 34); do
         sed -n "/^function f$count {/,/^}/p" "$out/keptnote.j10" | grep -q '^    mov b2*, v1 .*gcc: leaq 9(' || wrong "f$count has no note on its leaq, or beside another line"
     done
