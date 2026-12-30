@@ -18191,7 +18191,7 @@ function check_value {
             mov type_text(ty), rn
             mov param_text(fn0, idx), spell
             if bits = wide {
-                call eprint(path0, ":", line0, ": error: ", sl, " (", sn, ") does not fit in ", spell, ", which is ", rn, "\n    To read the same bits as another type, use as.  Use fit to check the value first.\n")
+                call eprint(path0, ":", line0, ": error: ", sl, " (", sn, ") does not fit in ", spell, ", which is ", rn, "\n    To read the same bits as another type, write: ", sl, " as ", rn, ".  Use fit to check the value first.\n")
                 call leave(1)
             }
             call eprint(path0, ":", line0, ": error: ", sl, " (", sn, ") does not fit in ", spell, ", which is ", rn, "\n    Use fit to put it into a variable of type ", rn, " first.\n")

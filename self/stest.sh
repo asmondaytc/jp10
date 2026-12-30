@@ -47,7 +47,8 @@ same() {
 # What borrows r11, and what to do for a value that was in it or in xmm15.  First,
 # for the many broken copies these catch.
 for f in tests/errors/check_r11_*.j10 tests/errors/check_lost_*.j10 tests/errors/check_scratch_r11_*.j10 \
-    tests/scratchadvice.j10 tests/lists/r11_*.j10; do same "$f" "$f"; done
+    tests/errors/check_arg_*sign.j10 tests/errors/check_arg_mode_field.j10 \
+    tests/scratchadvice.j10 tests/signas.j10 tests/lists/r11_*.j10; do same "$f" "$f"; done
 
 for seed in $(seq 1 "${STEST_SEEDS:-60}"); do
     rm -f "$t/less.j10"
