@@ -21,6 +21,7 @@
 #   keptnote  gcc's instruction stands beside its line, however many lines there are
 #   ownnote   what is said of a refused function does not turn up in the next one
 #   longtype  two structs that differ only after many letters stay two
+#   widecast  a number of the other sign goes into a wide multiply with its as
 [ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/learncode.sh JP10 FOLDER PART" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C
 jp10=$1 part=$3
@@ -269,7 +270,18 @@ END
     ! grep -q 'before it' "$out/one" || wrong "after has a note of refused: $(grep 'before it' "$out/one")"
 }
 
+widecast() {
+    cat > "$out/widecast.c" << 'END'
+unsigned long mixed(long a, long b) { return (unsigned __int128)(unsigned long)a * (unsigned long)b >> 64; }
+unsigned long same(unsigned long a, unsigned long b) { return (unsigned __int128)a * b >> 64; }
+END
+    learns widecast 0
+    # (which number gcc takes first is its own choice)
+    code widecast mixed | grep -qE 'mul_high_u64\((a as u64, b as u64|b as u64, a as u64)\), ' || wrong "mixed: $(code widecast mixed | grep mul_high)"
+    code widecast same | grep -qE 'mul_high_u64\((a, b|b, a)\), ' || wrong "same: $(code widecast same | grep mul_high)"
+}
+
 case $part in
-    inline|clone|nameless|jump|multiply|unnamed|longcall|second|twonames|longtype|keptnote|ownnote) $part ;;
+    inline|clone|nameless|jump|multiply|unnamed|longcall|second|twonames|longtype|keptnote|ownnote|widecast) $part ;;
     *) echo "learncode.sh: no part $part" >&2; exit 2 ;;
 esac

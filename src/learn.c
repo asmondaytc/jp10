@@ -3846,8 +3846,10 @@ static void emit_mul128(LFn *F, int indent, int i)
         if (m[0].kind == O_IMM)
             t = sg && m[0].imm < 0 ? fmt("-0x%llX", 0ULL - (unsigned long long)m[0].imm)
                                    : fmt("0x%llX", (unsigned long long)m[0].imm);
-        else
-            t = as_sign(operand(F, j, &m[0], NULL, &st), st, type);
+        else {
+            t = operand(F, j, &m[0], NULL, &st);    /* it sets st, for the next line */
+            t = as_sign(t, st, type);
+        }
         if (m[1].reg == RAX)
             a = t;
         else
