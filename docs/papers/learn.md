@@ -69,6 +69,9 @@ They keep their words, so that the two translators can be compared to the byte. 
 | a name JP10 cannot have | `FILE.c: a library's name is the file's, and FILE is not a JP10 name`, or `FILE is a JP10 word, so it cannot be the library's name` |
 | no such function | `FILE.c has no function NAME` |
 | gcc refuses the C | gcc's own messages, then `jp10 learn: gcc could not compile FILE.c` |
+| gcc is not there | `jp10 learn: gcc could not be started`, and `Is gcc installed?` |
+| Linux refuses a process, for gcc, objdump or the check | `jp10 learn: TOOL could not be started`, and `Linux refused to start a process. Try it again.` |
+| a command of more than 131,072 bytes, the longest word Linux takes | `jp10 learn: the gcc options are too long` |
 | objdump fails | `jp10 learn: objdump -d failed`, and `Is objdump (binutils) installed?` |
 | objdump writes something new | `jp10 learn: objdump wrote something it does not expect, in WHAT:`, and the line |
 | functions were refused | `jp10 learn: 1 of 4 functions not written in JP10: parity` |
@@ -80,10 +83,10 @@ They keep their words, so that the two translators can be compared to the byte. 
 #   why:  the function gives the low 32 bits of rax, last written as 64 bits: C cuts a value to a smaller type without a word here.  JP10 reads a smaller part of a register only through fit, so this is refused (docs/history.md, jp10 learn, decision 1)
 ```
 
-**Two old faults of the messages** are on the changeover list, and are repaired too:
+**Two old faults of the messages** are on the changeover list, and are repaired in both, in the C by jpterm:
 
-- When Linux refuses to start a process, learn says that gcc could not compile the file, and that gcc's messages are above. There are none. It gets the message `self/check` has for a tool that cannot be started.
-- With a `TMPDIR` of about 1,000 bytes or more the commands are cut, and learn says that objdump failed. In JP10 a command is made as long as it is. The C gets the same.
+- When Linux refuses to start a process, learn says that gcc could not compile the file, and that gcc's messages are above. There are none. It says that gcc could not be started. The same holds for each run of objdump and for the check, where a refusal passed without a word.
+- With a `TMPDIR` of about 1,000 bytes or more the commands are cut, and learn says that objdump failed. Now a command is made as long as it is, up to what Linux takes.
 
 `jp10: error: jp10 learn is not in 2.0` goes.
 

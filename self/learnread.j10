@@ -87,6 +87,7 @@ const   public LT_VOID = 0             # kinds of types: as in src/learn.h
         MOST_SYMBOL = 99
         MOST_BYTES  = 1073741824       # of a section
         ALL_ONES    = 18446744073709551615
+        LONGEST     = 131072           # bytes of one word that Linux takes, its 0 too
 
 # Short words in the names below: insn is an instruction, op an operand, func a function,
 # param a parameter, var a variable, and nTHINGS how many THINGS there are.
@@ -447,8 +448,12 @@ functions
         changes number_end, number_minus, too_big
 
     # ---- gcc and objdump
-    # Runs a command in the shell.  What it writes, both ways, or "" when there is none
-    run_tool(rdi command: reads *u8, rsi tool: reads *u8)
+    # Linux refused the process for a tool, or a command, that learn starts
+    public learn_not_started(rdi tool: reads *u8)
+        returns never
+    # Runs tool with words after it.  What it writes, both ways, or "" when there is none.
+    # Through the shell, which becomes the tool: it has no process of its own to start.
+    run_tool(rdi tool: reads *u8, rsi words: reads *u8)
         returns rax said: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, tool_status
         uses    folder, page, alone, refused, at_start
@@ -2686,26 +2691,45 @@ function read_line_table {
 # gcc and objdump
 # ---------------------------------------------------------------------
 
+function learn_not_started {
+    call eprint("jp10: error: jp10 learn: ", tool, " could not be started\n    Linux refused to start a process. Try it again.\n")
+    call leave(1)
+}
+
 function run_tool {
     regs  r12 name    : reads *u8
+          r13 line0   : *u8
           rax whole   : *u8
           rax status  : i64
+          rax length  : i64
+          rcx after   : reads *u8
+          rdi first   : reads *u8
           rdi line    : reads *u8
           rdi path    : reads *u8
           rsi out     : **u8
           rdx size_at : *i64
-          rdx where   : reads *u8
+          r8  where   : reads *u8
     stack bytes : *u8
           size  : i64
 
-    preserve rbx, r12 {
+    preserve r12, r13 {
         mov tool, name
+        mov words, after
+        mov joined("exec ", name, " ", after, " > '"), whole
+        mov whole, first
         mov folder, where
-        mov joined(command, " > '", where, "/gcc.txt' 2>&1", ""), whole
-        mov whole, line
+        mov joined(first, where, "/gcc.txt' 2>&1", "", ""), whole
+        mov whole, line0
+        mov line0, line
+        mov str_length(line), length
+        if length >= LONGEST {
+            call eprint("jp10: error: jp10 learn: the gcc options are too long\n    Give fewer, or shorter ones.\n")
+            call leave(1)
+        }
+        mov line0, line
         mov run_stoppable(line), status
         mov status, tool_status
-        if status < 0 { call check_tool(name, status) }
+        if status < 0 { call learn_not_started(name) }
         mov folder, path
         mov joined(path, "/gcc.txt", "", "", ""), whole
         mov whole, path
@@ -2719,16 +2743,16 @@ function run_tool {
 function objdump {
     regs  rbx to    : *Lines
           rax made  : *u8
-          rdi line  : reads *u8
+          rsi line  : reads *u8
           rdi whole : *u8
-          rcx its   : reads *u8
+          rdx its   : reads *u8
 
     preserve rbx {
         mov into, to
         mov object, its
-        mov joined("objdump ", how, " '", its, "'"), made
+        mov joined(how, " '", its, "'", ""), made
         mov made, line
-        mov run_tool(line, "objdump"), made
+        mov run_tool("objdump", line), made
         mov made, whole
         call split_lines(whole, to)
     }
@@ -2797,15 +2821,19 @@ function learn_read {
         mov made, object
         # The user's options first: where one says otherwise (-O2), learn's own win
         if given = 0 {
-            mov joined("gcc -c ", learn_gcc_options, " -o '", "", ""), made
+            mov joined("-c ", learn_gcc_options, " -o '", "", ""), made
         } else {
-            mov joined("gcc -c ", given, " ", learn_gcc_options, " -o '"), made
+            mov joined("-c ", given, " ", learn_gcc_options, " -o '"), made
         }
         mov made, first
         mov object, middle
         mov joined(first, middle, "' '", path1, "'"), made
-        mov made, first
-        mov run_tool(first, "gcc"), made
+        mov made, middle
+        mov run_tool("gcc", middle), made
+        if tool_status = 126 || tool_status = 127 {    # sh found none, or none it may run
+            call eprint("jp10: error: jp10 learn: gcc could not be started\n    Is gcc installed?\n")
+            call leave(1)
+        }
         if tool_status != 0 {
             call eprint(made)
             call eprint("jp10: error: jp10 learn: gcc could not compile ", path1, "\n    The messages above are gcc's own.\n")

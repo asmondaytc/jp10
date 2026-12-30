@@ -54,6 +54,7 @@ export TMPDIR="$t/tmp"
 mkdir "$t/tmp" "$t/folder" "$t/fake" "$t/real" "$t/work"
 tools=$PATH        # where the two find gcc and objdump
 work=$t/folder     # and what they tell them to write in
+limit=             # a command that starts them, with less than they need
 n=0
 crashed=0
 turn=0
@@ -72,9 +73,9 @@ both() {
     shift 2
     n=$((n + 1))
     # (when it crashes, the shell says so: that is counted below)
-    { (PATH=$tools; ulimit -t 20; "$C" "$1" "$work" ${2+"$2"} ${3+"$3"}) > "$t/c.out" 2> "$t/c.err"
+    { (PATH=$tools; ulimit -t 20; $limit "$C" "$1" "$work" ${2+"$2"} ${3+"$3"}) > "$t/c.out" 2> "$t/c.err"
     cs=$?; } 2> /dev/null
-    (PATH=$tools; ulimit -t 20; "$J" "$1" "$work" ${2+"$2"} ${3+"$3"}) > "$t/j.out" 2> "$t/j.err"
+    (PATH=$tools; ulimit -t 20; $limit "$J" "$1" "$work" ${2+"$2"} ${3+"$3"}) > "$t/j.out" 2> "$t/j.err"
     js=$?
     spent "$js" "$name"
     [ "$js" -le 1 ] || { bad "$name: status $js: $(head -n 2 "$t/j.err")"; return; }
@@ -87,6 +88,7 @@ both() {
     [ "$wanted" = any ] || [ "$js" -eq "$wanted" ] || bad "$name: status $js, and not $wanted: $(head -n 2 "$t/j.err")"
     cmp -s "$t/c.out" "$t/j.out" || { bad "$name: what was read"; diff "$t/c.out" "$t/j.out" | head -n 6 | cut -c 1-200; }
     cmp -s "$t/c.err" "$t/j.err" || { bad "$name: standard error"; diff "$t/c.err" "$t/j.err" | head -n 6 | cut -c 1-200; }
+    return 0
 }
 
 # ---- What gcc makes of C, the largest files first
@@ -178,9 +180,57 @@ export FAILS=
 mkdir "$t/only"
 for tool in sh cat; do ln -s "$(command -v $tool)" "$t/only/"; done
 tools=$t/only
-mine && both "no gcc" 1 t.c
+said() {    # the last case of this part had this message
+    printf 'jp10: error: jp10 learn: %s\n    %s\n' "$1" "$2" | cmp -s - "$t/j.err" || bad "$name: it said $(head -n 2 "$t/j.err")"
+}
+mine && both "no gcc" 1 t.c && said "gcc could not be started" "Is gcc installed?"
+mkdir "$t/locked"
+cp "$t/only/sh" "$t/locked/"
+echo 'exit 0' > "$t/locked/gcc"
+tools=$t/locked
+mine && both "a gcc that may not be run" 1 t.c && said "gcc could not be started" "Is gcc installed?"
+tools=$t/only
 cp "$t/fake/gcc" "$t/only/"
 mine && both "no objdump" 1 t.c
+
+# Linux takes 131,072 bytes as one word, with the 0 at its end, and the command is one
+tools=$t/fake:$PATH
+bytes="exec gcc -c '-DMANY=' $opts -o '$work/learn.o' 't.c' > '$work/gcc.txt' 2>&1"
+many=$(printf '%0131072d' 0)
+for more in -1 0 1; do
+    mine || continue
+    word=$(printf '%s' "$many" | head -c $((131071 - ${#bytes} + more)))
+    if [ $more = 1 ]; then
+        both "a command of a byte too many" 1 t.c "-DMANY=$word"
+        said "the gcc options are too long" "Give fewer, or shorter ones."
+    else
+        both "the longest command, $more" 0 t.c "-DMANY=$word"
+    fi
+done
+
+# Linux refuses the process: from the start, or after the tool whose first word is LAST
+if has prlimit "learn: when Linux refuses to start gcc or objdump" \
+    && not_root "learn: when Linux refuses to start gcc or objdump"; then
+    no="Linux refused to start a process. Try it again."
+    limit="$(command -v prlimit) --nproc=1:1"
+    mine && both "refused from the start" 1 t.c && said "gcc could not be started" "$no"
+    limit=
+    mkdir "$t/then"
+    for tool in gcc objdump; do
+        { cat "$t/fake/$tool"; echo '[ "$1" != "$LAST" ] || prlimit --pid $PPID --nproc=1:1'; } \
+            | sed 's/^exit 0$//' > "$t/then/$tool"
+    done
+    chmod +x "$t/then/gcc" "$t/then/objdump"
+    tools=$t/then:$PATH
+    for last in -c --dwarf=info --dwarf=loc -d -s; do
+        export LAST=$last
+        mine && both "refused after $last" 1 t.c && said "objdump could not be started" "$no"
+    done
+    # (after the last of them learn starts nothing here, so the limit changes nothing)
+    export LAST=--dwarf=decodedline
+    mine && both "refused after the last objdump" 0 t.c
+    unset LAST
+fi
 tools=$PATH work=$t/none
 mine && both "a folder that is not there" 1 t.c
 work=$t/folder
