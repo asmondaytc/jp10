@@ -13,6 +13,7 @@
 #             written
 #   nameless  a function that gets a name from nowhere stops it
 #   jump      goto *p has no target, and is refused
+#   multiply  a multiply with three operands only writes its last
 [ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/learncode.sh JP10 FOLDER PART" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C
 jp10=$1 part=$3
@@ -102,7 +103,22 @@ jump() {
     grep -q '^#   why:  a jump out of the function (gcc: jmp' "$out/jump.j10" || wrong "$(grep 'why:' "$out/jump.j10")"
 }
 
+multiply() {
+    cat > "$out/multiply.c" << 'END'
+int times(int c) { return c * 100; }
+unsigned scale(unsigned c) { return c * 100; }
+int cut(long c) { int low = c; return low * low; }
+END
+    learns multiply 1
+    for name in times scale; do
+        code multiply $name > "$out/one"
+        grep -q "^    imul 100, " "$out/one" || wrong "$name: $(grep 'why:' "$out/multiply.j10")"
+    done
+    # A multiply with two operands reads the one it writes, and this one was a long
+    grep -q "^#   why: .*imull .* reads the low 32 bits" "$out/multiply.j10" || wrong "cut is not refused for its multiply"
+}
+
 case $part in
-    inline|clone|nameless|jump) $part ;;
+    inline|clone|nameless|jump|multiply) $part ;;
     *) echo "learncode.sh: no part $part" >&2; exit 2 ;;
 esac

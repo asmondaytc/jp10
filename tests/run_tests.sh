@@ -2637,7 +2637,7 @@ check_learn() {     # JP10
         [ "$each$ROOT_USER" != refusedyes ] || continue
         why="$each: $(sh tests/learnstart.sh "$lj" "$ld/start" "$each" 2>&1)" || return 1
     done
-    for each in inline clone nameless jump; do
+    for each in inline clone nameless jump multiply; do
         why="$each: $(sh tests/learncode.sh "$lj" "$ld/code" "$each" 2>&1)" || return 1
     done
     for lesson in count pairs bits widen items largest list months clib casts tophalf faults moved; do
@@ -5654,7 +5654,8 @@ done
 for each in "inline: an inline function with code of its own is written like any other" \
             "clone: a clone that gcc makes of a function is not taken for it" \
             "nameless: a function without a name stops it" \
-            "jump: goto *p is a jump out of the function"; do
+            "jump: goto *p is a jump out of the function" \
+            "multiply: a multiply that only writes its target is no cut of what was there"; do
     if sh tests/learncode.sh "$JP10_SEED_ABS" "$LE/code" "${each%%:*}" > "$LE/code.out" 2>&1; then
         ok "learn: ${each#*: }"
     else

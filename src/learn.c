@@ -2367,7 +2367,7 @@ static void assign_types(LFn *F)
                 || strcmp(bm, "ror") == 0))
                 continue;
             if (k2 == in->nops - 1 && !(strcmp(bm, "cmp") == 0 || strcmp(bm, "test") == 0)
-                && !is_two_addr(bm)
+                && (!is_two_addr(bm) || (strcmp(bm, "imul") == 0 && in->nops == 3))
                 && !(in->nops == 1 && (strcmp(bm, "div") == 0 || strcmp(bm, "idiv") == 0
                                        || strcmp(bm, "mul") == 0 || strcmp(bm, "imul") == 0
                                        || strcmp(bm, "not") == 0 || strcmp(bm, "neg") == 0
