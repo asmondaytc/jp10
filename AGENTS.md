@@ -14,6 +14,12 @@ Read [docs/ai-start.md](docs/ai-start.md) before you write or change any JP10 (`
 - A full round means the gate in a fresh clone, all of `broken.sh` and the full `make test`, nothing skipped, on exactly the commit that goes out. Rig's batches and a hotfix's own round are both full rounds.
 - After a reboot, check `perf_event_paranoid` before any round.
 - Use the default job count; don't lower it because another agent is testing. A failure during overlapping tests is rerun alone before it counts.
+- **Before you add or change a test,** read "Tests and their tools" in `~/.local/share/jp10/gouge.md`, and:
+  - Each check has its own program. Never change a shared one for one check.
+  - A limit lies far from both the right and the wrong value.
+  - Wait for the state, not for time to pass or for a call to come back.
+  - Check that the fault you put in really happened, and that a broken copy builds.
+  - Run a timing check about 20 times on a busy computer.
 - Tools that are committed are written in JP10 or shell; checkers of JP10's output in C, shell or system tools. No Python in the repository, but for `bench/dupes/python/dupes.py` and `bench/primes/primes.py`, which the benchmarks compare with.
 - Window tests run only in an Xvfb display of their own.
 - The language changes only when Ted decides it. The translator never silently changes code.
@@ -48,17 +54,18 @@ Read [docs/ai-start.md](docs/ai-start.md) before you write or change any JP10 (`
   **Log every use** by appending one line to `~/.local/share/jp10/musashi.log` (outside the project, so make never wipes it and git never sees it):
 
   ```
-  DATE | AGENT | part | seen | problem | best known way | clean / language finding | C / JP10 / shell
+  DATE | AGENT | part | seen | problem | best known way | clean / language finding | C / JP10 / shell | gouge
   ```
 
-  For example: `2026-12-26 | translator | tests | status 1 read as 0 | $? stood after a $(basename ...), whose status it gave | save $? on the very next line | clean | shell`. Append with `>>`, never rewrite the file: the older lines have no part and no seen, and stay as they are.
+  For example: `2026-12-26 | translator | tests | status 1 read as 0 | $? stood after a $(basename ...), whose status it gave | save $? on the very next line | clean | shell | gouge: nothing`. Append with `>>`, never rewrite the file: the older lines have fewer fields, and stay as they are.
 
   - **part:** where it showed: checker, guardian, print, tests, editor ...
   - **seen:** what someone would meet: the exact message, status or behavior, such as `status 1 read as 0` or `"cannot write to standard output"`. Not the cause; that is the problem.
+  - **gouge:** what the gouge gave when you looked there first: `gouge: line N`, `gouge: nothing` or `gouge: not looked`.
 
-  The last field is the language the fix was written in. A “clean” in C or shell doesn’t test JP10: only a JP10 line can have a language finding.
+  The field before `gouge` is the language the fix was written in. A “clean” in C or shell doesn’t test JP10: only a JP10 line can have a language finding.
 
-  **When something goes wrong, look first** in `~/.local/share/jp10/gouge.md`: the log by part and by what was seen, with the line that fixed it last time. It is made from the log and may be rewritten; the log is the record.
+  **For a failed test, wrong output, a hang or a crash, look first** in `~/.local/share/jp10/gouge.md`: the log by part and by what was seen, with the line that fixed it last time. Read the whole section that fits, before you debug; don't search for one word. Not for a message of the checker: the message is quicker. The paperboy owns that page and adds a row for each new line of the log; the log is the record.
 
 ## The crew
 
