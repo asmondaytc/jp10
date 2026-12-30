@@ -1,0 +1,7 @@
+# jp10 learn puts gcc's instruction beside another line, when there are many.
+file learn.c
+old
+    add_note(&F->lines[first], "gcc: %s", in->text);
+new
+    add_note(&F->lines[first < 16 ? first : 0], "gcc: %s", in->text);
+end

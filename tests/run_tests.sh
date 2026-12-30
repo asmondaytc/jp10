@@ -2637,7 +2637,7 @@ check_learn() {     # JP10
         [ "$each$ROOT_USER" != refusedyes ] || continue
         why="$each: $(sh tests/learnstart.sh "$lj" "$ld/start" "$each" 2>&1)" || return 1
     done
-    for each in inline clone nameless jump multiply unnamed; do
+    for each in inline clone nameless jump multiply unnamed longcall second twonames longtype keptnote ownnote; do
         why="$each: $(sh tests/learncode.sh "$lj" "$ld/code" "$each" 2>&1)" || return 1
     done
     for lesson in count pairs bits widen items largest list months clib casts tophalf faults moved; do
@@ -5656,7 +5656,13 @@ for each in "inline: an inline function with code of its own is written like any
             "nameless: a function without a name stops it" \
             "jump: goto *p is a jump out of the function" \
             "multiply: a multiply that only writes its target is no cut of what was there" \
-            "unnamed: a parameter without a name refuses its function, and no other"; do
+            "unnamed: a parameter without a name refuses its function, and no other" \
+            "longcall: a call goes to the function it names, however long the name" \
+            "second: a long variable name that needs a second one gets it" \
+            "twonames: two long variable names that differ at their end stay two" \
+            "longtype: two long struct names that differ at their end stay two" \
+            "keptnote: gcc's instruction stands beside its line, among many lines" \
+            "ownnote: a note of a refused function does not turn up in the next one"; do
     if sh tests/learncode.sh "$JP10_SEED_ABS" "$LE/code" "${each%%:*}" > "$LE/code.out" 2>&1; then
         ok "learn: ${each#*: }"
     else

@@ -77,7 +77,7 @@ typedef struct {
 typedef struct {
     unsigned long addr, next;
     char mn[24];            /* the mnemonic, as objdump wrote it */
-    char text[160];         /* gcc's instruction, as gcc's own .s writes it */
+    char *text;             /* gcc's instruction, as gcc's own .s writes it */
     int nops;
     COp op[3];              /* in AT&T order: sources first, destination last */
     int has_target;
