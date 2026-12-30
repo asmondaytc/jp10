@@ -135,8 +135,10 @@ fi
 # who runs this.  And a script that uses a tool which not every computer has asks for it:
 # one that does not would fail there, or test nothing.
 # own_way FILE...: the lines that ask in another way, and the tools nobody asked for
+# (which is also a register's name in self/*.j10, so a row of broken.sh may say "if which = ")
 own_way() {
-    grep -nE 'command -v [^)]*> */dev/null|id -u|if (which|type) ' /dev/null "$@"
+    grep -nE 'command -v [^)]*> */dev/null|id -u' /dev/null "$@"
+    grep -nE 'if (which|type) ' /dev/null "$@" | grep -vE '^[^:]*:[0-9]+: *row '
     for f; do
         for tool in strace gdb objcopy objdump readelf nm; do
             grep -vE '^ *(#|row )|has '"$tool"' ' "$f" | grep -qE '(^|[ (|;&`"])'"$tool"'([ )]|$)' || continue
@@ -150,13 +152,15 @@ if own_way $(ls self/*.sh | grep -vx 'self/skip\.sh\|self/ftest\.sh') > "$work/s
     fail=1
 fi
 # What it has to find, and what it has to let through
-printf '%s\n' 'bare "$(command -v strace)" -f -o calls true' 'objcopy -O binary a b' 'command -v gdb > /dev/null || exit' > "$work/bad.sh"
-printf '%s\n' '# strace shows it' 'if has strace "a trace"; then strace true; fi' 'has objcopy "the text" || :' 'objcopy a b' > "$work/good.sh"
+printf '%s\n' 'bare "$(command -v strace)" -f -o calls true' 'objcopy -O binary a b' 'command -v gdb > /dev/null || exit' 'if which perf; then perf; fi' "row a b '\$(id -u)' ''" > "$work/bad.sh"
+printf '%s\n' '# strace shows it' 'if has strace "a trace"; then strace true; fi' 'has objcopy "the text" || :' 'objcopy a b' "    row learn f 'if which = 1 {' ''" > "$work/good.sh"
 got=$(own_way "$work/bad.sh" "$work/good.sh" | sed "s|$work/||")
-if [ "$got" != 'bad.sh:3:command -v gdb > /dev/null || exit
+if [ "$got" != "bad.sh:3:command -v gdb > /dev/null || exit
+bad.sh:5:row a b '\$(id -u)' ''
+bad.sh:4:if which perf; then perf; fi
 bad.sh uses strace, and does not ask for it
 bad.sh uses gdb, and does not ask for it
-bad.sh uses objcopy, and does not ask for it' ]; then
+bad.sh uses objcopy, and does not ask for it" ]; then
     echo "FAIL what is found of tools nobody asked for: $got"
     fail=1
 fi
