@@ -1,0 +1,18 @@
+program bad
+
+data    price : f64 = 0.5
+        cost  : f64 = 1.5
+
+functions
+    work()
+        changes cost
+        uses    price
+    start()
+
+code
+
+function work {
+    mov price, cost
+}
+
+function start { call exit(0) }

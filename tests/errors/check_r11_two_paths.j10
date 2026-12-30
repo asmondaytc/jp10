@@ -1,0 +1,22 @@
+program bad
+
+data    near : i64 = 1
+        wide : i64 = 0
+
+functions
+    work(rdi number: i64, rsi small: i32)
+        changes rax, wide
+        uses    near
+    start()
+
+code
+
+function work {
+    regs  rax long : i64
+
+    mov 1, long
+    if number > 5 { mov near, wide } else { imul small, long }
+    add small, long
+}
+
+function start { call exit(0) }

@@ -1,0 +1,23 @@
+program bad
+
+data    at : i64 = 1
+
+buffers counts : i32[8]
+
+functions
+    work()
+        changes rax, counts
+        uses    at
+    get()
+        returns rax i32
+    start()
+
+code
+
+function work {
+    mov get(), counts[at]
+}
+
+function get { return 1 }
+
+function start { call exit(0) }

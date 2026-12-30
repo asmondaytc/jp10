@@ -1,0 +1,17 @@
+program bad
+
+buffers items : i64[8]
+        place : *i64
+
+functions
+    work()
+        changes items, place
+    start()
+
+code
+
+function work {
+    lea items, place
+}
+
+function start { call exit(0) }

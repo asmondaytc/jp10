@@ -1,0 +1,20 @@
+program bad
+
+buffers items : i64[8]
+
+functions
+    work()
+        returns rax i64
+        changes r11, items
+    start()
+
+code
+
+function work {
+    regs  r11 index : i32
+
+    mov 1, index
+    return items[index]
+}
+
+function start { call exit(0) }

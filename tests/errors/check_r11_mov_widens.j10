@@ -1,0 +1,16 @@
+program bad
+
+data    wide : i64 = 0
+
+functions
+    work(rsi small: i32)
+        changes wide
+    start()
+
+code
+
+function work {
+    mov small, wide
+}
+
+function start { call exit(0) }

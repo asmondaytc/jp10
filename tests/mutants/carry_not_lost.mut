@@ -2,6 +2,7 @@
 file regcheck.c
 old
     if (s->carry_r11)
-        lose_reg(w, st, R11, line, BY_CARRY, d, 1);
+        borrow_reg(w, st, R11, line, BY_CARRY, d,
+                   "Loading arguments that read each other in a circle");
 new
 end

@@ -1,0 +1,2 @@
+tests/errors/check_lost_if_decimal.j10:24: error: held is in r11, which the scratch work on line 23 destroys
+    Keep held in another register, or use ucomisd and a jump on line 23, which can name another scratch register with via.

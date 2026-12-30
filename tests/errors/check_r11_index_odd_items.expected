@@ -1,0 +1,2 @@
+tests/errors/check_r11_index_odd_items.j10:19: error: line 19 changes r11, which is not in the changes of work, and nothing puts r11 back before the closing } on line 20
+    An index of items of 24 bytes uses r11 as scratch.  List r11 in changes, or preserve it and restore it before every way out.

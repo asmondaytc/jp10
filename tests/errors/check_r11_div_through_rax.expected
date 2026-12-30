@@ -1,0 +1,2 @@
+tests/errors/check_r11_div_through_rax.j10:19: error: line 19 changes r11, which is not in the changes of work, and nothing puts r11 back before the closing } on line 20
+    div by a value reached through rax or rdx uses r11 as scratch.  List r11 in changes, or preserve it and restore it before every way out.

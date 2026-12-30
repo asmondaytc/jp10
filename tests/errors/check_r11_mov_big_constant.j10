@@ -1,0 +1,16 @@
+program bad
+
+data    wide : i64 = 0
+
+functions
+    work()
+        changes wide
+    start()
+
+code
+
+function work {
+    mov 5000000000, wide
+}
+
+function start { call exit(0) }

@@ -1,0 +1,2 @@
+tests/errors/check_lost_if_xmm15.j10:22: error: kept is in xmm15, which the scratch work on line 21 destroys
+    Keep kept in another register, or use ucomisd and a jump on line 21, which can name another scratch register with via.

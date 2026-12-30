@@ -1,0 +1,7 @@
+# The reason r11 is used is that of the last line that borrows it, not of the line in the message.
+file regcheck.c
+old
+    if (first && r == R11)
+new
+    if ((first || why != NULL) && r == R11)
+end

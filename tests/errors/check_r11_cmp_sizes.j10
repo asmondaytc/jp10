@@ -1,0 +1,13 @@
+program bad
+
+functions
+    work(rdi number: i64, rsi small: i32)
+    start()
+
+code
+
+function work {
+    cmp small, number
+}
+
+function start { call exit(0) }

@@ -1,0 +1,17 @@
+program bad
+
+functions
+    work()
+        changes rax
+    start()
+
+code
+
+function work {
+    regs  rax long : i64
+
+    mov 1, long
+    add 5000000000, long
+}
+
+function start { call exit(0) }

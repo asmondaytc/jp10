@@ -1,0 +1,2 @@
+tests/errors/check_lost_if_then_call.j10:22: error: held is in r11, which getpid on line 21 destroys
+    Put it in a register getpid keeps, such as rbx, or preserve it first.

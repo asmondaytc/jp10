@@ -1,0 +1,18 @@
+program bad
+
+data    near : i64 = 1
+        wide : i64 = 0
+
+functions
+    work()
+        changes wide
+        uses    near
+    start()
+
+code
+
+function work {
+    mov near, wide
+}
+
+function start { call exit(0) }

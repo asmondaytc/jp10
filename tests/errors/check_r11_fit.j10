@@ -1,0 +1,18 @@
+program bad
+
+functions
+    work(rdi number: i64)
+        changes rdx
+    start()
+
+code
+
+function work {
+    regs  rdx short : i32
+
+    mov 1, short
+    fit number, short
+    je { trap }
+}
+
+function start { call exit(0) }

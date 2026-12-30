@@ -1,0 +1,22 @@
+program bad
+
+data    near : i64 = 1
+        wide : i64 = 0
+
+buffers items : i64[8]
+
+functions
+    work()
+        changes rax, r11, near, wide, items
+    start()
+
+code
+
+function work {
+    regs  r11 where : reads *i64
+
+    lea items, where
+    if where[1] = near { mov 1, wide }
+}
+
+function start { call exit(0) }

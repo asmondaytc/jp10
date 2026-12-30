@@ -1,0 +1,16 @@
+program bad
+
+data    wide : i64 = 0
+
+functions
+    work(rdi number: i64)
+        changes wide
+    start()
+
+code
+
+function work {
+    imul number, wide
+}
+
+function start { call exit(0) }

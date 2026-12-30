@@ -1,0 +1,14 @@
+program bad
+
+functions
+    work(rdi number: i64, rsi small: i32)
+        changes rax, rdx, rdi
+    start()
+
+code
+
+function work {
+    idiv small, number -> number, _
+}
+
+function start { call exit(0) }

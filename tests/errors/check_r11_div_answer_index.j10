@@ -1,0 +1,19 @@
+program bad
+
+data    at : i64 = 1
+
+buffers items : i64[8]
+
+functions
+    work(rdi number: i64)
+        changes rax, rdx, items
+        uses    at
+    start()
+
+code
+
+function work {
+    idiv number, number -> items[at], _
+}
+
+function start { call exit(0) }

@@ -1,0 +1,16 @@
+program bad
+
+data    wide : i64 = 0
+
+functions
+    work(rdi number: i64)
+        changes wide
+    start()
+
+code
+
+function work {
+    if number = 5000000000 { mov 2, wide }
+}
+
+function start { call exit(0) }
