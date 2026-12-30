@@ -1,0 +1,59 @@
+
+t.o:     file format elf64-x86-64
+
+Contents of the .debug_line section:
+
+t.c:
+File name                        Line number    Starting address    View    Stmt
+t.c                                        7                   0               x
+t.c                                        7                   0       1       x
+t.c                                        7                   0       2       x
+t.c                                        7                   0       3       x
+t.c                                        7                   0       4
+t.c                                        7                 0x5        
+t.c                                        7                 0xa        
+t.c                                        7                 0xc        
+t.c                                        7                0x20               x
+t.c                                        7                0x20       1
+t.c                                        7                0x27        
+t.c                                        7                0x2b        
+t.c                                        7                0x30        
+t.c                                        7                0x33        
+t.c                                        7                0x36               x
+t.c                                        7                0x3a               x
+t.c                                        7                0x3f               x
+t.c                                        7                0x3f       1
+t.c                                        9                0x43               x
+t.c                                        9                0x43       1
+t.c                                       10                0x4e               x
+t.c                                       10                0x4e       1
+t.c                                       11                0x53               x
+t.c                                       11                0x53       1
+t.c                                       11                0x56        
+t.c                                       11                0x5b        
+t.c                                       12                0x5e        
+t.c                                       12                0x63        
+t.c                                       12                0x64        
+t.c                                       10                0x65               x
+t.c                                       10                0x6a        
+t.c                                       10                0x74               x
+t.c                                       10                0x74       1
+t.c                                       10                0x7c        
+t.c                                       13                0x85               x
+t.c                                       13                0x85       1       x
+t.c                                       13                0x85       2
+t.c                                       13                0x8a        
+t.c                                       13                0x93        
+t.c                                       13                0xa2        
+t.c                                       13                0xa9        
+t.c                                       13                0xb8        
+t.c                                       14                0xb9               x
+t.c                                       14                0xb9       1       x
+t.c                                       14                0xb9       2
+t.c                                       14                0xbc               x
+t.c                                       14                0xbc       1
+t.c                                       14                0xbf        
+t.c                                       14                0xc6        
+t.c                                        -                0xc7
+
+
