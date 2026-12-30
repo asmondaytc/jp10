@@ -6,7 +6,7 @@
 #   sh self/learntest.sh build        only builds the four, for self/test.sh and self/broken.sh
 #
 # jp10 learn comes to self/ in steps (docs/papers/learn.md, "The order").  So far it has
-# what gcc and objdump say, and the blocks and the values of each function.
+# what gcc and objdump say, and the blocks, the values and their types of each function.
 # self/learnshow prints all that was read, and so does self/cparse/learnshow, which is made
 # of src/learn_read.c.  With work it is self/learnwork and self/cparse/learnwork instead,
 # made of src/learn.c, which print what was worked out of it.  Standard output, standard
@@ -14,8 +14,10 @@
 # both read what the same one writes.
 #
 # gcc and objdump are also replaced by scripts: one that fails, and an objdump whose text is
-# cut off, or changed in a few places.  There the C one may crash, and is then not compared.
-# This one may not.
+# cut off, or changed in a few places.  Where the C has no answer, as it crashes, its program
+# says why and ends with 3 (self/cparse/learnwrap.h).  Such a case is not compared, but for
+# what the C wrote before: it is counted and printed with the reason.  A crash without a reason there is a failure, and so
+# is any crash of this one.
 #
 # JP10_LEARN_SEEDS=2000 tries more of the changed texts than the 80 seeds of the gate.
 # JP10_PART="K N" does the Kth of N parts, from 0.
@@ -48,11 +50,11 @@ if [ -z "${JP10_BUILT:-}" ]; then
     make -s jp10-seed self/where.j10 tests/tools/cgen || exit 2
     [ $# -gt 0 ] && [ -z "$only_build" ] || { ./jp10-seed build self/learnshow.j10 \
         && ./jp10-seed build self/learnwork.j10; } || exit 2
-    gcc -std=c99 -Wall -Wextra -O1 -Wl,--wrap=realloc -DJP10_SYSCALLS='"none"' -o self/cparse/learnshow \
+    gcc -std=c99 -Wall -Wextra -O1 -fno-builtin-strcmp -Wl,--wrap=realloc,--wrap=strcmp -DJP10_SYSCALLS='"none"' -o self/cparse/learnshow \
         self/cparse/learnshow.c src/learn_read.c src/common.c || exit 2
     # (the second half of learn.c is not used in it, and the linker leaves that out)
     gcc -std=c99 -Wall -Wextra -Wno-unused-function -O1 -ffunction-sections -Wl,--gc-sections \
-        -Wl,--wrap=realloc -DJP10_SYSCALLS="\"$root/lib/syscalls.j10\"" -o self/cparse/learnwork \
+        -fno-builtin-strcmp -Wl,--wrap=realloc,--wrap=strcmp -DJP10_SYSCALLS="\"$root/lib/syscalls.j10\"" -o self/cparse/learnwork \
         self/cparse/learnwork.c src/learn_read.c src/common.c src/read.c src/parse.c src/instr.c || exit 2
 fi
 [ -z "$only_build" ] || exit 0
@@ -84,15 +86,20 @@ both() {
     shift 2
     n=$((n + 1))
     # (when it crashes, the shell says so: that is counted below)
-    { (PATH=$tools; ulimit -t 20; $limit "$C" "$1" "$work" ${2+"$2"} ${3+"$3"}) > "$t/c.out" 2> "$t/c.err"
+    { (PATH=$tools; ulimit -S -t 20; $limit "$C" "$1" "$work" ${2+"$2"} ${3+"$3"}) > "$t/c.out" 2> "$t/c.err"
     cs=$?; } 2> /dev/null
-    (PATH=$tools; ulimit -t 20; $limit "$J" "$1" "$work" ${2+"$2"} ${3+"$3"}) > "$t/j.out" 2> "$t/j.err"
+    (PATH=$tools; ulimit -S -t 20; $limit "$J" "$1" "$work" ${2+"$2"} ${3+"$3"}) > "$t/j.out" 2> "$t/j.err"
     js=$?
     spent "$js" "$name"
     [ "$js" -le 1 ] || { bad "$name: status $js: $(head -n 2 "$t/j.err")"; return; }
     if [ "$cs" -gt 1 ]; then
-        [ "$wanted" = any ] || bad "$name: the C one ended with $cs"
+        why=$(sed -n 's/^no answer in C: //p' "$t/c.err")
+        { [ "$cs" = 3 ] && [ -n "$why" ]; } || { bad "$name: the C one ended with $cs, and no reason is known"; return; }
+        [ "$wanted" = any ] || bad "$name: the C one has no answer: $why"
+        # (what it wrote before that is)
+        head -c "$(wc -c < "$t/c.out")" "$t/j.out" | cmp -s "$t/c.out" - || bad "$name: what was read, before the C one crashed"
         crashed=$((crashed + 1))
+        echo "not compared: $name: $why"
         return
     fi
     [ "$js" -eq "$cs" ] || { bad "$name: status $js, and $cs in C: $(head -n 2 "$t/j.err")"; return; }
@@ -192,7 +199,6 @@ END
 } > "$t/work/lines.c"
 mine && both "instructions one by one" 0 lines.c
 
-# (the C reads before the start of a table for it: self/cparse/learnwork.c)
 cat > "$t/work/goto.c" << 'END'
 long pick(long k, long a)
 {
@@ -203,7 +209,7 @@ two: return a * 3;
 }
 END
 if mine; then
-    both "a jump to an address in a register" any goto.c
+    both "a jump to an address in a register" 0 goto.c
     grep -qF 'a jump out of the function (gcc: jmp' "$t/j.out" || bad "goto *: $(grep refused "$t/j.out")"
 fi
 
@@ -344,6 +350,261 @@ the function gives a struct as a value
 the function gives a decimal of a size
 END
 fi
+
+# ---- The types of the values: from the C, from how gcc uses them, and what is refused
+cat > "$t/work/types.c" << 'END'
+typedef struct Item { long price; long count; } Item;                  /* 16 bytes */
+typedef struct Wide { long a, b, c, d; } Wide;                         /* 32 */
+typedef struct Pair { int x, y; } Pair;                                /* 8 */
+long price_of(Item *items, long n) { return items[n].price; }
+Item *item_at(Item *items, long n) { return &items[n]; }
+long both(const Item *items, long n) { return items[n].price + items[n].count; }
+long wide_at(Wide *w, long n) { return w[n].c; }
+Wide *wide_item(Wide *w, long n) { return &w[n + 1]; }
+long moved_index(Item *it, long n) { long p = it[n].price; n += 3; return p + it[n].price * n; }
+long walk(Item *it, long n) { long s = 0; long i; for (i = 0; i < n; i++) s += it[i].price; return s; }
+long scaled_twice(Item *items, long n) { return items[n].price + (n << 4); }
+int pair_at(Pair *p, long n) { return p[n].y; }
+long far_index(Item *it, long n, long m) { return it[n].count - it[m].price; }
+long uindex(Item *it, unsigned n) { return it[n].price; }
+long char_of(char **list, long n) { return list[n][1]; }
+long deref3(char ***l) { return l[1][2][3]; }
+long int_list(int **l, long n) { int *p = l[n]; return p[1]; }
+const char *skip(const char *s) { while (*s == ' ') s++; return s; }
+char *back(char *s, long n) { char *e = s + n; while (e > s && e[-1] == 'x') e--; return e; }
+Item *next_of(Item *i) { Item *k = i + 1; return k->price ? k : k + 1; }
+int half(int a) { return a / 2; }
+unsigned uhalf(unsigned a, unsigned b) { return a / b + a % b; }
+long sdiv(long a, long b) { return a / b - a % b; }
+int cut_quotient(long a, long b) { return (int)(a / b); }
+int cut_remainder(long a, long b) { int r = (int)(a % b); return r + 1; }
+int cut_value(long a, int b) { return (int)a + b; }
+int cut_lea(long a, long b) { long x = a * b; return (int)x + 5 + (int)b; }
+int cut_div(long a, int b) { long x = a * 3; return (int)x / b; }
+long part_byte(long a) { *(char *)&a = 0; return a; }
+unsigned part_word(unsigned b) { return (b & 0xFFFF0000) | 0x1234; }
+long zeros_above(signed char c) { return (long)(unsigned)c; }
+long zero_sign(int a) { unsigned b = (unsigned)a; return (long)b; }
+long zero_add(int a, int b) { return (long)(unsigned)(a + b); }
+long zero_neg(int a) { return a ? 4294967295L : 0; }
+unsigned long uneg(void) { return 0xFFFFFFF0u; }
+long widen_var(int a) { int b = a * 3; long c = b; return c * 5; }
+long udiv_wide(unsigned a, unsigned b) { return a / b; }
+unsigned mask(unsigned long a) { return (a & 0x7F) != 0; }
+int mask_byte(long a) { long b = a * 7; if (b & 8) return 1; return 2; }
+int mask_top(long a) { long b = a * 7; if (b & 0x80) return 1; return 2; }
+int mask_word(long a) { long b = a * 7; if (b & 0x4000) return 1; return 2; }
+int first_s(long a) { return a < 0; }
+int neg_jump(long a) { a -= 7; if (a < 0) return 3; return 4; }
+int test_sign(long a) { long b = a * 9; if (b < 0) return 3; return 4; }
+int unsigned_cmp(unsigned a, unsigned b) { if (a > b) return 1; return 2; }
+int byte_cmp(unsigned char *s) { unsigned char c = s[1]; if (c > 'x') return 1; return c; }
+int letter(char *s) { char c = *s; if (c == 'q') return 1; if (c > 'x') return 2; return 3; }
+long high_u(unsigned long a, unsigned long b) { return (long)(((unsigned __int128)a * b) >> 64); }
+long high_s(long a, long b) { return (long)(((__int128)a * b) >> 64); }
+double mean(double a, double b) { return (a + b) / 2; }
+float meanf(float a, float b) { return (a + b) / 2; }
+double from_int(int a, long b) { return (double)a + (double)b; }
+float from_intf(int a, long b) { return (float)a * (float)b; }
+double grow(float a) { return (double)a * 2; }
+float shrink(double a) { return (float)a + 1; }
+float zero_f(void) { return 0; }
+double pick(double a, double b) { return a > b ? a : b; }
+float floats(float *f, long n) { float s = 0; long i; for (i = 0; i < n; i++) s += f[i]; return s; }
+long helper(long a, long b) { return a * b + 1; }
+unsigned uhelper(unsigned a) { return a * 7; }
+Item *ihelper(Item *i) { return i + 2; }
+double dhelper(double d) { return d * 3; }
+long calls(long a) { return helper(a, 3) + 2; }
+unsigned ucalls(unsigned a) { return uhelper(a) >> 3; }
+long icalls(Item *i) { return ihelper(i)->price; }
+double dcalls(double d) { return dhelper(d) + 1; }
+int three(long a, long b, int c) { long x = a * b; if (x > 9) return c * 100; return 4; }
+int xor_old(long a, long b, int c) { long x = a / b; if (x > 9) return c * 19; return (int)c; }
+short shorts(short a, short b) { return a + b; }
+long signed_shift(long a, unsigned long b) { return (a >> 3) + (long)(b >> 5); }
+long shift_none(long *p) { return (p[0] * 3) >> 2; }
+unsigned long shift_u(unsigned long *p) { return (p[0] * 3) >> 2; }
+int copies(int a, int b) { int c = a; a = b; b = c; while (a-- > 0) b += a ^ c; return b; }
+int logic(int a, int b) { return (a & b) | (a ^ 5); }
+END
+# (and what gcc seldom writes, each with parameters of 64, 32 and 8 bits)
+cat > "$t/work/typed.c" << 'END'
+__asm__(".macro ud2\n.endm");
+#define ONE(TYPE, NAME, TEXT) __attribute__((naked)) TYPE NAME(TYPE a, TYPE b) { __asm__(TEXT); }
+#define ASM(NAME, TEXT) ONE(long, NAME, TEXT) ONE(int, NAME##_int, TEXT) ONE(unsigned char, NAME##_byte, TEXT)
+typedef struct Item { long price; long count; } Item;
+typedef struct readsome { long price; long count; } readsome;
+#define AI(NAME, TEXT) __attribute__((naked)) long NAME(Item *it, long n, long m) { __asm__(TEXT); }
+long odd_name(struct readsome *r, long n) { return r[n].count; }
+AI(f_addr, "mov %rsi, %rax; shl $4, %rax; add %rdi, %rax; mov (%rax), %rax; ret")
+AI(f_addr_named, "mov %rsi, %rdx; shl $4, %rdx; add %rdi, %rdx; mov 8(%rdx), %rax; ret")
+AI(f_wrong_size, "mov %rsi, %rax; shl $5, %rax; add %rdi, %rax; mov (%rax), %rax; ret")
+AI(f_three, "mov %rsi, %rax; shl $3, %rax; add %rdi, %rax; mov (%rax), %rax; ret")
+AI(f_low, "mov %esi, %eax; shl $4, %rax; add %rdi, %rax; mov (%rax), %rax; ret")
+AI(f_addl, "mov %rsi, %rax; shl $4, %rax; add %edi, %eax; ret")
+AI(f_other_reg, "mov %rsi, %rax; shl $4, %rdx; add %rdi, %rax; mov (%rax), %rax; ret")
+AI(f_number, "mov %rdx, %rax; shl $4, %rax; add %rsi, %rax; ret")
+AI(f_block, "mov %rsi, %rax; shl $4, %rax; test %rdx, %rdx; je 1f; inc %rdx; 1: mov (%rdi,%rax,1), %rax; ret")
+AI(f_block2, "mov %rsi, %rax; shl $4, %rax; 1: add %rdi, %rax; dec %rdx; jne 1b; ret")
+AI(f_first, "mov %rsi, %rax; 1: shl $4, %rax; dec %rdx; jne 1b; mov (%rdi,%rax), %rax; ret")
+AI(f_scale2, "mov %rsi, %rax; shl $4, %rax; mov (%rdi,%rax,2), %rax; ret")
+AI(f_alone, "mov %rsi, %rax; shl $4, %rax; mov (%rax), %rdx; mov %rdx, %rax; ret")
+AI(f_base, "mov %rsi, %rax; shl $4, %rax; mov (%rax,%rdi,1), %rax; ret")
+AI(f_numbase, "mov %rsi, %rax; shl $4, %rax; mov (%rdx,%rax,1), %rax; ret")
+AI(f_nobase, "mov %rsi, %rax; shl $4, %rax; mov 0(,%rax,1), %rax; ret")
+AI(f_changed, "mov %rsi, %rax; shl $4, %rax; inc %rsi; mov (%rdi,%rax,1), %rax; ret")
+AI(f_new_index, "mov %rsi, %rax; shl $4, %rax; mov %rdx, %rsi; mov (%rdi,%rax,1), %rax; ret")
+AI(f_two, "mov %rsi, %rcx; shl $4, %rcx; mov 8(%rdi,%rcx,1), %rax; add (%rdi,%rcx,1), %rax; ret")
+AI(f_two_bad, "mov %rsi, %rcx; shl $4, %rcx; mov 8(%rdi,%rcx,1), %rax; add %rcx, %rax; ret")
+AI(f_unread, "mov %rsi, %rcx; shl $4, %rcx; mov %rdi, %rax; ret")
+AI(f_twelve, "mov %rsi, %rcx; shl $13, %rcx; mov (%rdi,%rcx,1), %rax; ret")
+AI(f_pointer, "mov %rdi, %rcx; shl $4, %rcx; mov (%rdi,%rcx,1), %rax; ret")
+AI(f_twice, "mov %rsi, %rcx; shl $4, %rcx; mov (%rdi,%rcx,1), %r8; mov %rdx, %rcx; shl $4, %rcx; mov (%rdi,%rcx,1), %rax; add %r8, %rax; ret")
+AI(f_skip, "mov %rsi, %rcx; sal $4, %rcx; mov %rcx, %rcx; mov (%rdi,%rcx,1), %rax; ret")
+AI(lea_index, "lea (%rsi,%rdi,1), %rax; mov (%rax), %rax; ret")
+AI(lea_number, "lea 8(%rsi,%rdx,1), %rax; ret")
+AI(lea_none, "lea 0(,%rsi,8), %rax; ret")
+AI(chain, "mov %rdi, %rax; mov %rax, %rcx; mov %rcx, %r8; mov %r8, %r9; mov (%r9), %rax; ret")
+AI(chain_back, "jmp 5f; 1: mov (%r8), %rax; ret; 2: mov %r9, %r8; jmp 1b; 3: mov %r10, %r9; jmp 2b; 4: mov %r11, %r10; jmp 3b; 6: mov %rcx, %r11; jmp 4b; 7: mov %rax, %rcx; jmp 6b; 5: mov %rdi, %rax; jmp 7b")
+ASM(sar_u, "mov %rdi, %rax; sar $3, %rax; ret")
+ASM(shr_cl, "mov %rsi, %rcx; shr %cl, %rdi; mov %rdi, %rax; ret")
+ASM(sar_mem, "mov %rsi, %rcx; sarq %cl, (%rdi); mov %rdi, %rax; ret")
+ASM(shr_one, "imul %rdi, %rsi; mov %rsi, %rax; shr %rax; ret")
+ASM(div_mem, "mov %rdi, %rax; mov $0, %edx; divq (%rsi); ret")
+ASM(div_mem32, "mov %rdi, %rax; mov $0, %edx; divl (%rsi); ret")
+ASM(div_both, "imul %rdi, %rsi; mov %rsi, %rax; mov $0, %edx; div %rdi; add %rdx, %rax; ret")
+ASM(div_32, "imul %rdi, %rsi; mov %rsi, %rax; mov $0, %edx; div %edi; ret")
+ASM(div_32_wide, "mov %edi, %eax; mov $0, %edx; div %esi; ret")
+ASM(idiv_32_wide, "mov %edi, %eax; cltd; idiv %esi; ret")
+ASM(idiv_rem_wide, "mov %edi, %eax; cltd; idiv %esi; mov %rdx, %rax; ret")
+ASM(div_8, "mov %edi, %eax; div %sil; ret")
+ASM(div_16, "mov %edi, %eax; mov $0, %edx; div %si; ret")
+ASM(mul_mem, "mov %rdi, %rax; mulq (%rsi); mov %rdx, %rax; ret")
+ASM(mul_one, "mov %rdi, %rax; mul %rsi; mov %rdx, %rax; ret")
+ASM(imul_one, "mov %rdi, %rax; imul %rsi; mov %rdx, %rax; ret")
+ASM(mul_low, "mov %rdi, %rax; mul %esi; mov %edx, %eax; ret")
+ASM(imul_two, "imul %rdi, %rsi; mov %rsi, %rax; ret")
+ASM(imul_free, "imul $9, %edi, %ecx; mov %ecx, %eax; ret")
+ASM(imul_mem, "imul $9, (%rdi), %rcx; mov %rcx, %rax; ret")
+ASM(imul_same, "imul %rsi, %rdi; imul $9, %edi, %edi; mov %rdi, %rax; ret")
+ASM(xor_zero, "xor %eax, %eax; ret")
+ASM(xor_after, "imul %rsi, %rdi; mov %rdi, %rax; xor %eax, %eax; ret")
+ASM(xor_low, "mov %rdi, %rcx; xor %esi, %ecx; mov %rcx, %rax; ret")
+ASM(xor_two, "mov %edi, %ecx; xor %esi, %ecx; mov %rcx, %rax; ret")
+ASM(neg_low, "mov %edi, %ecx; neg %ecx; mov %rcx, %rax; ret")
+ASM(mov_minus, "mov $-5, %ecx; mov %rcx, %rax; ret")
+ASM(movl_minus, "movl $-5, %ecx; add %rdi, %rcx; mov %rcx, %rax; ret")
+ASM(mov_zero, "movl $0, %ecx; add %rdi, %rcx; mov %rcx, %rax; ret")
+ASM(mov_byte, "mov %dil, %cl; add %rcx, %rsi; mov %rsi, %rax; ret")
+ASM(mov_word, "mov %di, %cx; mov %ecx, %eax; ret")
+ASM(mov_byte_only, "mov %dil, %cl; mov %cl, (%rsi); mov $0, %eax; ret")
+ASM(movz_zeros, "movzbl %dil, %ecx; add %rsi, %rcx; mov %rcx, %rax; ret")
+ASM(movs_zeros, "movsbl %dil, %ecx; add %rsi, %rcx; mov %rcx, %rax; ret")
+ASM(movs_whole, "movslq %edi, %rcx; add %rsi, %rcx; mov %rcx, %rax; ret")
+ASM(movz_reg, "imul %rdi, %rsi; movzbl %sil, %eax; ret")
+ASM(movz_first, "mov (%rdi), %cl; movzbl %cl, %eax; ret")
+ASM(movs_first, "mov (%rdi), %cl; movsbl %cl, %eax; ret")
+ASM(lea_low, "imul %rdi, %rsi; lea 5(%rsi), %eax; ret")
+ASM(lea_low_index, "imul %rdi, %rsi; mov (%rdi), %ecx; lea 5(%ecx,%esi,2), %eax; ret")
+ASM(lea_same, "imul %rdi, %rsi; lea 5(%esi), %esi; mov %esi, %eax; ret")
+ASM(lea_zeros, "mov (%rdi), %ecx; lea 5(%ecx), %edx; add %rdx, %rsi; mov %rsi, %rax; ret")
+ASM(lea_word, "imul %rdi, %rsi; lea 5(%rsi), %ax; ret")
+ASM(test_mask, "imul %rdi, %rsi; test $0x40, %sil; je 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(test_top, "imul %rdi, %rsi; test $0x80, %sil; je 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(test_mask32, "imul %rdi, %rsi; test $0x7fffffff, %esi; js 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(test_reg, "mov (%rdi), %rcx; test %rcx, %rcx; jns 1f; mov %rcx, %rax; ret; 1: mov $2, %eax; ret")
+ASM(cmp_u, "mov (%rdi), %rcx; mov (%rsi), %rdx; cmp %rcx, %rdx; jbe 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(cmp_mem, "mov (%rdi), %rcx; cmp (%rsi), %rcx; jae 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(cmp_equal, "mov (%rdi), %rcx; cmp %rsi, %rcx; je 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(cmp_set, "mov (%rdi), %rcx; mov (%rsi), %rdx; cmp %rcx, %rdx; seta %al; movzbl %al, %eax; ret")
+ASM(cmp_last, "mov (%rdi), %cl; cmp $5, %cl; jb 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(byte_text, "mov (%rdi), %cl; mov %cl, (%rsi); mov %rdi, %rax; ret")
+ASM(byte_alu, "imul %rdi, %rsi; add %sil, (%rdi); mov %rdi, %rax; ret")
+ASM(shift_count, "imul %rdi, %rsi; mov %rsi, %rcx; mov %rdi, %rax; shl %cl, %rax; ret")
+ASM(shift_in_rcx, "mov (%rdi), %rcx; shl $3, %ecx; mov %ecx, %eax; ret")
+ASM(first_sign, "mov (%rdi), %rcx; mov %rcx, %rdx; sar $3, %rcx; shr $3, %rdx; add %rcx, %rdx; mov %rdx, %rax; ret")
+ASM(joined, "mov (%rdi), %rcx; mov (%rsi), %rdx; and %rcx, %rdx; mov (%rdi), %r8; or %rdx, %r8; shr $3, %r8; mov (%rdi), %r9; sub %r8, %r9; mov %r9, %rax; ret")
+ASM(widths_differ, "mov (%rdi), %ecx; mov (%rsi), %edx; test %ecx, %edx; mov %ecx, %eax; ret")
+ASM(whole_signed, "mov (%rdi), %ecx; mov %ecx, (%rsi); lea (%rdi,%rcx), %rax; ret")
+ASM(sbb_low, "imul %rdi, %rsi; mov %rsi, %rax; sbb %edi, %eax; ret")
+__attribute__((naked)) double d1(double a, double b) { __asm__("movapd %xmm0, %xmm3; addsd %xmm1, %xmm3; movapd %xmm3, %xmm0; ret"); }
+__attribute__((naked)) float d2(float a, float b) { __asm__("movaps %xmm0, %xmm3; addss %xmm1, %xmm3; cvtsi2ssq %rdi, %xmm4; xorps %xmm6, %xmm6; pxor %xmm7, %xmm7; movss %xmm3, %xmm0; ret"); }
+__attribute__((naked)) double d3(double a, double b) { __asm__("cvtsi2sdq %rdi, %xmm4; cvtss2sd %xmm1, %xmm5; cvtsd2ss %xmm1, %xmm6; movq %rdi, %xmm8; movss (%rdi), %xmm9; addsd %xmm4, %xmm0; ret"); }
+ASM(byte_jl, "mov (%rdi), %cl; cmp $5, %cl; jl 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(whole_jl, "mov (%rdi), %rcx; cmp %rcx, (%rsi); jl 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(byte_jle, "mov (%rdi), %cl; cmp $5, %cl; jle 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(whole_jle, "mov (%rdi), %rcx; cmp %rcx, (%rsi); jle 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(byte_jg, "mov (%rdi), %cl; cmp $5, %cl; jg 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(whole_jg, "mov (%rdi), %rcx; cmp %rcx, (%rsi); jg 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(byte_jge, "mov (%rdi), %cl; cmp $5, %cl; jge 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(whole_jge, "mov (%rdi), %rcx; cmp %rcx, (%rsi); jge 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(byte_js, "mov (%rdi), %cl; cmp $5, %cl; js 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(whole_js, "mov (%rdi), %rcx; cmp %rcx, (%rsi); js 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(byte_jns, "mov (%rdi), %cl; cmp $5, %cl; jns 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(whole_jns, "mov (%rdi), %rcx; cmp %rcx, (%rsi); jns 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(byte_jb, "mov (%rdi), %cl; cmp $5, %cl; jb 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(whole_jb, "mov (%rdi), %rcx; cmp %rcx, (%rsi); jb 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(byte_jbe, "mov (%rdi), %cl; cmp $5, %cl; jbe 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(whole_jbe, "mov (%rdi), %rcx; cmp %rcx, (%rsi); jbe 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(byte_ja, "mov (%rdi), %cl; cmp $5, %cl; ja 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(whole_ja, "mov (%rdi), %rcx; cmp %rcx, (%rsi); ja 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(byte_jae, "mov (%rdi), %cl; cmp $5, %cl; jae 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(whole_jae, "mov (%rdi), %rcx; cmp %rcx, (%rsi); jae 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(byte_jo, "mov (%rdi), %cl; cmp $5, %cl; jo 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(whole_jo, "mov (%rdi), %rcx; cmp %rcx, (%rsi); jo 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(byte_jno, "mov (%rdi), %cl; cmp $5, %cl; jno 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(whole_jno, "mov (%rdi), %rcx; cmp %rcx, (%rsi); jno 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(byte_jp, "mov (%rdi), %cl; cmp $5, %cl; jp 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(whole_jp, "mov (%rdi), %rcx; cmp %rcx, (%rsi); jp 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(byte_je, "mov (%rdi), %cl; cmp $5, %cl; je 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+ASM(whole_je, "mov (%rdi), %rcx; cmp %rcx, (%rsi); je 1f; mov $1, %eax; ret; 1: mov $2, %eax; ret")
+typedef struct Page { long n[1]; char rest[4088]; } Page;
+typedef struct Pages { char rest[8192]; } Pages;
+typedef struct Two { int x, y; } Two;
+#define AT(TYPE, NAME, TEXT) __attribute__((naked)) long NAME(TYPE it, long n, long m) { __asm__(TEXT); }
+AT(Two *, size_8, "mov %rsi, %rcx; shl $3, %rcx; add %rdi, %rcx; mov (%rcx), %rax; ret")
+AT(Page *, size_4096, "mov %rsi, %rcx; shl $12, %rcx; add %rdi, %rcx; mov (%rcx), %rax; ret")
+AT(Pages *, size_8192, "mov %rsi, %rcx; shl $13, %rcx; add %rdi, %rcx; mov (%rcx), %rax; ret")
+AT(Item *, other_sum, "mov %rsi, %rcx; shl $4, %rcx; add %rdi, %rdx; mov (%rdx,%rcx,1), %rax; ret")
+AT(Item *, scale_2, "mov %rsi, %rcx; shl $4, %rcx; mov (%rdi,%rcx,2), %rax; ret")
+AT(Item *, no_base, "mov %rsi, %rcx; shl $4, %rcx; mov 0(,%rcx,1), %rax; ret")
+AT(Item *, base_in_rax, "mov %rdi, %rax; mov %rsi, %rcx; shl $4, %rcx; mov (%rax,%rcx,1), %rax; ret")
+AT(Item *, other_index, "mov %rsi, %rcx; shl $4, %rcx; mov (%rdi,%rcx,1), %rax; add (%rdi,%rdx,1), %rax; ret")
+AT(Item *, both_in_one, "mov %rsi, %rcx; shl $4, %rcx; mov %rcx, (%rdi,%rcx,1); mov $0, %eax; ret")
+AT(Item *, lea_rax_index, "mov %rdi, %rax; lea (%rsi,%rax,1), %rcx; mov (%rcx), %rax; ret")
+AT(char **, load_by_index, "mov (%rsi,%rdi,1), %rax; ret")
+AT(char **, load_by_base, "mov (%rdi,%rsi,1), %rax; ret")
+unsigned unsigned_one(void) { return 5; }
+signed char signed_one(void) { return 5; }
+ASM(from_unsigned, "push %rbx; mov (%rdi), %ebx; call unsigned_one; add %ebx, %eax; pop %rbx; ret")
+ASM(from_signed, "push %rbx; mov (%rdi), %bl; call signed_one; add %bl, %al; mov $0, %eax; pop %rbx; ret")
+ASM(jump_decides, "push %rbx; mov (%rdi), %ebx; cmp $5, %ebx; jl 1f; inc %ebx; 1: call unsigned_one; add %ebx, %eax; mov $0, %eax; pop %rbx; ret")
+ONE(short, div_short, "mov %di, %ax; mov $0, %dx; div %si; mov %eax, %ecx; mov $0, %eax; ret")
+__attribute__((naked)) float from_memory(int *a) { __asm__("cvtsi2ssl (%rdi), %xmm3; cvtsi2ssq (%rdi), %xmm0; ret"); }
+END
+mine && both "the types of what is written by hand" 0 typed.c
+if mine; then
+    both "the types of the values" 0 types.c
+    # (a multiply with three operands only writes its last)
+    ! grep -q 'no types.*imull \$[0-9]*, %[a-z]*, %eax reads the low 32 bits of rax' "$t/j.out" || bad "a multiply counts what it writes as read"
+    while read -r line; do
+        grep -qF "$line" "$t/j.out" || bad "no value or refusal with: $line"
+    done << 'END'
+leaves a quotient of 64 bits, and only the low 32 are used
+leaves a remainder of 64 bits, and only the low 32 are used
+changes only the low 8 bits of rax and keeps the rest, and 64 bits are read after it
+writes the low 32 bits of rax and zeros above them, and 64 bits are read after it
+reads the low 32 bits of rdi, last written as 64 bits
+reads the low 8 bits of rax, last written as 64 bits
+  folded
+scales 5 at 0
+widened to 64 bits
+"*Item"
+"f32"
+"reads *u8"
+END
+fi
 cd "$root" || exit 2
 fi
 
@@ -397,6 +658,31 @@ cp t.c noend
 mkdir sub
 cp t.c sub/t.c
 mine && both "an option" 0 t.c -DMORE=3
+# An inline function with code of its own: that entry has no name, but points to the one that
+# has it.  The variables of a function put into it are not its own
+cat > inline.c << 'END'
+#define INLINE inline __attribute__((always_inline))
+extern long steep(long start);
+extern long outer(long first, char *text);
+INLINE long steep(long start) { long high = start * 3; if (start > 4) { long more = high + start; high = more * more; } return high; }
+INLINE long outer(long first, char *text) { long sum = steep(first) + first; { long inner = sum * 5; sum += inner; } return sum + text[first]; }
+long third(long at, char *t) { return outer(at, t) * 2; }
+int times(int c) { return c * 100; }
+END
+if mine; then
+    both "an inline function, whose own entry has no name" 0 inline.c
+    [ "$(grep -c '^function .*"\(steep\|outer\|third\)"' "$t/j.out")" -ge 3 ] || bad "an inline function without its name: $(grep '^function' "$t/j.out" | tr '\n' ' ')"
+fi
+# gcc's clone of a function has its name, and another address
+cat > clone.c << 'END'
+static __attribute__((noinline)) long walk(long *p, long n) { if (p == 0) return 0; long s = 0; for (long i = 0; i < n; i++) { s += p[i] * i; if (s > 1000) s = s / 3; if (s == 77) s = p[0] / (n + 1); } return s; }
+long five(long *p) { return walk(p, 5) + 1; }
+long any(long *p, long n) { return walk(p, n) * 2; }
+END
+mine && both "a function and gcc's clone of it" 0 clone.c -fipa-cp -fipa-cp-clone
+# (C23 allows it; learnwork.c crashes there, as jp10-seed learn does: changeover.md)
+echo 'long second(long, long b) { long c = b * 3; return c + b; }' > unnamed.c
+mine && both "a parameter without a name" any unnamed.c -std=gnu23
 mine && both "an option learn has too: its own wins" 0 t.c -O2
 mine && both "an option gcc does not know" 1 t.c --no-such-option
 mine && both "a file in a folder" 0 sub/t.c
@@ -607,7 +893,78 @@ odd info << 'END'
     <902>   DW_AT_low_pc      : 0x200
     <903>   DW_AT_high_pc     : 0x10
 END
-mine && both "two functions of one name: the last has the code" 0 t.c
+mine && both "two functions of one name: the address says which has the code" 0 t.c
+low=$(sed -n 's/^\([0-9a-f]*\) <pick>:$/\1/p' "$t/real/code")
+[ -n "$low" ] || bad "objdump does not say where pick begins"
+odd info << END
+ <1><900>: Abbrev Number: 1 (DW_TAG_subprogram)
+    <901>   DW_AT_name        : pick
+    <902>   DW_AT_low_pc      : 0x$low
+    <903>   DW_AT_high_pc     : 0x10
+END
+mine && both "two functions of one name and one address: the last has the code" 0 t.c
+# An entry that points to the one with its name.  0xa00 has what 0xa30 lacks; what lies in the
+# code of another function stays as it is, also in one inside another
+odd info << 'END'
+ <1><a00>: Abbrev Number: 1 (DW_TAG_subprogram)
+    <a01>   DW_AT_external    : 1
+    <a02>   DW_AT_name        : first_entry
+    <a03>   DW_AT_decl_line   : 7
+    <a04>   DW_AT_type        : <0x75>
+ <2><a10>: Abbrev Number: 1 (DW_TAG_formal_parameter)
+    <a11>   DW_AT_name        : given
+    <a12>   DW_AT_decl_line   : 8
+    <a13>   DW_AT_type        : <0x75>
+ <2><a18>: Abbrev Number: 1 (DW_TAG_variable)
+    <a19>   DW_AT_name        : inside
+    <a1a>   DW_AT_decl_line   : 9
+    <a1b>   DW_AT_type        : <0x75>
+ <1><a30>: Abbrev Number: 1 (DW_TAG_subprogram)
+    <a31>   DW_AT_abstract_origin: <0xa00>
+    <a32>   DW_AT_low_pc      : 0x200
+    <a33>   DW_AT_high_pc     : 0x10
+ <2><a34>: Abbrev Number: 1 (DW_TAG_formal_parameter)
+    <a35>   DW_AT_abstract_origin: <0xa10>
+ <2><a36>: Abbrev Number: 1 (DW_TAG_variable)
+    <a37>   DW_AT_abstract_origin: <0xa18>
+ <2><a38>: Abbrev Number: 1 (DW_TAG_variable)
+    <a39>   DW_AT_name        : stays
+    <a3a>   DW_AT_abstract_origin: <0xfff>
+ <2><a40>: Abbrev Number: 1 (DW_TAG_inlined_subroutine)
+    <a41>   DW_AT_abstract_origin: <0xa00>
+ <3><a42>: Abbrev Number: 1 (DW_TAG_variable)
+    <a43>   DW_AT_abstract_origin: <0xa18>
+ <3><a44>: Abbrev Number: 1 (DW_TAG_inlined_subroutine)
+    <a45>   DW_AT_abstract_origin: <0xa00>
+ <4><a46>: Abbrev Number: 1 (DW_TAG_variable)
+    <a47>   DW_AT_abstract_origin: <0xa18>
+ <3><a48>: Abbrev Number: 1 (DW_TAG_variable)
+    <a49>   DW_AT_abstract_origin: <0xa18>
+ <2><a4a>: Abbrev Number: 1 (DW_TAG_variable)
+    <a4b>   DW_AT_abstract_origin: <0xa18>
+ <1><a50>: Abbrev Number: 1 (DW_TAG_subprogram)
+    <a51>   DW_AT_name        : no_origin
+ <2><a52>: Abbrev Number: 1 (DW_TAG_variable)
+    <a53>   DW_AT_abstract_origin: <0xa18>
+ <1><a60>: Abbrev Number: 1 (DW_TAG_subprogram)
+    <a61>   DW_AT_low_pc      : 0x300
+    <a62>   DW_AT_declaration : 1
+END
+if mine; then
+    both "entries that point to another for their name" 0 t.c
+    # (learnwork has only the one with code)
+    need=2
+    [ $pair != learnwork ] || need=1
+    [ "$(grep -c first_entry "$t/j.out")" -ge $need ] || bad "a function did not get its name from where its entry points"
+fi
+odd info << 'END'
+ <1><a60>: Abbrev Number: 1 (DW_TAG_subprogram)
+    <a61>   DW_AT_low_pc      : 0x300
+END
+if mine; then
+    both "a function that gets a name from nowhere" 1 t.c
+    grep -q 'a function without a name$' "$t/j.err" || bad "a function without a name: $(head -n 2 "$t/j.err")"
+fi
 odd data << 'END'
 Contents  of section	.rodata.more:
  0000 6e20697320 2564 25640a00 11223344 55667788  n is %d.........

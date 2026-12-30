@@ -1,0 +1,7 @@
+# jp10 learn takes the target of a multiply with three operands for one that is read.
+file learn.c
+old
+                && (!is_two_addr(bm) || (strcmp(bm, "imul") == 0 && in->nops == 3))
+new
+                && !is_two_addr(bm)
+end

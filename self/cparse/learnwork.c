@@ -1,7 +1,7 @@
 /*
  * learnwork.c - what src/learn.c works out of each function of a C file, before
  * it writes any JP10: the blocks, the loops, what each instruction reads and
- * writes, and the values.
+ * writes, the values, and their types.
  *
  *   self/cparse/learnwork FILE.c FOLDER [OPTIONS]
  *
@@ -13,21 +13,9 @@
 #include "../../src/learn.c"
 #include <malloc.h>
 
-/* As in learnshow.c: bytes of a section that no line gives are 0 */
-void *__real_realloc(void *p, size_t size);
-void *__wrap_realloc(void *p, size_t size);
+#include "learnwrap.h"
 
-void *__wrap_realloc(void *p, size_t size)
-{
-    size_t old = p != NULL ? malloc_usable_size(p) : 0;
-    char *made = __real_realloc(p, size);
-
-    if (made != NULL && malloc_usable_size(made) > old)
-        memset(made + old, 0, malloc_usable_size(made) - old);
-    return made;
-}
-
-/* translate(), up to the types of the values */
+/* translate(), up to the values */
 static void first_half(LFn *F)
 {
     const char *why;
@@ -58,11 +46,6 @@ static void first_half(LFn *F)
         if (F->c->vars[k].type != NULL && jp10_type(F->c->vars[k].type, &why) == NULL)
             refuse(-1, "the variable %s is %s", F->c->vars[k].name, why);
     prologue(F);
-    /* A jump whose target is not known, as goto *p makes: make_blocks() reads
-     * block_of[-1] for it.  So it ends here, and the case is not compared. */
-    for (i = 0; i < F->ninsns; i++)
-        if (F->in[i].mn[0] == 'j' && !F->in[i].has_target)
-            abort();
     make_blocks(F);
     dominators(F);
     loops(F);
@@ -183,6 +166,26 @@ static void show_copies(LFn *F)
     }
 }
 
+/* The type of each value, and gcc's own steps of an index that were folded */
+static void show_types(const LFn *F)
+{
+    int i;
+
+    for (i = 0; i < F->nwebs; i++) {
+        const LWeb *w = &F->webs[i];
+
+        printf("  type %d", i);
+        show_name(w->type);
+        printf(" bits %d sign %d pointer %d from C %d scales %d at %d address %d", w->bits, w->sign, w->is_ptr,
+               w->ctype != NULL, w->scaled_of, w->scaled_at, w->lea_of);
+        show_name(w->comment);
+        printf("\n");
+    }
+    for (i = 0; i < F->ninsns; i++)
+        if (F->skip[i] != 0 && F->skip[i] != 2)
+            printf("  folded %d %d\n", i, F->skip[i]);
+}
+
 int main(int argc, char **argv)
 {
     CFile *f;
@@ -246,6 +249,12 @@ int main(int argc, char **argv)
         show_values(F);
         show_calls(F);
         show_copies(F);
+        if (setjmp(refuse_jump) != 0) {
+            printf("  no types at %d: %s\n", refuse_at, refuse_why);
+            continue;
+        }
+        assign_types(F);
+        show_types(F);
     }
     for (i = 0; i < nlstructs; i++) {
         printf("struct");

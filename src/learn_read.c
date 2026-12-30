@@ -135,6 +135,7 @@ typedef struct {
     char tag[48];
     char *name;
     long type;
+    long origin;            /* DW_AT_abstract_origin: the entry that has the name; 0 for none */
     long byte_size;
     int encoding;           /* DW_ATE */
     int has_low;
@@ -222,6 +223,8 @@ static Die *read_dies(char **lines, int n, int *count)
                 d->name = attr_name(v);
             else if (strstr(l, "DW_AT_type ") != NULL)
                 d->type = hex_ref(v);
+            else if (strstr(l, "DW_AT_abstract_origin") != NULL)
+                d->origin = hex_ref(v);
             else if (strstr(l, "DW_AT_byte_size ") != NULL)
                 d->byte_size = strtol(v, NULL, 0);
             else if (strstr(l, "DW_AT_encoding ") != NULL)
@@ -250,6 +253,25 @@ static Die *read_dies(char **lines, int n, int *count)
     }
     *count = nd;
     return dies;
+}
+
+/*
+ * The code of an inline function that is also a function of its own has an
+ * entry without a name or type.  It points to the entry that has them, and so
+ * does each of its parameters and variables.
+ */
+static void take_origin(Die *d, const Die *dies, int nd)
+{
+    int k;
+
+    for (k = 0; d->origin != 0 && k < nd; k++)
+        if (dies[k].off == d->origin) {
+            d->name = dies[k].name;
+            d->type = dies[k].type;
+            d->external = dies[k].external;
+            d->decl_line = dies[k].decl_line;
+            return;
+        }
 }
 
 /*
@@ -811,9 +833,13 @@ CFile *learn_read(const char *cpath, const char *tmpdir)
     for (i = 0; i < nd; i++) {
         Die *d = &dies[i];
         CFunc fn;
+        int inlined = 0;        /* how deep the code of another function starts, or 0 */
 
         if (strcmp(d->tag, "DW_TAG_subprogram") != 0 || d->depth != 1)
             continue;
+        take_origin(d, dies, nd);
+        if (d->name == NULL && d->has_low && !d->declaration)
+            bad_objdump("the debugging information", "a function without a name");
         memset(&fn, 0, sizeof fn);
         fn.name = d->name;
         fn.external = d->external;
@@ -828,6 +854,12 @@ CFile *learn_read(const char *cpath, const char *tmpdir)
             Die *c = &dies[j];
             CVar v;
 
+            if (inlined != 0 && c->depth <= inlined)
+                inlined = 0;
+            if (inlined == 0 && strcmp(c->tag, "DW_TAG_inlined_subroutine") == 0)
+                inlined = c->depth;
+            if (inlined == 0 && d->origin != 0)
+                take_origin(c, dies, nd);
             memset(&v, 0, sizeof v);
             if (strcmp(c->tag, "DW_TAG_formal_parameter") == 0 && c->depth == d->depth + 1) {
                 fill_var(&v, c, lists, nl);
@@ -861,8 +893,10 @@ CFile *learn_read(const char *cpath, const char *tmpdir)
 
             if (sscanf(l, "%lx <%199[^>]>:", &addr, name) == 2) {
                 cur = NULL;
+                /* the address too: a clone of gcc's has the name of its function */
                 for (j = 0; j < f->nfuncs; j++)
-                    if (f->funcs[j].defined && strcmp(f->funcs[j].name, name) == 0)
+                    if (f->funcs[j].defined && f->funcs[j].lo == addr
+                        && strcmp(f->funcs[j].name, name) == 0)
                         cur = &f->funcs[j];
                 continue;
             }
