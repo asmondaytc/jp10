@@ -227,6 +227,10 @@ rows() {
     row learn sort_works 'if low < one.low {' 'if low > one.low {'
     row learn first_look 'if yes = 0 {' 'if yes = 9 {'
     row learn first_look 'if func.nparams > 6 {' 'if func.nparams > 7 {'
+    row learn moves_number 'words[2] != '"'"'v'"'"' {' 'words[2] != '"'"'v'"'"' || words[3] = '"'"'+'"'"' {'
+    row learn moves_number 'if op.kind = OP_IMM {' 'if op.kind != 99 {'
+    row learn types_of_vars 'if var.name = 0 {' 'if var.name = 0 && left > 9 {'
+    row learn types_of_vars 'sub left, number' 'mov 0, number'
     # (an entry that points to another for its name)
     row learnread take_origin 'if other.at = place {' 'if other.at != place {'
     row learnread take_origin 'mov name, entry.name' ''

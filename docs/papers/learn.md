@@ -264,7 +264,7 @@ I stop and report after each step.
 6. **The contract, the check and the command,** under the guardian. The gate compares everything from here on.
 7. **The broken copies and the documents.**
 
-To compare steps 2 to 5 before the command is there, small programs print what was found after each, one in C and one in JP10. `self/learnshow.j10` does it for step 2 and `self/learnwork.j10` for steps 3 and 4, and `self/cparse/` has the same two, made of `src/learn_read.c` and `src/learn.c` themselves. `self/learntest.sh` compares them. Where the C one has no answer, because it crashes, the test compares what it wrote before that, prints the reason and counts the case.
+To compare steps 2 to 5 before the command is there, small programs print what was found after each, one in C and one in JP10. `self/learnshow.j10` does it for step 2 and `self/learnwork.j10` for steps 3 and 4, and `self/cparse/` has the same two, made of `src/learn_read.c` and `src/learn.c` themselves. `self/learntest.sh` compares them.
 
 ## Decided by Ted
 

@@ -14,10 +14,7 @@
 # both read what the same one writes.
 #
 # gcc and objdump are also replaced by scripts: one that fails, and an objdump whose text is
-# cut off, or changed in a few places.  Where the C has no answer, as it crashes, its program
-# says why and ends with 3 (self/cparse/learnwrap.h).  Such a case is not compared, but for
-# what the C wrote before: it is counted and printed with the reason.  A crash without a reason there is a failure, and so
-# is any crash of this one.
+# cut off, or changed in a few places.  Neither of the two may crash.
 #
 # JP10_LEARN_SEEDS=2000 tries more of the changed texts than the 80 seeds of the gate.
 # JP10_PART="K N" does the Kth of N parts, from 0.
@@ -50,11 +47,11 @@ if [ -z "${JP10_BUILT:-}" ]; then
     make -s jp10-seed self/where.j10 tests/tools/cgen || exit 2
     [ $# -gt 0 ] && [ -z "$only_build" ] || { ./jp10-seed build self/learnshow.j10 \
         && ./jp10-seed build self/learnwork.j10; } || exit 2
-    gcc -std=c99 -Wall -Wextra -O1 -fno-builtin-strcmp -Wl,--wrap=realloc,--wrap=strcmp -DJP10_SYSCALLS='"none"' -o self/cparse/learnshow \
+    gcc -std=c99 -Wall -Wextra -O1 -Wl,--wrap=realloc -DJP10_SYSCALLS='"none"' -o self/cparse/learnshow \
         self/cparse/learnshow.c src/learn_read.c src/common.c || exit 2
     # (the second half of learn.c is not used in it, and the linker leaves that out)
     gcc -std=c99 -Wall -Wextra -Wno-unused-function -O1 -ffunction-sections -Wl,--gc-sections \
-        -fno-builtin-strcmp -Wl,--wrap=realloc,--wrap=strcmp -DJP10_SYSCALLS="\"$root/lib/syscalls.j10\"" -o self/cparse/learnwork \
+        -Wl,--wrap=realloc -DJP10_SYSCALLS="\"$root/lib/syscalls.j10\"" -o self/cparse/learnwork \
         self/cparse/learnwork.c src/learn_read.c src/common.c src/read.c src/parse.c src/instr.c || exit 2
 fi
 [ -z "$only_build" ] || exit 0
@@ -69,7 +66,6 @@ tools=$PATH        # where the two find gcc and objdump
 work=$t/folder     # and what they tell them to write in
 limit=             # a command that starts them, with less than they need
 n=0
-crashed=0
 turn=0
 # mine: is the next case one of this part?
 mine() { turn=$((turn + 1)); [ $((turn % of)) -eq "$part" ]; }
@@ -92,16 +88,7 @@ both() {
     js=$?
     spent "$js" "$name"
     [ "$js" -le 1 ] || { bad "$name: status $js: $(head -n 2 "$t/j.err")"; return; }
-    if [ "$cs" -gt 1 ]; then
-        why=$(sed -n 's/^no answer in C: //p' "$t/c.err")
-        { [ "$cs" = 3 ] && [ -n "$why" ]; } || { bad "$name: the C one ended with $cs, and no reason is known"; return; }
-        [ "$wanted" = any ] || bad "$name: the C one has no answer: $why"
-        # (what it wrote before that is)
-        head -c "$(wc -c < "$t/c.out")" "$t/j.out" | cmp -s "$t/c.out" - || bad "$name: what was read, before the C one crashed"
-        crashed=$((crashed + 1))
-        echo "not compared: $name: $why"
-        return
-    fi
+    [ "$cs" -le 1 ] || { bad "$name: the C one ended with $cs"; return; }
     [ "$js" -eq "$cs" ] || { bad "$name: status $js, and $cs in C: $(head -n 2 "$t/j.err")"; return; }
     [ "$wanted" = any ] || [ "$js" -eq "$wanted" ] || bad "$name: status $js, and not $wanted: $(head -n 2 "$t/j.err")"
     cmp -s "$t/c.out" "$t/j.out" || { bad "$name: what was read"; diff "$t/c.out" "$t/j.out" | head -n 6 | cut -c 1-200; }
@@ -680,9 +667,13 @@ long five(long *p) { return walk(p, 5) + 1; }
 long any(long *p, long n) { return walk(p, n) * 2; }
 END
 mine && both "a function and gcc's clone of it" 0 clone.c -fipa-cp -fipa-cp-clone
-# (C23 allows it; learnwork.c crashes there, as jp10-seed learn does: changeover.md)
-echo 'long second(long, long b) { long c = b * 3; return c + b; }' > unnamed.c
-mine && both "a parameter without a name" any unnamed.c -std=gnu23
+# (C23 allows it, and only its own function is refused)
+printf '%s\n' 'long second(long a, long) { return a * 3; }' 'long after(long a) { return a + 1; }' > unnamed.c
+if mine; then
+    both "a parameter without a name" 0 unnamed.c -std=gnu23
+    [ $pair != learnwork ] || { grep -q 'refused at -1: parameter 2 has no name$' "$t/j.out" && [ "$(grep -c refused "$t/j.out")" = 1 ]; } \
+        || bad "a parameter without a name: $(grep refused "$t/j.out")"
+fi
 mine && both "an option learn has too: its own wins" 0 t.c -O2
 mine && both "an option gcc does not know" 1 t.c --no-such-option
 mine && both "a file in a folder" 0 sub/t.c
@@ -992,6 +983,11 @@ if [ $pair = learnshow ] && [ "$name" = "a line's address without digits" ]; the
     export REAL="$t/odd"
     cmp -s "$t/with.out" "$t/without.out" || bad "$name: they are not left out"
 fi
+# (the call of printf looks for the mov of its format and the one of its count)
+cp "$t"/real/* "$t/odd/"
+sed 's/mov    \(\$0x0,%e[ad][ix]\)/mov+   \1/' "$t/real/code" > "$t/odd/code"
+cmp -s "$t/real/code" "$t/odd/code" && bad "no mov+ in the text of objdump"
+mine && both "a mov with a name gcc does not write" 0 t.c
 odd code << 'END'
   bd:	R_X86_64_PLT32	puts-0x4
 END
@@ -1117,10 +1113,8 @@ while [ "$seed" -lt "${JP10_LEARN_SEEDS:-80}" ] && [ $pair$short != learnwork1 ]
         both "$kind changed, seed $seed" any t.c
     done
 done
-[ $((crashed * 20)) -le "$n" ] || bad "the C one crashed in $crashed of $n cases: too few are compared"
 
 echo "learn $n"
-echo "learn-not-compared $crashed"
 echo "skipped $skipped"
 echo "fail $fail"
 [ "$fail" -eq 0 ] && echo ok || { echo failed; exit 1; }

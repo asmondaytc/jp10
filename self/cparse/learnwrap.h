@@ -1,6 +1,6 @@
 /*
- * learnwrap.h - two functions of the C library that learnshow.c and learnwork.c
- * put in place of its own (-Wl,--wrap=realloc,--wrap=strcmp).
+ * learnwrap.h - a function that learnshow.c and learnwork.c put in place of the
+ * C library's own (-Wl,--wrap=realloc).
  */
 
 /*
@@ -18,23 +18,4 @@ void *__wrap_realloc(void *p, size_t size)
     if (made != NULL && malloc_usable_size(made) > old)
         memset(made + old, 0, malloc_usable_size(made) - old);
     return made;
-}
-
-/*
- * learn.c compares the name of a parameter also when it has none, and crashes.
- * C23 lets a function leave the name out: long second(long, long b) { ... }.
- * Status 3 says that the C has no answer here, and the line why;
- * self/learntest.sh counts and prints it.
- */
-int __real_strcmp(const char *a, const char *b);
-int __wrap_strcmp(const char *a, const char *b);
-
-int __wrap_strcmp(const char *a, const char *b)
-{
-    if (a == NULL || b == NULL) {
-        fflush(NULL);
-        fprintf(stderr, "no answer in C: it crashes on a parameter or a variable that has no name\n");
-        exit(3);
-    }
-    return __real_strcmp(a, b);
 }
