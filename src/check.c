@@ -5471,7 +5471,7 @@ static void var_block(VarWalk *vw, const Block *b)
                 var_read_place(vw, &s->places[0], s->line);
                 if (!is_op(s, "mov") && !is_op(s, "fit"))
                     var_read_place(vw, &s->places[1], s->line);
-                if (!is_op(s, "cmp") && !is_op(s, "test"))
+                if (!is_op(s, "cmp") && !is_op(s, "test") && strncmp(s->op, "ucomi", 5) != 0)
                     var_write_place(vw, &s->places[1], s->line);
             }
             break;

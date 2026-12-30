@@ -1,0 +1,57 @@
+program ucomisdreads
+use print
+
+# ucomisd only reads its second value too: in memory it goes in uses, and it
+# may be reached through a reads pointer.
+
+data    half : f64 = 0.5
+        slim : f32 = 0.5
+
+functions
+    named()
+        returns rax i64
+        changes xmm15
+        uses    half
+    pointed(rdi place: reads *f64)
+        returns rax i64
+        changes xmm15
+    small()
+        returns rax i64
+        changes xmm15
+        uses    slim
+
+    start()
+
+code
+
+function named {
+    ucomisd 0.25, half
+    ja { return 0 }             # above: the block is skipped
+    return 1
+}
+
+function pointed {
+    ucomisd 0.75, place[0]
+    ja { return 0 }             # above: the block is skipped
+    return 1
+}
+
+function small {
+    ucomiss 0.25, slim
+    ja { return 0 }             # above: the block is skipped
+    return 1
+}
+
+function start {
+    regs  rbx answer : i64
+          r12 place  : reads *f64
+
+    mov named(), answer
+    call print("named ", answer, "\n")
+    lea half, place
+    mov pointed(place), answer
+    call print("pointed ", answer, "\n")
+    mov small(), answer
+    call print("small ", answer, "\n")
+    call exit(0)
+}
