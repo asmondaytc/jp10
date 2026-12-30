@@ -77,7 +77,6 @@ const   # The registers followed, in the order of learnread: 16 for whole number
         public FOLDED = 6              # skip: a step of an index that another line says
         ROUNDS      = 4                # a pointer is followed through so many copies of copies
         public MOST_ARGS = 16          # of a call
-        MOST_TYPE   = 95               # bytes of a type: what is longer is cut, as in C
         MOST_DEPTH  = 1000             # of a type in types
 
 struct  # One of gcc's names
@@ -583,7 +582,7 @@ functions
         returns rax made: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, ctypes, nctypes, why_type
         uses    word_names, word_kinds, instrs, jumps, left_out, foreign_jumps
-    cut_type(rdi type: *LearnType)     # the same, "" for none, and not too long
+    type_or_none(rdi type: *LearnType)   # the same, "" for none
         returns rax made: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, ctypes, nctypes, why_type
         uses    word_names, word_kinds, instrs, jumps, left_out, foreign_jumps
@@ -1241,23 +1240,9 @@ function type_of {
     }
 }
 
-function cut_type {
-    regs  rax size  : i64
-          rbx whole : *u8
-          rdi first : reads *u8
-          rsi length : i64
-
-    preserve rbx {
-        mov type_of(type, 0), whole
-        if whole = 0 {
-            mov zero_room(1), made
-            return
-        }
-        mov whole, first
-        mov str_length(first), size
-        if size > MOST_TYPE { mov 0, whole[MOST_TYPE] }
-        mov whole, made
-    }
+function type_or_none {
+    mov type_of(type, 0), made
+    if made = 0 { mov zero_room(1), made }
 }
 
 function bits_of_type {
@@ -2074,7 +2059,7 @@ function read_call {
             loop {
                 if j >= func.nparams || j >= MOST_ARGS { break }
                 mov var.type, type
-                mov cut_type(type), made
+                mov type_or_none(type), made
                 mov made, its.types[j]
                 mov func, its_func
                 mov j, param
@@ -2090,7 +2075,7 @@ function read_call {
             if reg != NO_PLACE {
                 mov reg, its.result_reg
                 mov func.type, type
-                mov cut_type(type), made
+                mov type_or_none(type), made
                 mov made, its.result
             }
         } else {
@@ -4784,7 +4769,7 @@ function named_types {
                 mov found, ctype
                 if ctype != 0 {
                     mov ctype, one
-                    mov cut_type(one), made
+                    mov type_or_none(one), made
                     if made[0] = 0 {
                         if web.read != 0 || web.param != 0 {
                             mov web.name, name
@@ -6328,7 +6313,7 @@ function first_look {
                 return 0
             }
             mov func.type, type
-            mov cut_type(type), made
+            mov type_or_none(type), made
             mov made, work.result
         }
         if func.nparams > 6 {

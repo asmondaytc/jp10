@@ -1,0 +1,7 @@
+# jp10 learn cuts the name of a called function: another one is called.
+file learn_read.c
+old
+    return xstrndup(s, strcspn(s, "+-> \t"));
+new
+    return xstrndup(s, strcspn(s, "+-> \t") > 99 ? 99 : strcspn(s, "+-> \t"));
+end

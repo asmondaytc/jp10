@@ -1,0 +1,7 @@
+# jp10 learn ends the name of a called function at a letter such as $: another one is called.
+file learn_read.c
+old
+    return xstrndup(s, strcspn(s, "+-> \t"));
+new
+    return xstrndup(s, strcspn(s, "+-> \t$\303"));
+end

@@ -1,0 +1,7 @@
+# jp10 learn cuts a variable's name, and its number with it: it never ends.
+file learn.c
+old
+                cand = fmt("%s%d", x->cname, k);
+new
+                cand = fmt("%.71s", fmt("%s%d", x->cname, k));
+end

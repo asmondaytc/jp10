@@ -34,7 +34,7 @@ static void first_half(LFn *F)
 
         if (t == NULL)
             refuse(-1, "the function gives %s", why);
-        snprintf(F->result_type, sizeof F->result_type, "%s", t);
+        F->result_type = t;
         F->result_reg = result_reg_of(F->c);
     }
     if (F->c->nparams > 6)
@@ -216,6 +216,7 @@ int main(int argc, char **argv)
         if (!f->funcs[i].defined)
             continue;
         memset(&F, 0, sizeof F);
+        F.result_type = "";
         F.file = f;
         F.c = &f->funcs[i];
         F.why_insn = -1;

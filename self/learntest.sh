@@ -674,6 +674,58 @@ if mine; then
     [ $pair != learnwork ] || { grep -q 'refused at -1: parameter 2 has no name$' "$t/j.out" && [ "$(grep -c refused "$t/j.out")" = 1 ]; } \
         || bad "a parameter without a name: $(grep refused "$t/j.out")"
 fi
+# Names stay whole at any length: one cut short, or at a $ or an accented letter, can be
+# another's.  The sources of tests/learncode.sh: longcall, second, twonames and longtype,
+# and a long name in jumps, in a text's address and in a section's name
+letters() { printf "%0$2d" 0 | tr 0 "$1"; }
+near=$(letters f 99) far=$(letters g 210) caller=$(letters h 190) tag=$(letters S 100)
+{
+    echo "long $near(long a) { return a + 1; }"
+    echo "long ${near}x(long a) { return a * 7; }"
+    echo "long $far(long a) { while (a > 9) a -= 3; return a + 2; }"
+    echo "long first(long a) { return $near(a); }"
+    echo "long next(long a) { return ${near}x(a); }"
+    echo "long last(long a) { return $far(a); }"
+    echo "long $caller(long a) { return ${near}x(a); }"
+    for each in 71 72 75 250; do
+        long=$(letters n $each)
+        echo "long keeps$each(long $long) { return next($long) + $long; }"
+    done
+    long=$(letters n 71)
+    echo "long two(long ${long}a, long ${long}b) { return ${long}a - ${long}b; }"
+    echo "struct ${tag}a { long one; long two; };"
+    echo "struct ${tag}b { int four; int five; long six; };"
+    echo "long six(struct ${tag}a *p, struct ${tag}b *q) { return p->two + q->six; }"
+    echo "struct ${tag}b *${far}b(struct ${tag}b *q) { return q + 1; }"
+    echo "long uses(struct ${tag}b *q) { return ${far}b(q)->six; }"
+    # (a call in the file itself has no relocation, but a name in < >)
+    echo "static __attribute__((noinline)) long ${near}s(long a) { return a + 5; }"
+    echo "static __attribute__((noinline)) long ${near}sx(long a) { return a * 9; }"
+    echo "long here(long a) { return ${near}s(a) - ${near}sx(a); }"
+    echo "extern long ${far}c; long global(long a) { return a + ${far}c; }"
+    echo "const char kept[] __attribute__((section(\".rodata.$far\"))) = \"kept\";"
+    echo "const char *text(void) { return kept; }"
+} > long.c
+{
+    echo 'long go(long a) { return a + 1; }'
+    for odd in 'go$far' "$(printf 'go\303\251')"; do
+        echo "long $odd(long a) { return a * 7; }"
+        echo "long next_${#odd}(long a) { return $odd(a); }"
+    done
+    echo 'long near(long a) { return go(a); }'
+} > odd.c
+if mine; then
+    both "long names" 0 long.c
+    # (each has to be there whole, in what the two said)
+    for each in "$near" "${near}x" "${near}sx" "$far" "$(letters n 250)" "${tag}a" "${tag}b" ".rodata.$far"; do
+        [ $pair = learnwork ] && [ "$each" = ".rodata.$far" ] && continue
+        grep -qF "\"$each\"" "$t/c.out" || bad "long names: the C one does not say $each"
+    done
+fi
+if mine; then
+    both "names with a letter JP10 has not" 0 odd.c
+    grep -qF "go\$far" "$t/c.out" || bad "names with a letter JP10 has not: the C one does not say it"
+fi
 mine && both "an option learn has too: its own wins" 0 t.c -O2
 mine && both "an option gcc does not know" 1 t.c --no-such-option
 mine && both "a file in a folder" 0 sub/t.c
