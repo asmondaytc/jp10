@@ -765,6 +765,82 @@ for p in apps/jpterm/jpterm apps/jpterm/xdemo apps/mdedit/mdedit apps/mdedit/mds
     esac
 done
 
+# ---- registers and a variable on one line of changes
+
+# Each note has a number of its own among those of its kind on the line.  Two with the same
+# one end jp10 with an internal error: no program makes them, but a mistake in jp10 can.
+cd "$t/w" || exit 2
+new
+file both <<'E'
+program both
+
+data    count : i64 = 0
+
+functions
+    start()
+    idle()
+        changes rax, rcx, count
+
+code
+function idle {
+    return
+}
+function start {
+    regs rax n : i64
+    call idle()
+    mov count, n
+    call exit(0)
+}
+E
+list "two registers and a variable in one list" both <<'E'
+both.j10:8: changes never written: rax
+both.j10:8: changes never written: rcx
+both.j10:8: changes never written: count
+E
+
+# ---- thousands of notes: in order, and finding them takes little more than the check
+
+# many N M: M functions that nothing calls below N variables that nothing reads.  The notes on
+# the functions are found first, and come last.
+many() {
+    awk -v n="$1" -v m="$2" 'BEGIN {
+        print "program many\n"
+        for (i = 1; i <= n; i++) printf "%s v%d : i64 = %d\n", i == 1 ? "data   " : "       ", i, i
+        print "\nfunctions"
+        for (i = 1; i <= m; i++) printf "    f%d()\n", i
+        print "    start()\n\ncode"
+        for (i = 1; i <= m; i++) printf "function f%d { return }\n", i
+        print "function start { call exit(0) }"
+    }'
+}
+cd "$t/w" || exit 2
+new
+many 20000 20000 > mixed.j10
+many 40000 0 > plain.j10
+on "$tr" notes mixed.j10 > "$t/out" 2> "$t/err"
+is "40,000 notes" "0 40000 data never read: v1 function never called: f20000" \
+    "$? $(wc -l < "$t/out") $(head -n 1 "$t/out" | cut -d ' ' -f 2-) $(tail -n 1 "$t/out" | cut -d ' ' -f 2-)"
+# The processor time of notes beside that of check, on one file: about the same.  With each
+# note compared with all before it, notes took 6 and 30 times as long.  Once in five tries is
+# enough, as other programs run too.
+for one in mixed plain; do
+    for try in 1 2 3 4 5; do
+        took=
+        for what in check notes; do
+            # (times has what the children of this one shell took, on its second line)
+            ( (ulimit -t 20; exec "$tr" $what $one.j10) > "$t/out" 2> "$t/err" && times > "$t/times") || took="$took failed"
+            took="$took $(tail -n 1 "$t/times")"
+        done
+        slow=$(echo "$took" | awk '
+            function seconds(t,  part) { split(t, part, /[ms]/); return part[1] * 60 + part[2] }
+            /failed/ { print; exit }
+            { a = seconds($1) + seconds($2); b = seconds($3) + seconds($4)
+              if (a <= 0 || b >= 3 * a) print "notes takes " b " s, and check " a }')
+        [ -n "$slow" ] || break
+    done
+    is "the time of notes, $one" "" "$slow"
+done
+
 # ---- main's own tests; self/ntest.sh takes things out by itself, above
 
 cd "$root" || exit 2
