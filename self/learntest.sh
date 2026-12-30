@@ -6,7 +6,8 @@
 #   sh self/learntest.sh build        only builds the four, for self/test.sh and self/broken.sh
 #
 # jp10 learn comes to self/ in steps (docs/papers/learn.md, "The order").  So far it has
-# what gcc and objdump say, and the blocks, the values and their types of each function.
+# what gcc and objdump say, and of each function the blocks, the values and their types, the
+# shape and the text.
 # self/learnshow prints all that was read, and so does self/cparse/learnshow, which is made
 # of src/learn_read.c.  With work it is self/learnwork and self/cparse/learnwork instead,
 # made of src/learn.c, which print what was worked out of it.  Standard output, standard
@@ -185,6 +186,29 @@ je 1f; 3: mov %rdi, %rax; add $1, %rax; sub $1, %rax; add $1, %rax; ret; 1: mov 
 END
 } > "$t/work/lines.c"
 mine && both "instructions one by one" 0 lines.c
+# The same, each instruction in functions of its own: a line is refused at the first that learn
+# does not know, and what comes after it is not written.  What it leaves is read: rax alone,
+# every register, those beside two pointers, and xmm0
+sed -n 's/^.*__asm__("\(.*\); ret"); }$/\1/p' "$t/work/lines.c" | awk '
+    BEGIN { print "__asm__(\".macro ud2\\n.endm\"); long other(long a) { return a + 1; }" }
+    /[0-9]:/ { next }
+    {
+        count = split($0, one, /; */)
+        for (i = 1; i <= count; i++) {
+            if (one[i] ~ /^(ret|push|pop|call|leave|hlt)/ || one[i] in had) continue
+            had[one[i]] = 1; n++
+            head = "__attribute__((naked)) "
+            printf "%slong one%d(long a, long b, long c) { __asm__(\"mov %%rdx, %%rax; mov %%rdx, %%rcx; %s; ret\"); }\n", head, n, one[i]
+            printf "%slong all%d(long a, long b, long c) { __asm__(\"mov %%rdx, %%rax; mov %%rdx, %%rcx; %s; add %%rcx, %%rax; add %%rdi, %%rax; add %%rsi, %%rax; add %%rdx, %%rax; ret\"); }\n", head, n, one[i]
+            printf "%slong at%d(long *a, long b, int *c) { __asm__(\"mov %%rsi, %%rax; mov %%rsi, %%rcx; %s; add %%rcx, %%rax; add %%rsi, %%rax; ret\"); }\n", head, n, one[i]
+            printf "%sdouble real%d(double x, double y, long *a, long *b) { __asm__(\"%s; ret\"); }\n", head, n, one[i]
+        }
+    }' > "$t/work/single.c"
+if mine; then
+    both "each instruction alone" 0 single.c
+    written=$(grep -c '^  uses r11' "$t/c.out")
+    [ $pair != learnwork ] || [ "$written" -ge 100 ] || bad "each instruction alone: only $written of them are written"
+fi
 
 cat > "$t/work/goto.c" << 'END'
 long pick(long k, long a)
@@ -458,6 +482,7 @@ ASM(sar_u, "mov %rdi, %rax; sar $3, %rax; ret")
 ASM(shr_cl, "mov %rsi, %rcx; shr %cl, %rdi; mov %rdi, %rax; ret")
 ASM(sar_mem, "mov %rsi, %rcx; sarq %cl, (%rdi); mov %rdi, %rax; ret")
 ASM(shr_one, "imul %rdi, %rsi; mov %rsi, %rax; shr %rax; ret")
+ASM(div_zeroed, "mov %rdi, %rax; xor %edx, %edx; div %rsi; ret")
 ASM(div_mem, "mov %rdi, %rax; mov $0, %edx; divq (%rsi); ret")
 ASM(div_mem32, "mov %rdi, %rax; mov $0, %edx; divl (%rsi); ret")
 ASM(div_both, "imul %rdi, %rsi; mov %rsi, %rax; mov $0, %edx; div %rdi; add %rdx, %rax; ret")
@@ -674,6 +699,353 @@ if mine; then
     [ $pair != learnwork ] || { grep -q 'refused at -1: parameter 2 has no name$' "$t/j.out" && [ "$(grep -c refused "$t/j.out")" = 1 ]; } \
         || bad "a parameter without a name: $(grep refused "$t/j.out")"
 fi
+# The names: a word of JP10, one of a function of the file, of lib/wide.j10 or like v1, one of
+# 70 bytes, and a variable in a second register, for each reason that is given for it
+cat > given.c << 'END'
+long next(long a) { return a + 1; }
+long words(long loop, long rax, long next) { return loop * rax - next; }
+long wide(long mul_high_u64, long mul_high_i64) { return mul_high_u64 - mul_high_i64; }
+long taken(long v1, long v3) { return (v1 + 5) * (v3 + 7) * (v1 - v3); }
+long kept(long n) { return next(n) + n; }
+long kept_twice(long n) { long s = next(n); return next(s) + n + s; }
+long loop_kept(long loop) { return next(loop) + loop; }
+long wants(long n, long d) { long q = n / d; return q + n; }
+long leaves(long n, long d) { long q = n / d; long r = n % d; n = r; return q * n + d; }
+unsigned long halves(unsigned long n) { unsigned long q = n / 10; return q * 3 + n; }
+long after(long n, long d, long e) { long q = n / d; long r = q / e; return r * q + n; }
+long remains(long n, long d, long e) { long r = n % d; long s = r / e; return s * r + n; }
+long MMMM(long NAME) { return next(NAME) + NAME; }
+long gives(long n, long d) { n = n / d; return n * 3 + d; }
+unsigned long sevenths(unsigned long n) { n = n / 7; return n * 3; }
+long v2(long n) { return (n + 1) * (n + 2) * (n + 3); }
+END
+sed "s/NAME/mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm/g" given.c > named.c
+if mine; then
+    both "the names given to the values" 0 named.c
+    [ $pair != learnwork ] || for says in "is a JP10 word, so" "kept across the call\"" "kept across the calls\"" "wants it" \
+        "leaves the remainder" "leaves the quotient" "leaves the top half" "out of rax, which" "no name in the C"; do
+        grep -q "^  name .*$says" "$t/j.out" || bad "the names given to the values: none $says"
+    done
+fi
+# What folds into another line, and what must not: a value that is read again, one from another
+# block, an argument that is there already
+cat > folds.c << 'END'
+#include <stdio.h>
+#include <math.h>
+long next(long a) { return a + 1; }
+long add3(long a, long b, long c) { return a + b * c; }
+double mean(double a, double b) { return (a + b) / 2; }
+struct pair { long a, b; };
+long indexed(struct pair *p, long i) { return add3(p[i].b, 5, 6); }
+long indexed2(struct pair *p, long i) { return add3(5, 6, p[i].b); }
+long indexed3(struct pair *p, long i) { return add3(5, p[i].b, 6); }
+long constants(void) { return add3(1, 2, 3); }
+long turned(long a, long b, long c) { return add3(c, a, b); }
+long there(long a, long b) { return add3(a, b, 7); }
+long twice(long a) { long b = a * 3; next(b); return next(b) + b; }
+long stored(long *to, long a) { long b = next(a); *to = b; return next(b) * b; }
+long result(long a) { long b = next(a); long c = next(5); return b * c; }
+int small(int a) { int b = (int)next(a); next(1); return b; }
+double decimals(double a, double b) { return mean(b, a) + mean(a, 1.5); }
+double kept(double a) { double b = mean(a, a); return b + mean(b, a); }
+void says(long a, double b) { printf("%ld %f\n", a, b); }
+void counts(long a) { printf("%ld\n", a); }
+double root(double a) { return sqrt(a) + pow(a, 2.5); }
+long divides(long a, long b) { return a / b + a % b; }
+int divides32(int a, int b) { return a / b; }
+unsigned long whole(unsigned long a, unsigned long b) { return a / b; }
+unsigned whole32(unsigned a, unsigned b) { return a % b; }
+unsigned long zero_read(unsigned long a, unsigned long b, unsigned long *to) { unsigned long z = 0; *to = z; return a / b + z; }
+unsigned long tenth(unsigned long a) { return a / 10; }
+long tenth_signed(long a) { return a / 10; }
+unsigned long two_tenths(unsigned long a, unsigned long b) { return a / 10 + b / 10; }
+unsigned long top(unsigned long a, unsigned long b) { return (unsigned __int128)a * b >> 64; }
+long top_signed(long a, long b) { return (__int128)a * b >> 64; }
+unsigned long squared(unsigned long a) { return (unsigned __int128)a * a >> 64; }
+long choose(long a, long b) { long c = 4; if (a > b) c = 9; return add3(a, c, b); }
+END
+mine && both "what folds into another line" 0 folds.c
+# Each kind of line, and the reasons there is none
+cat > lines2.c << 'END'
+struct item { long key; int count; short small; unsigned char flag; double price; struct item *next; };
+long widens(int a) { return a; }
+unsigned long widens_u(int a) { return a; }
+unsigned long widens_var(int a, unsigned long b) { unsigned long c = a; return c * b; }
+unsigned long small_signed(struct item *p) { return p->small; }
+int same_bits(unsigned a) { return a; }
+unsigned long as_unsigned(long a, long b) { return a * b; }
+long pointer_out(long *p, long i) { return *(p + i); }
+long *place(long *p, long i) { return p + i; }
+struct item *place2(struct item *p, long i) { return p + i; }
+struct item *place3(struct item *p, long i) { struct item *q = p + i; q->key = i; return q; }
+long *past(long *p) { return p + 3; }
+char *before(char *p) { return p - 1; }
+long lea1(long a, long b) { return a + b; }
+long lea2(long a, long b) { return a + b * 4 - 7; }
+long lea3(long a) { return a * 9; }
+long lea4(long a) { return a * 8 + 5; }
+long lea5(long a) { return a * 5 + 1; }
+unsigned lea32(unsigned a, unsigned b) { return a + b * 2 + 1; }
+long both_ways(long a, long b) { long c = a; a = a * 3 + b; return a ^ c; }
+unsigned long shifts(unsigned long a, int n) { return (a << n) ^ (a >> 3) ^ (a >> n); }
+long shifts_signed(long a, int n) { return (a >> n) + (a >> 1); }
+unsigned rolls(unsigned a, unsigned n) { return (a << (n & 31)) | (a >> (-n & 31)); }
+unsigned long rolls64(unsigned long a) { return (a << 13) | (a >> 51); }
+unsigned long rolls_kept(unsigned long a, unsigned n) { return ((a << (n & 63)) | (a >> (-n & 63))) + n; }
+void steps(struct item *p) { p->key++; p->count--; p->key = -p->key; p->count = ~p->count; p->key += 5; p->key -= p->count; p->small |= 3; p->flag ^= 1; }
+long negs(long a, long b) { a = -a; b = ~b; a &= b; a |= 12; return a - b; }
+long times(long a, long b) { return a * 100 + b * 7; }
+unsigned long below(unsigned long a) { return a - 5; }
+unsigned long mask(unsigned long a) { return a & -16; }
+long apart(long *p, long *q) { return p - q; }
+long parts(long a, long b, long *left) { *left = a % b; return a / b; }
+long left_only(long a, long b) { return a % b; }
+unsigned long divides_u(unsigned long a, unsigned long b, unsigned long c) { return a / b + a % c + a; }
+long divides_mem(long a, struct item *p) { return a / p->key; }
+int is_less(long a, long b) { return a < b; }
+int is_below(unsigned long a, unsigned long b) { return a <= b; }
+int is_same(struct item *a, struct item *b) { return a == b; }
+int is_zero(long a) { return a == 0; }
+unsigned char byte_less(long a, long b) { return a < b; }
+unsigned char byte_dec(double a, double b) { return a < b; }
+unsigned char byte_dec2(double a, double b) { return a == b; }
+unsigned char byte_dec3(double a, double b) { return a >= b; }
+double to_double(long a) { return a; }
+double to_double2(int a) { return a * 0.5; }
+double to_double3(unsigned long a) { return a; }
+float to_float(int a) { return a; }
+double from_mem(struct item *p) { return p->count; }
+double half(double a) { return -a / 2; }
+double zero(void) { return 0.0; }
+double sums(double *p, long n) { double s = 0; long i; for (i = 0; i < n; i++) s += p[i] * p[i]; return s; }
+void sets(double *p, double a) { p[0] = a; p[1] = 0.0; p[2] = 1.5; }
+long truncs(double a) { return (long)a; }
+const char *words(void) { return "words"; }
+static long count;
+long counts(void) { return ++count; }
+long *where(void) { return &count; }
+int cuts(long a) { return a; }
+int cuts2(long a, long b) { return a * b; }
+char text_at(const char *s, long i) { return s[i]; }
+long huge(void) { return 0x123456789abcdef0; }
+unsigned long huge_u(void) { return 0xfedcba9876543210; }
+long minus(void) { return -300; }
+void nothing(void) { }
+END
+mine && both "each kind of line" any lines2.c
+# Loops, ifs and what gcc's jumps become
+cat > shape.c << 'END'
+long next(long a);
+struct list { struct list *next; long key; };
+long sum(long n) { long s = 0, i; for (i = 0; i < n; i++) s += i; return s; }
+long down(long n) { long s = 0; while (n > 0) { s ^= n; n--; } return s; }
+long until(long n) { do n -= 3; while (n > 9); return n; }
+long skips(long *p, long n) { long s = 0, i; for (i = 0; i < n; i++) { if (p[i] < 0) continue; if (p[i] == 99) break; s += p[i]; } return s; }
+long nested(long *p, long n) { long s = 0, i, j; for (i = 0; i < n; i++) for (j = 0; j < n; j++) s += p[i] * p[j]; return s; }
+long out_of(long *p, long n) { long s = 0, i, j; for (i = 0; i < n; i++) { for (j = 0; j < n; j++) { if (p[i] == p[j] * 3) goto done; s += p[j]; } s ^= i; } done: return s * 5 + s % 7; }
+long next_of(long *p, long n) { long s = 0, i, j; for (i = 0; i < n; i++) { for (j = 0; j < n; j++) { if (p[j] == i) goto more; s += p[j]; } s ^= i; more:; } return s; }
+long do_next(long *p, long n) { long s = 0, i = 0, j; do { for (j = 0; j < 9; j++) { if (p[j] == i) goto more; s += p[j]; } s ^= i; more: i++; } while (i < n); return s; }
+long three(long *p, long n) { long s = 0, i, j, k; for (i = 0; i < n; i++) for (j = 0; j < n; j++) { for (k = 0; k < n; k++) { if (p[k] == 7) goto out; if (p[k] == 8) goto mid; s += p[k]; } mid: s *= 3; } out: return s; }
+long forever(long a) { for (;;) { a = a * 3 + 1; if (a > 1000) return a; if (a & 1) a ^= 5; } }
+long early(long a) { if (a < 0) return -1; if (a == 0) return 0; if (a > 100) return 100; return a * 2; }
+long early2(long a, long *p) { if (p == 0) return 0; if (!a) return *p; *p = a; return a; }
+long either(long a, long b) { long c; if (a > b) c = a - 3; else c = b ^ 5; return c ^ a; }
+long chain(long a) { long c; if (a == 1) c = 10; else if (a == 2) c = 25; else if (a == 5) c = 7; else c = a * a; return c + 1; }
+unsigned long below(unsigned long a, unsigned long b) { if (a < b) a += b; if (a >= 10) b ^= a; return a - b; }
+long and_or(long a, long b, long c) { if ((a > 0 && b > 0) || c == 3) a ^= b; if (a && (b || c)) b += 9; return a * b; }
+int three_ways(long a, long b) { if (a < b) return -1; if (a == b) return 0; return 1; }
+long one_compare(long a, long b) { long c = 1; if (a == 5) c = b; else if (a > 5) c = b * 3; return c; }
+long bits(int a) { if (a == 1 || a == 3 || a == 5 || a == 40) return 9; return a; }
+long bits2(int a, long b) { if (a != 1 && a != 3 && a != 5 && a != 40) b ^= 77; return b * 3; }
+long switched(int a) { long c = 0; switch (a) { case 1: c = 5; break; case 2: c = 9; case 3: c++; break; case 9: return 4; default: c = -a; } return c * 7; }
+long length(struct list *p) { long n = 0; while (p) { n++; p = p->next; } return n; }
+struct list *find(struct list *p, long key) { while (p != 0 && p->key != key) p = p->next; return p; }
+double most(double *p, long n) { double m = p[0]; long i; for (i = 1; i < n; i++) if (p[i] > m) m = p[i]; return m; }
+double least(double a, double b) { if (a < b) a = a * 3; return a + b; }
+double equals(double a, double b) { if (a == b) a = a * 3; return a + b; }
+double differs(double a, double b) { if (a != b) a = a * 3; return a + b; }
+double at_most(double a, double b) { if (a <= b) a = a * 3; else a = b - 1; return a + b; }
+long dec_loop(double *p, double a) { long i = 0; while (p[i] < a) i++; return i; }
+long dec_loop2(double *p, double a) { long i = 0; while (p[i] != a) { if (p[i] == 1.5) break; i++; } return i; }
+long dec_return(double a) { if (a > 1.0) return 5; return 6; }
+void store(long *p, long n) { long i; for (i = 0; i < n; i++) { if (p[i] > 3) { p[i] = 0; } else { p[i]++; next(i); } } }
+void leaves(long *p) { if (*p) return; *p = 5; next(*p); }
+long calls(long n) { long i, s = 0; for (i = 0; i < n; i++) if (next(i) > 4) s += next(s); return s; }
+long next(long a) { return a + 1; }
+long mask(unsigned a, long b) { if (a & 8) b++; if ((a & 7) == 0) b ^= 3; return b * a; }
+long after_sub(long a, long b) { a -= b; if (a) b++; if (a < 0) b ^= 4; return a * b; }
+long same_place(long a, long b) { while (a > 0) { if (b > a) { b -= 3; if (b == 7) goto over; } else { a--; if (a == b) goto over; } b++; } return b; over: b *= a; return b ^ 3; }
+END
+mine && both "loops and ifs" any shape.c
+mine && both "loops and ifs, with more moves and sets for jumps" any shape.c -fif-conversion -fif-conversion2
+# A test of bits names the last one too, and none for 0
+cat > bits.c << 'END'
+__asm__(".macro ud2\n.endm");
+__attribute__((naked)) long bits_high(int a, long b, long *c) { __asm__("mov $1, %eax; mov %edi, %ecx; shl %cl, %rax; test $0xffffffff80000001, %rax; je 1f; mov %rsi, %rax; ret; 1: mov %rdx, %rax; ret"); }
+__attribute__((naked)) long bits_none(int a, long b, long *c) { __asm__("mov $1, %eax; mov %edi, %ecx; shl %cl, %rax; test $0, %rax; je 1f; mov %rsi, %rax; ret; 1: mov %rdx, %rax; ret"); }
+__attribute__((naked)) long bits_32(int a, long b, long *c) { __asm__("mov $1, %eax; mov %edi, %ecx; shl %cl, %eax; test $0x80000001, %eax; jne 1f; mov %rsi, %rax; ret; 1: mov %rdx, %rax; ret"); }
+END
+mine && both "a test of bits" any bits.c
+# A C file whose #line is past its end, and one with a function of the library wide
+cat > beyond.c << 'END'
+#line 3000
+long beyond(long a, long b) { long c = a + 1;
+ if (c > b) c = b;
+ return c * a; }
+END
+mine && both "a line past the end of the file" 0 beyond.c
+cat > highs.c << 'END'
+long mul_high_i64(long a) { return a + 1; }
+unsigned long top(unsigned long a, unsigned long b) { return (unsigned __int128)a * b >> 64; }
+END
+mine && both "a name of the library wide" any highs.c
+# A library whose last line has no end
+if mine; then
+    mkdir lib
+    for each in "$root"/lib/*.j10; do
+        case $each in */gtk3.j10 | */sdl2.j10) ;; *) printf %s "$(cat "$each")" > "lib/${each##*/}" ;; esac
+    done
+    cat > unended.c << 'END'
+#include <math.h>
+#include <stdlib.h>
+float plain(float a) { return fabsf(a) + 1; }
+END
+    cp "$J" beside
+    whole=$J J=$t/work/beside
+    export JP10_SYSCALLS="$t/work/lib/syscalls.j10"
+    both "a library whose last line has no end" 0 unended.c
+    unset JP10_SYSCALLS
+    J=$whole
+fi
+# One small function for each rule that the cases above do not reach (the rows of self/broken.sh)
+cat > aimed.c << 'END'
+__asm__(".macro ud2\n.endm");
+#include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+__attribute__((naked)) long aim_1(long a) { __asm__("1: dec %rdi; jne 1b; mov %rdi, %rax; ret"); }
+long next_2(long a) { return a + 1; }
+long aim_2(long a, long b)
+{
+long x = next_2(a);
+long Ax = x;
+Ax++;
+x = Ax;
+x = next_2(x);
+return x;
+}
+__attribute__((naked)) long aim_3(long a, long b, long c, double x) { __asm__("1: lea (%rsi,%rsi,2), %rsi; dec %rdi; jne 1b; mov %rsi, %rax; ret"); }
+void aim_4(double x) { printf("%d %d %d %d %d %f %f %f %f %f %f %f %f\n", 1, 2, 3, 4, 5, x, x, x, x, x, x, x, x); }
+__attribute__((naked)) long aim_5(int a, long b, long *c) { __asm__("mov $1, %eax; mov %edi, %ecx; shl %cl, %rax; test $1, %rax; je 1f; mov %rsi, %rax; ret; 1: mov %rdx, %rax; ret"); }
+__attribute__((naked)) long aim_6(int a, long b, long *c) { __asm__("mov $2, %eax; mov %edi, %ecx; shl %cl, %rax; test $42, %rax; je 1f; mov %rsi, %rax; ret; 1: mov %rdx, %rax; ret"); }
+__attribute__((naked)) long aim_7(long a, long b, long c, long d, long e) { __asm__("1: add %rcx, %r8; rol %cl, %rdi; sub $1, %rsi; jne 1b; mov %rdi, %rax; ret"); }
+__attribute__((naked)) unsigned long aim_8(unsigned long a, unsigned long b, unsigned long c, unsigned long d, unsigned long *e) { __asm__("movabs $1, %rcx; mov %rdi, %rax; mul %rcx; shr %rdx; mov %rdx, %rax; ret"); }
+__attribute__((naked)) long aim_9(unsigned long a, unsigned long b, unsigned long *c) { __asm__("cmp %rsi, %rdi; jle 1f; mov %rsi, %rax; ret; 1: mov %rdx, %rax; ret"); }
+long aim_10(unsigned long b, unsigned long c, unsigned long d)
+{
+    unsigned long x1 = (c <= 0UL ? ~(c) : (d << 12));
+    if ((c & x1) <= b) {
+        switch ((((int)b % (int)d) % -3)) {
+        case -1:
+        case 6:
+        case 0: {
+            d |= ((x1 & d) | (c >= 0UL ? x1 : c));
+            break;
+        }
+        case 5: {
+            b |= (c <= d ? (c == b ? c : b) : x1);
+            break;
+        }
+        default: {
+            d += (0 == (int)b ? (c << 63) : d);
+        }
+        }
+        d = ((-5L > 0L) && (d != 0UL) ? (x1 / d) : (c | x1));
+    }
+    c ^= d;
+    return 3L ^ (long)x1;
+}
+__attribute__((naked)) long aim_11(long nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn, long b) { __asm__("test $5, %rdi; jne 1f; add $3, %rsi; 1: mov %rsi, %rax; ret"); }
+struct in_12 { long q, r; };
+typedef struct in_12 in_t_12;
+struct typed_12 { in_t_12 t; in_t_12 *u; long w; };
+__attribute__((naked)) long aim_12(struct typed_12 *p, long b) { __asm__("mov 0(%rdi), %rax; ret"); }
+__attribute__((naked)) unsigned long aim_13(unsigned long a, unsigned long b) { __asm__("movabs $0xAAAAAAAAAAAAAAAB, %rcx; mov %rsi, %rcx; mov %rdi, %rax; mul %rcx; shr $1, %rdx; mov %rdx, %rax; ret"); }
+__attribute__((naked)) long aim_14(long a, long b, long *p) { __asm__("mov %rdi, %rcx; mov %rsi, %rdx; mov $1, %eax; shl %cl, %rax; test $9, %rax; je 1f; mov $3, %eax; ret; 1: mov $4, %eax; ret"); }
+__attribute__((naked)) long aim_15(long a, long b, double *p, double x, double y) { __asm__("1: movapd %xmm0, %xmm0; dec %rdi; jne 1b; ret"); }
+long aim_16(long a, long b)
+{
+    long c =
+a
++
+b
+;
+    if (c > b)
+    c
+    =
+    b
+    ;
+    return
+    c
+    *
+    a
+    ;
+}
+struct c16_17 { long a, b; };
+__attribute__((naked)) long aim_17(long a, struct c16_17 *p, struct c16_17 *r, long c, long d) { __asm__("mov %rdi, %rax; shl $4, %rax; add %r8, %rcx; mov (%rsi,%rax), %rdx; mov %rcx, %rax; add %rdx, %rax; ret"); }
+struct c_18 { long a, b; };
+struct d_18 { long a, b, c_18, d_18; };
+__attribute__((naked)) struct c_18 *aim_18(long a, struct c_18 *p, long c_18, long d_18, struct c_18 *e) { __asm__("cmp $5, %rcx; je 1f; mov %rdi, %rax; shl $4, %rax; add %rsi, %rax; jmp 2f; 1: mov %rdx, %rax; mov %rdi, %r10; shl $4, %r10; mov (%rsi,%r10), %rcx; add %rdx, %rax; 2: ret"); }
+__attribute__((naked)) int aim_19(long * a, unsigned long b, unsigned long *p) { __asm__("cmp %rsi, %rdi; setl %al; movzbl %al, %eax; ret"); }
+long aim_20(long a, long b) { long c = a + 1;
+ if (c > b) c = b;
+ return c * a; }
+unsigned char aim_21(signed char *p, long i) { return p[i]; }
+__attribute__((naked)) long aim_22(long a, long b, long *p) { __asm__("lea 8(%rdx,%rdi,8), %rdx; lea (%rdi,%rdi,2), %rsi; shl $2, %rsi; add %rsi, %rdx; mov (%rdx), %eax; add %rdi, %rax; add %rsi, %rax; ret"); }
+__attribute__((naked)) long aim_23(long a, long b, int c, long *d) { __asm__("mov %rdi, %rax; cqto; idivq (%rcx); mov %edx, %eax;  ret"); }
+__attribute__((naked)) long aim_24(long *p, long b, long c) { __asm__("cmp %rdi, %rdi; je 1f; ja 2f; mov %rsi, %rax; ret; 1: mov %rdx, %rax; ret; 2: mov $5, %eax; ret"); }
+__attribute__((naked)) long aim_25(long *p, long b, long c) { __asm__("mov %rdi, %rax; test %rax, (%rdi); je 1f; mov %rsi, %rax; ret; 1: mov %rdx, %rax; ret"); }
+long *aim_26(long a) { return (long *)a; }
+__attribute__((naked)) long aim_27(double x, double y, long a, long b, double *p) { __asm__("ucomisd %xmm1, %xmm0; setne %al; movzbl %al, %eax; ret"); }
+__attribute__((naked)) long aim_28(long *p, long b, long c) { __asm__("cmp %rdi, %rsi; ja 1f; je 2f; mov %rsi, %rax; ret; 1: mov %rdx, %rax; ret; 2: mov $5, %eax; ret"); }
+__attribute__((naked)) long aim_29(long *p, long b, long c) { __asm__("mov %rdi, %rax; test $7, %al; je 1f; mov %rsi, %rax; ret; 1: mov %rdx, %rax; ret"); }
+__attribute__((naked)) long aim_30(short a, short b, short *p) { __asm__("mov %rdi, %rax; ret"); }
+__attribute__((naked)) unsigned long aim_31(unsigned long a, long *b) { __asm__("mov %rdi, %rax; movabs $0x5555555555555556, %r8; mul %r8; shr %cl, %rdx; mov %rdx, %rax; ret"); }
+__attribute__((naked)) long * aim_32(long a, long b, long *p) { __asm__("xor %eax, %eax; ret"); }
+__attribute__((naked)) unsigned long aim_33(unsigned a, unsigned b, unsigned *p) { __asm__("movslq %edi, %rax; ret"); }
+__attribute__((naked)) unsigned aim_34(int a, int b, int *p) { __asm__("movslq %edi, %rax; ret"); }
+__attribute__((naked)) int aim_35(int a, int b, int c, int d, int *p) { __asm__("movslq %edi, %rax; xor %edx, %edx; divl %esi; ret"); }
+long aim_36(long a) { return a + 1; }
+long next_37(long a) { return a + 1; }
+__attribute__((naked)) long aim_37(long a, long b) { __asm__("mov next_37, %rax; ret"); }
+__attribute__((naked)) long aim_38(long a, long b, long c, long d, long *p) { __asm__("mov $1, %eax; mov %rsi, %rcx; mov %rdi, %rcx; shl %cl, %rax; test $5, %al; je 1f; add %rsi, %rdi; 1: lea 3(%rdi), %rax; ret"); }
+__attribute__((naked)) long aim_39(unsigned long a, long *p, long c) { __asm__("mov %rdi, %rax; testq $-5, (%rsi); je 1f; add $3, %rax; 1: ret"); }
+unsigned long aim_40(unsigned long a, unsigned long b) { return (unsigned __int128)a * b >> 64; }
+__attribute__((naked)) long aim_41(long a, long b, long c, long *p) { __asm__("cmp $3, %rdi; je 1f; mov %rdi, %rax; cqto; idiv %rsi; 1: mov %rdx, %rax; ret"); }
+__attribute__((naked)) unsigned long aim_42(int a, int *p, unsigned long c, long d, unsigned long *q) { __asm__("mov %edi, %eax; add %rdx, %rax; ret"); }
+__attribute__((naked)) long aim_43(long a, long b, long c, long *p) { __asm__("mov %rsi, %rax; xor %rax, (%rdi); ret"); }
+__attribute__((naked)) long aim_44(long a, long b, long c, long *p) { __asm__("100: cmp $1, %rdi; je 102f; 101: add $4, %rsi; test %rdi, %rdi; jge 103f; 102: add $4, %rsi; jne 103f; 103: cmp $5, %rsi; jl 104f; 104: lea (%rdi,%rsi), %rax; ret"); }
+__attribute__((naked)) long aim_45(long a, long b, long c, long *p) { __asm__("100: lea (%rdi,%rsi), %rdi; cmp $1, %rdi; jb 103f; 101: test %rdi, %rdi; jne 104f; 102: inc %rdi; jmp 107f; 103: add %rsi, %rdi; cmp %rsi, %rdi; jge 100b; 104: add %rsi, %rdi; cmp $3, %rdi; jb 106f; 105: add $4, %rsi; cmp $7, %rdi; je 106f; 106: add $4, %rsi; je 107f; 107: lea (%rdi,%rsi), %rax; ret"); }
+__attribute__((naked)) long aim_46(long a, long b, long c, long *p) { __asm__("100: test %rdi, %rdi; jl 102f; 101: mov %rdi, (%rcx); jmp 103f; 102: lea (%rdi,%rsi), %rdi; cmp %rsi, %rdi; jge 101b; 103: test %rdi, %rdi; jb 104f; 104: mov %rdi, %rax; ret"); }
+__attribute__((naked)) long aim_47(long a) { __asm__("101: add $1, %rdi; 102: add $2, %rdi; 103: add $3, %rdi; 104: add $4, %rdi; 105: add $5, %rdi; 106: add $6, %rdi; 107: add $7, %rdi; 108: add $8, %rdi; 109: add $9, %rdi; 110: add $10, %rdi; 111: add $11, %rdi; 112: add $12, %rdi; 113: add $13, %rdi; 114: add $14, %rdi; 115: add $15, %rdi; 116: add $16, %rdi; 117: add $17, %rdi; 118: add $18, %rdi; 119: add $19, %rdi; 120: add $20, %rdi; 121: add $21, %rdi; 122: add $22, %rdi; 123: add $23, %rdi; 124: add $24, %rdi; 125: add $25, %rdi; 126: add $26, %rdi; 127: add $27, %rdi; 128: add $28, %rdi; 129: add $29, %rdi; 130: add $30, %rdi; 131: add $31, %rdi; 132: add $32, %rdi; 133: add $33, %rdi; cmp $33, %rdi; jl 133b; cmp $32, %rdi; jl 132b; cmp $31, %rdi; jl 131b; cmp $30, %rdi; jl 130b; cmp $29, %rdi; jl 129b; cmp $28, %rdi; jl 128b; cmp $27, %rdi; jl 127b; cmp $26, %rdi; jl 126b; cmp $25, %rdi; jl 125b; cmp $24, %rdi; jl 124b; cmp $23, %rdi; jl 123b; cmp $22, %rdi; jl 122b; cmp $21, %rdi; jl 121b; cmp $20, %rdi; jl 120b; cmp $19, %rdi; jl 119b; cmp $18, %rdi; jl 118b; cmp $17, %rdi; jl 117b; cmp $16, %rdi; jl 116b; cmp $15, %rdi; jl 115b; cmp $14, %rdi; jl 114b; cmp $13, %rdi; jl 113b; cmp $12, %rdi; jl 112b; cmp $11, %rdi; jl 111b; cmp $10, %rdi; jl 110b; cmp $9, %rdi; jl 109b; cmp $8, %rdi; jl 108b; cmp $7, %rdi; jl 107b; cmp $6, %rdi; jl 106b; cmp $5, %rdi; jl 105b; cmp $4, %rdi; jl 104b; cmp $3, %rdi; jl 103b; cmp $2, %rdi; jl 102b; cmp $1, %rdi; jl 101b; mov %rdi, %rax; ret"); }
+long next_48(long a);
+long aim_48(long a, long b, long *p) {
+ long c = next_48(a);
+ long d = b;
+ d = ++c;
+ *p = next_48(c);
+ return c * d + b;
+}
+__attribute__((naked)) double aim_49(double a, double b, long c, long *d) { __asm__("ucomisd %xmm1, %xmm0; jae 1f; 2: mov %rdi, (%rsi); mulsd %xmm1, %xmm0; mov %rsi, (%rsi); addsd %xmm1, %xmm0; ret; 1: addsd %xmm1, %xmm0; mulsd %xmm1, %xmm0; jmp 2b"); }
+__attribute__((naked)) long aim_50(long a, long b, long *p) { __asm__("1: mov $0, %ecx; 2: mov (%rdx,%rcx,8), %rax; cmp $7, %rax; je 5f; cmp %rax, %rsi; je 9f; add %rax, %rsi; inc %rcx; cmp $9, %rcx; jl 2b; 5: dec %rdi; je 9f; jmp 1b; 9: mov %rsi, %rax; ret"); }
+__attribute__((naked)) long aim_51(long a, long b, long *p) { __asm__("jmp 1f; 2: mov (%rdx,%rcx,8), %rax; cmp %rax, %rsi; je 9f; add %rax, %rsi; inc %rcx; cmp $9, %rcx; jl 2b; imul $3, %rsi; dec %rdi; je 7f; 1: mov $0, %ecx; jmp 2b; 7: mov $77, %rax; ret; 9: mov %rsi, %rax; ret"); }
+__attribute__((naked)) long aim_52(long a, long b, long c, long *p) { __asm__("mov %rdi, %rax; mov %rdx, %r8; test %rdi, %rdi; jle 1f; test %rsi, %rsi; jg 2f; 1: cmp $3, %r8; jne 3f; 2: cqto; idiv %rsi; 3: mov %rax, 40(%rcx); add $5, %rax; mov %rax, 48(%rcx); imul $3, %rax; ret"); }
+int printf(const char *, ...);
+__asm__(".section .rodata.str1.1,\"aMS\",@progbits,1\n.Lsays: .string \"%ld\\n\"\n.Lno: .string \"no\\n\"\n.text");
+__attribute__((naked)) void aim_53(long unused, long a) { __asm__("mov $0, %eax; mov $.Lsays, %edi; call printf; ret"); }
+END
+mine && both "a function for each rule" any aimed.c
 # Names stay whole at any length: one cut short, or at a $ or an accented letter, can be
 # another's.  The sources of tests/learncode.sh: longcall, second, twonames and longtype,
 # and a long name in jumps, in a text's address and in a section's name
@@ -714,6 +1086,23 @@ near=$(letters f 99) far=$(letters g 210) caller=$(letters h 190) tag=$(letters 
     done
     echo 'long near(long a) { return go(a); }'
 } > odd.c
+# gcc's instruction stands beside its line, however many lines there are, and what is said of a
+# refused function does not turn up in the next one (keptnote and ownnote of tests/learncode.sh)
+steps=
+for each in $(seq 34); do
+    steps="$steps b $([ $((each % 2)) = 1 ] && echo '*=' || echo '^=') a;"
+    echo "long f$each(long a, long b) {$steps return b * 4 + a + 9; }"
+done > keptnote.c
+{
+    echo 'struct in { long x, y; };'
+    echo 'struct out { struct in first; long a, b; };'
+    echo 'long refused(struct out *p, long i) { return p[i].first.x + i; }'
+    echo 'long after(long a) { return a * 3 + 1; }'
+} > ownnote.c
+if [ $pair = learnwork ]; then
+    mine && both "a comment beside its line, among many" 0 keptnote.c
+    mine && both "a comment of a refused function" 0 ownnote.c
+fi
 if mine; then
     both "long names" 0 long.c
     # (each has to be there whole, in what the two said)
@@ -1000,6 +1389,11 @@ if mine; then
     [ $pair != learnwork ] || need=1
     [ "$(grep -c first_entry "$t/j.out")" -ge $need ] || bad "a function did not get its name from where its entry points"
 fi
+# (two values with an empty name: none is taken)
+cp "$t"/real/* "$t/odd/"
+sed 's/\(DW_AT_name  *:\).* n$/\1 /' "$t/real/info" > "$t/odd/info"
+cmp -s "$t/real/info" "$t/odd/info" && bad "no name to take out of the text of objdump"
+mine && both "names that are empty" 0 t.c
 odd info << 'END'
  <1><a60>: Abbrev Number: 1 (DW_TAG_subprogram)
     <a61>   DW_AT_low_pc      : 0x300

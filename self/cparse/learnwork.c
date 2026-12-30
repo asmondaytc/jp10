@@ -1,7 +1,8 @@
 /*
  * learnwork.c - what src/learn.c works out of each function of a C file, before
  * it writes any JP10: the blocks, the loops, what each instruction reads and
- * writes, the values, and their types.
+ * writes, the values, their types, their names, what folds into the line of
+ * another, the lines of its body, and the function as text.
  *
  *   self/cparse/learnwork FILE.c FOLDER [OPTIONS]
  *
@@ -169,6 +170,8 @@ static void show_copies(LFn *F)
     }
 }
 
+static void show_folds(const LFn *F);
+
 /* The type of each value, and gcc's own steps of an index that were folded */
 static void show_types(const LFn *F)
 {
@@ -184,9 +187,65 @@ static void show_types(const LFn *F)
         show_name(w->comment);
         printf("\n");
     }
+    show_folds(F);
+}
+
+/* The instructions another line says, and why */
+static void show_folds(const LFn *F)
+{
+    int i;
+
     for (i = 0; i < F->ninsns; i++)
         if (F->skip[i] != 0 && F->skip[i] != 2)
             printf("  folded %d %d\n", i, F->skip[i]);
+}
+
+/* The JP10 name of each value, and what is said of it */
+static void show_names(const LFn *F)
+{
+    int i;
+
+    for (i = 0; i < F->nwebs; i++) {
+        const LWeb *w = &F->webs[i];
+
+        printf("  name %d", i);
+        show_name(w->name[0] != '\0' ? w->name : NULL);
+        show_name(w->comment);
+        printf("\n");
+    }
+}
+
+/* The rest of translate(): the lines of the body */
+static void write_lines(LFn *F)
+{
+    LCtx c;
+    int indent = F->npushed > 0 ? 2 : 1;
+
+    ipdom_cache = xmalloc(sizeof(int) * (size_t)F->nb);
+    memset(&c, 0, sizeof c);
+    c.loop = -1;
+    gcc_setter = jp10_setter = -1;
+    emit_seq(F, &c, 0, EXIT_BLOCK, indent);
+    if (!F->has_result && F->nlines > 0 && F->lines[F->nlines - 1].kind == L_RETURN
+        && F->lines[F->nlines - 1].indent == indent && strcmp(F->lines[F->nlines - 1].code, "return") == 0)
+        F->nlines--;
+}
+
+static void show_lines(const LFn *F)
+{
+    int i, k;
+
+    for (i = 0; i < F->nlines; i++) {
+        const LLine *l = &F->lines[i];
+
+        printf("  line %d kind %d", l->indent, l->kind);
+        show_name(l->code);
+        show_name(l->note[0] != '\0' ? l->note : NULL);
+        for (k = 0; k < l->ninsns; k++)
+            printf(" %d", l->insns[k]);
+        printf("\n");
+    }
+    printf("  uses r11 %d c %d wide %d changes %x\n", F->uses_r11, F->uses_c, F->uses_wide, F->wide_changes);
 }
 
 int main(int argc, char **argv)
@@ -259,6 +318,27 @@ int main(int argc, char **argv)
         }
         assign_types(F);
         show_types(F);
+        name_webs(F);
+        show_names(F);
+        if (setjmp(refuse_jump) != 0) {
+            printf("  no folds at %d: %s\n", refuse_at, refuse_why);
+            continue;
+        }
+        folds(F);
+        show_folds(F);
+        /* what translate() does first, which is not used here */
+        place_note = NULL;
+        seq_first = 0;
+        if (setjmp(refuse_jump) != 0) {
+            printf("  no lines at %d: %s\n", refuse_at, refuse_why);
+            continue;
+        }
+        write_lines(F);
+        show_lines(F);
+        show_names(F);
+        F->changes = written_regs(F);
+        write_function(F);
+        printf("%s%s", F->decl, F->text);
     }
     for (i = 0; i < nlstructs; i++) {
         printf("struct");

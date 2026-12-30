@@ -3,7 +3,7 @@
 ######################################################################
 # Prints the same bytes as self/cparse/learnwork, which has it from
 # src/learn.c: the blocks, the loops, what each instruction reads and writes,
-# and the values.  self/learntest.sh compares the two.
+# the values, and the JP10 text.  self/learntest.sh compares the two.
 #
 # Build:  jp10 build self/learnwork.j10
 # Run:    self/learnwork FILE.c FOLDER [OPTIONS]
@@ -51,6 +51,12 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     # For each copy of a register, which of the lines after it could read the first one
     show_types(rbx work: *LearnWork)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    show_folds(rbx work: reads *LearnWork)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    show_names(rbx work: reads *LearnWork)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    show_lines(rbx work: reads *LearnWork)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     show_copies(rbx work: reads *LearnWork)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -391,7 +397,6 @@ function show_calls {
 function show_types {
     regs  r12 i      : i64
           r13 web    : *LearnWeb
-          rax all    : *i64
           rdi words  : reads *u8
           rsi number : i64
 
@@ -426,6 +431,17 @@ function show_types {
             add sizeof(LearnWeb), web
             inc i
         }
+        call show_folds(work)
+    }
+}
+
+# The instructions another line says, and why
+function show_folds {
+    regs  r12 i      : i64
+          rax all    : *i64
+          rsi number : i64
+
+    preserve r12 {
         mov 0, i
         loop {
             cmp work.ninsns, i
@@ -441,6 +457,79 @@ function show_types {
             }
             inc i
         }
+    }
+}
+
+# The JP10 name of each value, and what is said of it
+function show_names {
+    regs  r12 i      : i64
+          r13 web    : *LearnWeb
+          rdi words  : reads *u8
+          rsi number : i64
+
+    preserve r12, r13 {
+        mov work.webs, web
+        mov 0, i
+        loop {
+            cmp work.nwebs, i
+            jge break
+            mov i, number
+            call say("  name ", number)
+            mov web.word, words
+            if words != 0 { if words[0] = 0 { mov 0, words } }
+            call show_name(words)
+            mov web.note, words
+            call show_name(words)
+            call print_text("\n")
+            add sizeof(LearnWeb), web
+            inc i
+        }
+    }
+}
+
+function show_lines {
+    regs  r12 i      : i64
+          r13 line   : *LearnLine
+          r14 k      : i64
+          rax words  : reads *u8
+          rsi number : i64
+          rsi set0   : u64
+
+    preserve r12-r14 {
+        mov work.lines, line
+        mov 0, i
+        loop {
+            cmp work.nlines, i
+            jge break
+            mov line.indent, number
+            call say("  line ", number)
+            mov line.kind, number
+            call say(" kind ", number)
+            mov line.words, words
+            call show_name(words)
+            mov line.note, words
+            call show_name(words)
+            mov 0, k
+            loop {
+                cmp line.ninsns, k
+                jge break
+                mov line.insns[k], number
+                call say(" ", number)
+                inc k
+            }
+            call print_text("\n")
+            add sizeof(LearnLine), line
+            inc i
+        }
+        mov work.uses_r11, number
+        call say("  uses r11 ", number)
+        mov work.uses_c, number
+        call say(" c ", number)
+        mov work.uses_wide, number
+        call say(" wide ", number)
+        mov work.wide_changes, set0
+        call say_hex(" changes ", set0)
+        call print_text("\n")
     }
 }
 
@@ -504,6 +593,7 @@ function show_copies {
 function show_work {
     regs  r12 j      : i64
           rax yes    : i64
+          rax set0   : u64
           rcx func   : *LearnFunc
           rdi words  : reads *u8
           rsi number : i64
@@ -563,6 +653,38 @@ function show_work {
             return
         }
         call show_types(work)
+        call learn_names(work)
+        call show_names(work)
+        mov learn_folds(work), yes
+        if yes = 0 {
+            mov work.why_insn, number
+            call say("  no folds at ", number)
+            call print_text(": ")
+            mov work.why, words
+            call print_text(words)
+            call print_text("\n")
+            return
+        }
+        call show_folds(work)
+        mov learn_lines(work), yes
+        if yes = 0 {
+            mov work.why_insn, number
+            call say("  no lines at ", number)
+            call print_text(": ")
+            mov work.why, words
+            call print_text(words)
+            call print_text("\n")
+            return
+        }
+        call show_lines(work)
+        call show_names(work)
+        mov written_set(work), set0
+        mov set0, work.changed
+        call learn_text(work)
+        mov work.declared, words
+        call print_text(words)
+        mov work.written, words
+        call print_text(words)
     }
 }
 
