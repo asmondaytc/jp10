@@ -154,8 +154,8 @@ typedef struct {
     int root;
     int reg;
     char *cname;
-    char name[72];
-    char type[96];              /* the JP10 type */
+    char *name;                 /* "" until it has one; whole, however long */
+    char *type;                 /* the JP10 type, or "" */
     int bits;
     int is_ptr;
     CType *ctype;               /* the C type, when known */
@@ -217,7 +217,7 @@ struct LFn {
     int align;                  /* gcc's subq $8, %rsp */
     /* the result */
     int has_result;
-    char result_type[96];
+    char *result_type;          /* "" for none */
     int result_reg;
     /* the output */
     LLine *lines;
@@ -1090,9 +1090,9 @@ typedef struct CallInfo {
     CDecl *cd;                  /* or one use cstd or use cmath declares */
     int nargs;
     int reg[16];
-    char type[16][96];          /* the JP10 type it goes in as; "" after ... */
+    char *type[16];             /* the JP10 type it goes in as; "" after ... */
     int result_reg;             /* REG_NONE: none */
-    char result_type[96];
+    char *result_type;          /* "" for none */
     int al;                     /* variadic: gcc's mov $N, %eax, or -1 */
     int nfixed;
 } CallInfo;
@@ -1219,6 +1219,9 @@ static CallInfo *call_info(LFn *F, int i)
         return ci->g != NULL || ci->cd != NULL ? ci : NULL;
     F->ci_done[i] = 1;
     memset(ci, 0, sizeof *ci);
+    for (k = 0; k < 16; k++)
+        ci->type[k] = "";
+    ci->result_type = "";
     ci->al = -1;
     ci->result_reg = REG_NONE;
     ci->g = in->callee != NULL ? find_fn(in->callee) : NULL;
@@ -1230,7 +1233,7 @@ static CallInfo *call_info(LFn *F, int i)
             char *t = jp10_type(c->params[k].type, &why);
 
             ci->reg[k] = param_reg(c, k);
-            snprintf(ci->type[k], sizeof ci->type[k], "%s", t != NULL ? t : "");
+            ci->type[k] = t != NULL ? t : "";
         }
         ci->nargs = ci->nfixed = c->nparams < 16 ? c->nparams : 16;
         if (fn_returns_value(c)) {
@@ -1238,7 +1241,7 @@ static CallInfo *call_info(LFn *F, int i)
             char *t = jp10_type(c->type, &why);
 
             ci->result_reg = result_reg_of(c);
-            snprintf(ci->result_type, sizeof ci->result_type, "%s", t != NULL ? t : "");
+            ci->result_type = t != NULL ? t : "";
         }
         return ci;
     }
@@ -1255,12 +1258,12 @@ static CallInfo *call_info(LFn *F, int i)
                                  : (ints < 6 ? arg_regs[ints++] : REG_NONE);
         if (ci->reg[k] == REG_NONE)
             refuse(i, "a call to %s with arguments on the stack", ci->cd->name);
-        snprintf(ci->type[k], sizeof ci->type[k], "%s", t);
+        ci->type[k] = ci->cd->ptype[k];
     }
     ci->nargs = ci->nfixed = ci->cd->nparams;
     if (ci->cd->result != NULL) {
         ci->result_reg = ci->cd->result[0] == 'f' ? XMM0 : RAX;
-        snprintf(ci->result_type, sizeof ci->result_type, "%s", ci->cd->result);
+        ci->result_type = ci->cd->result;
     }
     if (ci->cd->variadic) {
         /* the rest, from the format: a text in the file */
@@ -1286,7 +1289,7 @@ static CallInfo *call_info(LFn *F, int i)
                                                  : (ints < 6 ? arg_regs[ints++] : REG_NONE);
             if (ci->reg[ci->nargs] == REG_NONE)
                 refuse(i, "a call to %s with arguments on the stack", ci->cd->name);
-            ci->type[ci->nargs++][0] = '\0';
+            ci->type[ci->nargs++] = "";
             nf += kinds[k] == 'f';
         }
         /* al: how many decimals, which JP10 sets itself */
@@ -1778,6 +1781,7 @@ static void make_webs(LFn *F)
             LWeb w;
 
             memset(&w, 0, sizeof w);
+            w.name = w.type = "";
             w.root = root;
             w.reg = F->defs[root].reg;
             w.sign = -1;
@@ -1983,7 +1987,7 @@ static void struct_index_folds(LFn *F)
                 F->skip[j] = F->skip[j + 1] = 6;
                 out->lea_of = 1 + (int)(bw - F->webs);
                 if (out->type[0] == '\0') {
-                    snprintf(out->type, sizeof out->type, "%s", bw->type);
+                    out->type = bw->type;
                     out->is_ptr = 1;
                 }
                 continue;
@@ -2117,13 +2121,13 @@ static void assign_types(LFn *F)
                 refuse(x->first >= 0 ? x->first : 0, "%s is %s", x->cname, why);
             continue;
         }
-        snprintf(x->type, sizeof x->type, "%s", t);
+        x->type = t;
         x->ctype = ct;
         x->is_ptr = t[0] == '*' || strncmp(t, "reads", 5) == 0;
         x->sign = t[0] == 'i';
         /* the C's variable, widened by gcc: read wider than its type */
         if (!x->is_ptr && x->maxuse > type_bits(t) && !x->is_param) {
-            snprintf(x->type, sizeof x->type, "%c%d", t[0], x->maxuse);
+            x->type = fmt("%c%d", t[0], x->maxuse);
             x->comment = fmt("%s, widened to %d bits", x->cname, x->maxuse);
         }
     }
@@ -2206,7 +2210,7 @@ static void assign_types(LFn *F)
                 LWeb *x = web_out(F, i, ci->result_reg);
 
                 if (t != NULL && x->type[0] == '\0') {
-                    snprintf(x->type, sizeof x->type, "%s", t);
+                    x->type = t;
                     x->is_ptr = t[0] == '*' || strncmp(t, "reads", 5) == 0;
                     x->sign = t[0] == 'i';
                 }
@@ -2252,7 +2256,7 @@ static void assign_types(LFn *F)
                         src = web_use(F, i, in->op[0].index);
                 }
                 if (src != NULL && src->is_ptr) {
-                    snprintf(out->type, sizeof out->type, "%s", src->type);
+                    out->type = src->type;
                     out->is_ptr = 1;
                 }
                 /* a pointer loaded from a list of pointers */
@@ -2264,7 +2268,7 @@ static void assign_types(LFn *F)
                         char *pt = pointee_type(bw->type);
 
                         if (pt != NULL && (pt[0] == '*' || strncmp(pt, "reads", 5) == 0)) {
-                            snprintf(out->type, sizeof out->type, "%s", pt);
+                            out->type = pt;
                             out->is_ptr = 1;
                         }
                     }
@@ -2285,10 +2289,9 @@ static void assign_types(LFn *F)
 
             if (x->type[0] != '\0')
                 continue;
-            snprintf(x->type, sizeof x->type, "%s",
-                     (ml >= 2 && (strcmp(in->mn + ml - 2, "ss") == 0
-                                  || strcmp(in->mn + ml - 2, "ps") == 0))
-                     || strncmp(in->mn, "cvtsi2ss", 8) == 0 ? "f32" : "f64");
+            x->type = (ml >= 2 && (strcmp(in->mn + ml - 2, "ss") == 0
+                                   || strcmp(in->mn + ml - 2, "ps") == 0))
+                      || strncmp(in->mn, "cvtsi2ss", 8) == 0 ? "f32" : "f64";
         }
     }
     /* what a division leaves has the division's sign, whatever the C does with it next */
@@ -2308,8 +2311,8 @@ static void assign_types(LFn *F)
 
             if (x != NULL && x->used && x->type[0] == '\0') {
                 x->sign = bm[0] == 'i';
-                snprintf(x->type, sizeof x->type, "%c%d", x->sign ? 'i' : 'u',
-                         x->maxuse != 0 ? x->maxuse : in->op[0].bits);
+                x->type = fmt("%c%d", x->sign ? 'i' : 'u',
+                              x->maxuse != 0 ? x->maxuse : in->op[0].bits);
             }
         }
     }
@@ -2338,7 +2341,7 @@ static void assign_types(LFn *F)
             s = c->sign;
         if (s < 0)
             s = bits == 8 ? 0 : 1;      /* a byte is text; other numbers signed */
-        snprintf(x->type, sizeof x->type, "%c%d", s ? 'i' : 'u', bits);
+        x->type = fmt("%c%d", s ? 'i' : 'u', bits);
         x->sign = s;
     }
     for (w = 0; w < F->nwebs; w++) {
@@ -2536,22 +2539,21 @@ static void name_webs(LFn *F)
         if ((!x->used && !x->is_param) || x->scaled_of > 0)
             continue;
         if (x->cname != NULL) {
-            char cand[72];
+            char *cand = x->cname;      /* all of it: a name cut short can be another's */
             int k;
 
-            snprintf(cand, sizeof cand, "%s", x->cname);
             if (is_reserved_word(cand) || find_fn(cand) != NULL) {
-                snprintf(cand, sizeof cand, "%s_", x->cname);
+                cand = fmt("%s_", x->cname);
                 x->comment = fmt("%s is a JP10 word, so %s_ here", x->cname, x->cname);
             }
             for (k = 2; name_taken(F, cand, x); k++)
-                snprintf(cand, sizeof cand, "%s%d", x->cname, k);
+                cand = fmt("%s%d", x->cname, k);
             if (k > 2 && x->comment == NULL)
                 x->comment = why_here(F, x);
-            snprintf(x->name, sizeof x->name, "%s", cand);
+            x->name = cand;
         } else {
             do
-                snprintf(x->name, sizeof x->name, "v%d", v++);
+                x->name = fmt("v%d", v++);
             while (name_taken(F, x->name, x));
             x->comment = xstrdup("no name in the C");
         }
@@ -4075,11 +4077,11 @@ static char *extra_name(LFn *F, int reg, const char *type, int at, char *comment
     int k;
 
     memset(&w, 0, sizeof w);
-    snprintf(w.name, sizeof w.name, "wide");
+    w.name = "wide";
     for (k = 2; name_taken(F, w.name, NULL); k++)
-        snprintf(w.name, sizeof w.name, "wide%d", k);
+        w.name = fmt("wide%d", k);
     w.reg = reg;
-    snprintf(w.type, sizeof w.type, "%s", type);
+    w.type = xstrdup(type);
     w.bits = type_bits(type);
     w.sign = type[0] == 'i';
     w.used = 1;
@@ -4758,7 +4760,7 @@ static void translate(LFn *F)
 
         if (t == NULL)
             refuse(-1, "the function gives %s", why);
-        snprintf(F->result_type, sizeof F->result_type, "%s", t);
+        F->result_type = t;
         F->result_reg = result_reg_of(F->c);
     }
     if (F->c->nparams > 6)
@@ -4847,23 +4849,22 @@ static unsigned written_regs(LFn *F)
 
 static void put_line(LBuf *b, int indent, const char *code, const char *comment)
 {
-    char row[1200];
-    int n;
+    LBuf row = { 0 };
 
-    n = snprintf(row, sizeof row, "%*s%s", indent * 4, "", code);
+    bput(&row, "%*s%s", indent * 4, "", code);
     if (comment != NULL && comment[0] != '\0' && code[0] == '\0') {
-        snprintf(row + n, sizeof row - (size_t)n, "# %s", comment);
+        bput(&row, "# %s", comment);
     } else if (comment != NULL && comment[0] != '\0') {
-        if (n < 40)
-            snprintf(row + n, sizeof row - (size_t)n, "%*s# %s", 40 - n, "", comment);
+        if (row.n < 40)
+            bput(&row, "%*s# %s", 40 - (int)row.n, "", comment);
         else
-            snprintf(row + n, sizeof row - (size_t)n, "  # %s", comment);
+            bput(&row, "  # %s", comment);
     }
     /* no spaces at the end */
-    n = (int)strlen(row);
-    while (n > 0 && row[n - 1] == ' ')
-        row[--n] = '\0';
-    bput(b, "%s\n", row);
+    while (row.n > 0 && row.s[row.n - 1] == ' ')
+        row.s[--row.n] = '\0';
+    bput(b, "%s\n", row.s);
+    free(row.s);
 }
 
 static char *reg_list(unsigned m)
@@ -4974,12 +4975,13 @@ static void write_function(LFn *F)
             }
             for (i = 0; i < n; i++) {
                 LWeb *x = &F->webs[idx[i]];
-                char code[200];
+                char *code;
                 int rl = (int)strlen(reg_names[x->reg]);
 
-                snprintf(code, sizeof code, "%s %-3s %-*s : %s", first ? "regs " : "     ",
-                         reg_names[x->reg], wn - (rl < 3 ? 3 : rl) - 1, x->name, x->type);
+                code = fmt("%s %-3s %-*s : %s", first ? "regs " : "     ",
+                           reg_names[x->reg], wn - (rl < 3 ? 3 : rl) - 1, x->name, x->type);
                 put_line(&b, 1, code, x->comment);
+                free(code);
                 first = 0;
             }
         }
@@ -5521,6 +5523,7 @@ int learn_main(int argc, char **argv)
         if (!f->funcs[k].defined)
             continue;
         memset(&F, 0, sizeof F);
+        F.result_type = "";
         F.file = f;
         F.c = &f->funcs[k];
         F.index = nfns;

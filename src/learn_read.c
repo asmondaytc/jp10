@@ -562,10 +562,11 @@ static int parse_operand(const char *s, COp *o)
     return *s == '\0' || *s == ' ';
 }
 
-/* Split "a,b(c,d),e" at the commas outside parentheses */
-static int split_operands(const char *s, char parts[3][80])
+/* Split "a,b(c,d),e" at the commas outside parentheses, each part whole */
+static int split_operands(const char *s, char *parts[3])
 {
-    int n = 0, depth = 0, k = 0;
+    const char *start = s;
+    int n = 0, depth = 0;
 
     for (; *s != '\0'; s++) {
         if (*s == '(')
@@ -573,17 +574,14 @@ static int split_operands(const char *s, char parts[3][80])
         if (*s == ')')
             depth--;
         if (*s == ',' && depth == 0) {
-            parts[n][k] = '\0';
+            parts[n] = xstrndup(start, (size_t)(s - start));
             if (++n == 3)
                 return -1;
-            k = 0;
-            continue;
+            start = s + 1;
         }
-        if (k < 79)
-            parts[n][k++] = *s;
     }
-    parts[n][k] = '\0';
-    return k == 0 && n == 0 ? 0 : n + 1;
+    parts[n] = xstrndup(start, (size_t)(s - start));
+    return s == start && n == 0 ? 0 : n + 1;
 }
 
 static char suffix_of(int bits)
@@ -595,7 +593,7 @@ static char suffix_of(int bits)
 static void spell(CInsn *in, const char *mn, const char *opsrc)
 {
     char m[32];
-    char parts[3][80];
+    char *parts[3];
     int n = split_operands(opsrc, parts), i, bits = 0;
     size_t len = strlen(mn);
 
@@ -617,11 +615,10 @@ static void spell(CInsn *in, const char *mn, const char *opsrc)
                 m[len + 1] = '\0';
             }
     }
-    in->text[0] = '\0';
-    snprintf(in->text, sizeof in->text, "%s", m);
+    in->text = xstrdup(m);
     for (i = 0; i < n; i++) {
         const char *p = parts[i];
-        char op[260];
+        char *op;
 
         while (*p == ' ')
             p++;
@@ -631,23 +628,22 @@ static void spell(CInsn *in, const char *mn, const char *opsrc)
 
             if (b < 64 && (v >> (b - 1)) & 1)
                 v -= 1LL << b;      /* as gcc writes it: signed */
-            snprintf(op, sizeof op, "$%lld", v);
+            op = textf("$%lld", v);
         } else if (in->has_target) {
-            snprintf(op, sizeof op, "%s", "");
+            op = "";
         } else {
             /* 0x10(%rdi) -> 16(%rdi) */
             char *end;
             long long d = strtoll(p, &end, 0);
 
             if (end != p && *end == '(')
-                snprintf(op, sizeof op, "%lld%s", d, end);
+                op = textf("%lld%s", d, end);
             else
-                snprintf(op, sizeof op, "%s", p);
+                op = xstrdup(p);
         }
         if (op[0] == '\0')
             continue;
-        snprintf(in->text + strlen(in->text), sizeof in->text - strlen(in->text), "%s%s",
-                 i == 0 ? "\t" : ", ", op);
+        in->text = textf("%s%s%s", in->text, i == 0 ? "\t" : ", ", op);
     }
     /* a tab after the mnemonic reads as one space in a comment */
     {
@@ -658,10 +654,17 @@ static void spell(CInsn *in, const char *mn, const char *opsrc)
     }
 }
 
+/* The symbol at S, whole: objdump writes "name", "name-0x4" and "name+0x10>".
+ * A name cut short, by its length or at a $, can be the name of another function. */
+static char *symbol_name(const char *s)
+{
+    return xstrndup(s, strcspn(s, "+-> \t"));
+}
+
 static void parse_insn(CInsn *in, unsigned long addr, const char *body)
 {
-    char mn[24] = "", rest[200] = "";
-    char parts[3][80];
+    char mn[24] = "", *rest;
+    char *parts[3];
     const char *p = body;
     int n, i;
 
@@ -675,7 +678,7 @@ static void parse_insn(CInsn *in, unsigned long addr, const char *body)
     p += strlen(mn);
     while (*p == ' ' || *p == '\t')
         p++;
-    snprintf(rest, sizeof rest, "%s", p);
+    rest = xstrdup(p);
     /* a relocation on the same line, after a tab */
     {
         char *t = strchr(rest, '\t');
@@ -685,13 +688,10 @@ static void parse_insn(CInsn *in, unsigned long addr, const char *body)
 
             *t = '\0';
             if (r != NULL) {
-                char sym[100] = "";
-
                 const char *nm = strchr(r, '\t') != NULL ? strchr(r, '\t') + 1 : r;
 
-                sscanf(nm, "%99[A-Za-z0-9_.]", sym);
-                in->callee = xstrdup(sym);
-                nm += strlen(sym);
+                in->callee = symbol_name(nm);
+                nm += strlen(in->callee);
                 if (*nm == '+' || *nm == '-')
                     in->symoff = strtoll(nm, NULL, 16);
             }
@@ -707,20 +707,16 @@ static void parse_insn(CInsn *in, unsigned long addr, const char *body)
         if (strcmp(mn, "call") == 0 && in->callee == NULL) {
             const char *lt = strchr(rest, '<');
 
-            if (lt != NULL) {
-                char sym[100] = "";
-
-                sscanf(lt + 1, "%99[A-Za-z0-9_.]", sym);
-                in->callee = xstrdup(sym);
-            }
+            if (lt != NULL)
+                in->callee = symbol_name(lt + 1);
         }
         if (strcmp(mn, "call") == 0)
             in->has_target = 0;
         spell(in, mn, "");
         if (in->has_target)
-            snprintf(in->text, sizeof in->text, "%s", mn);
+            in->text = xstrdup(mn);
         else if (in->callee != NULL)
-            snprintf(in->text, sizeof in->text, "call %s", in->callee);
+            in->text = textf("call %s", in->callee);
         return;
     }
     n = split_operands(rest, parts);
@@ -866,15 +862,18 @@ CFile *learn_read(const char *cpath, const char *tmpdir)
         for (i = 0; i < n; i++) {
             const char *l = lines[i];
             unsigned long addr;
-            char name[200];
+            int at = 0;             /* where the name in "0000 <name>:" starts */
 
-            if (sscanf(l, "%lx <%199[^>]>:", &addr, name) == 2) {
+            if (sscanf(l, "%lx <%n", &addr, &at) == 1 && at > 0 && l[at] != '\0' && l[at] != '>') {
+                char *name = xstrndup(l + at, strcspn(l + at, ">"));
+
                 cur = NULL;
                 /* the address too: a clone of gcc's has the name of its function */
                 for (j = 0; j < f->nfuncs; j++)
                     if (f->funcs[j].defined && f->funcs[j].lo == addr
                         && strcmp(f->funcs[j].name, name) == 0)
                         cur = &f->funcs[j];
+                free(name);
                 continue;
             }
             if (cur == NULL)
@@ -911,9 +910,12 @@ CFile *learn_read(const char *cpath, const char *tmpdir)
 
         for (i = 0; i < n; i++) {
             const char *l = lines[i];
-            char name[200];
+            int at = 0;
 
-            if (sscanf(l, "Contents of section %199[^:]:", name) == 1) {
+            sscanf(l, "Contents of section %n", &at);
+            if (at > 0 && l[at] != '\0' && l[at] != ':') {
+                char *name = xstrndup(l + at, strcspn(l + at, ":"));
+
                 cur = NULL;
                 if (strncmp(name, ".rodata", 7) == 0) {
                     f->secs = grow_one(f->secs, (size_t)f->nsecs, sizeof *f->secs);
