@@ -1741,6 +1741,17 @@ Rename the program's one; the message names it. Only a function clashes with a s
 
 - New (Dec 24, 2026; the paper is `docs/papers/linemap.md`, approved by Ted): `jp10 build` writes a line map, `NAME.jplmap`, beside the program: which addresses came from which file, function, loop and line, for a profiler. Every program has a build ID, and the map names it. The format is in the reference, section 26. No instruction moves; a program without C is about 88 bytes larger. **A possible clash:** a file `NAME.jplmap` that jp10 did not make stops the build. `tests/mapcheck.sh` takes the translator as its first argument, so that the same check runs on `self/check`. The paper then settled three points another way than the C first had them, and the C follows it: `.previous` is the section before the last change, and the `.text` jp10 writes after a text of its own brings the code back; `.section ".text"`, in quotes, is `.text`; and the old map goes just before `ld`, so that when `as` refuses the program, the old one keeps its map. The old program goes with it (Ted: the map on disk must always belong to the program on disk); `tests/build-files.sh` has 44 ways a build stops.
 
+**Notes for version 2.0.1 (`jp10 --version` prints `JP10 2.0.1`).** Nothing changes in the language: what 2.0 builds, 2.0.1 builds.
+
+- **Fixed: `jp10-seed learn` could write JP10 that gives another result than the C, and say nothing.** Four causes: a copied value was read from where it was copied, after the C had changed that, in a division and in the index of an array of structs; an instruction of 8 or 16 bits was written as a whole new value, so `b & 0xFFFFFF00` lost all of `b`; and the upper half of a register was filled by the sign where gcc counts on zeros. Such a function is written right now, or refused with the reason. So a few functions that 2.0 wrote are refused.
+- Fixed: `jp10-seed learn` refused some functions, or `jp10 check` refused what it wrote, for how wide a division reads, for a constant over 32 bits, and for the sign of a remainder and of a compare with two jumps.
+- Fixed: `jp10` was slow on programs with very many names, as it looked for each name one by one. It finds them by a hash table now: 80,000 buffers took 9.4 s of the processor in `jp10 asm`, and take 0.35 s.
+- Fixed: `jp10 check` and `build` warned about a pointer step in a library function that the program never reaches.
+- Changed: `bt`, `bts`, `btr`, `btc`, `popcnt`, `lzcnt` and `tzcnt` are refused with the function of `lib/bitops` to use in their place. They are no reserved words.
+- New: `jpterm --palette green` and `--palette amber`, all in shades of one color, and `make apps`, which builds `jpterm` and `mdedit`.
+- `sdl2` and `gtk3` were made again from SDL 2.32.76 and GLib 2.90.3: only version numbers differ.
+- As in 2.0: `jp10 learn` is `jp10-seed learn` until 2.1, and the tarball of the program works only when it is unpacked in `/usr/local`.
+
 ## 12. Sample program: cat
 
 This is the reference for how the language should read. A hand translation to GAS copied a large binary and a long pipe exactly.

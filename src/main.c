@@ -1050,7 +1050,7 @@ int main(int argc, char **argv)
 
     /* What a new version may change: the promise, in chapter 11. */
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
-        puts("JP10 2.0");
+        puts("JP10 2.0.1");
         return 0;
     }
 

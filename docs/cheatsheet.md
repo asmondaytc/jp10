@@ -257,4 +257,4 @@ use gtk3                                 # windows, buttons, text: docs/gtk.md
 | `jp10-seed learn FILE.c` | C as gcc compiled it, in JP10; `jp10` gets it in 2.1 |
 | `jp10 header NAME HEADER [PKG]` | A description file for a C library |
 | `jp10 header --again FILE` | That description file again, for the version installed |
-| `jp10 --version` | `JP10 2.0`. Code you have written keeps building; `jp10 upgrade` handles the rare change that affects it |
+| `jp10 --version` | `JP10 2.0.1`. Code you have written keeps building; `jp10 upgrade` handles the rare change that affects it |
