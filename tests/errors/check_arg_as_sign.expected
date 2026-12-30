@@ -1,0 +1,2 @@
+tests/errors/check_arg_as_sign.j10:16: error: count (u32) does not fit in number, argument 1 of show, which is i32
+    To read the same bits as another type, write: count as i32.  Use fit to check the value first.

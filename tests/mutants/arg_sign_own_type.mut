@@ -1,0 +1,7 @@
+# An argument of the other sign: the message writes as with the type it has already.
+file check.c
+old
+                     v->place.name, type_name(pa->type));
+new
+                     v->place.name, type_name(v->place.type));
+end

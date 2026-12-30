@@ -508,10 +508,12 @@ A system call written the old way, `call write(...)`, is an error, and `jp10 upg
 | `getuid()` | `u32` |
 | `exit(status)` | Never returns |
 
-| `creat(path, mode)` | `i32`: a new, empty file, open for writing. `mode` holds the permission bits, such as `0x1A4` for rw-r--r-- |
+| `creat(path, mode)` | `i32`: a new, empty file, open for writing; an old one is emptied. To save over a file someone would miss, use `file_replace` (section 18). `mode` is an `i32` with the permission bits, such as `0x1A4` for rw-r--r--; one in a `u32` goes in with `as`: `info.mode as i32` |
+| `openat(dirfd, path, flags, mode)` | `i32`: a file number. `mode` as for `creat`, for a file that `flags` say to make; `dirfd` as for `unlinkat` |
+| `fchmod(fd, mode)` | `i32`: the permissions of an open file. `mode` as for `creat`: `info.mode as i32` |
 | `unlink(path)` | `i32`: the file deleted |
 | `unlinkat(dirfd, path, flags)` | `i32`: the file deleted, or the link itself; with `0x200` in `flags`, an empty folder. `dirfd` is an open folder `path` starts from, or -100 for the current one |
-| `mkdir(path, mode)` | `i32`: a new folder. `mode` as for `creat`, such as `0x1C0` for rwx------ |
+| `mkdir(path, mode)` | `i32`: a new folder. `mode` as for `creat`: `0x1C0` for rwx------, or `info.mode as i32` |
 | `access(path, how)` | `i32`: 0 if `path` may be used so. `how` is 0 for "is it there", or the sum of 4 to read, 2 to write and 1 to run |
 | `rename(from, to)` | `i32`: `from` takes the name `to`, in one step, in the place of a file that was there |
 | `lseek(fd, offset, whence)` | `i64`: the new position. `whence` is `SEEK_SET`, `SEEK_CUR` or `SEEK_END` |

@@ -161,8 +161,11 @@ mov ask open(path, O_RDONLY), fd     # keep the result
 if ask close(fd) < 0 { ... }         # only test it
 mov ask close(fd), _                 # drop it on purpose
 ask close(fd)                        # drop it, with a warning
+mov ask creat(path, info.mode as i32), fd
 ```
 
+- The mode of `creat`, `mkdir`, `fchmod` and `openat` is an `i32`; the `mode` of a `FileInfo` is a `u32`, so it goes in with `as i32`.
+- `creat` empties an old file at once. To save over one, use `file_replace`, which never loses the old one.
 - The function lists what it asks for, after `changes`: `asks    open, close`. What JP10's own libraries ask for is not listed, nor `exit`.
 - To end the program, `call exit(0)`. `jp10 upgrade FILE` writes `ask` into an older file.
 

@@ -4167,9 +4167,10 @@ static void check_value(Ctx *ctx, Stmt *s, Arg *a, int argno, int i)
                      type_name(v->place.type), param_text(s->decl, i), type_name(pa->type));
         if (v->place.type->bits == pa->type->bits)
             error_at(path, s->line, "%s (%s) does not fit in %s, which is %s\n"
-                     "To read the same bits as another type, use as.  "
+                     "To read the same bits as another type, write: %s as %s.  "
                      "Use fit to check the value first.", v->place.name,
-                     type_name(v->place.type), param_text(s->decl, i), type_name(pa->type));
+                     type_name(v->place.type), param_text(s->decl, i), type_name(pa->type),
+                     v->place.name, type_name(pa->type));
         error_at(path, s->line, "%s (%s) does not fit in %s, which is %s\n"
                  "Use fit to put it into a variable of type %s first.", v->place.name,
                  type_name(v->place.type), param_text(s->decl, i), type_name(pa->type),
