@@ -3949,7 +3949,7 @@ static void emit_lea_number(LFn *F, int indent, int i)
     int rbase = a->base == d->reg, ridx = a->index == d->reg;
     int dbase = rbase && web_use(F, i, d->reg) == out;
     int didx = ridx && web_use(F, i, d->reg) == out;
-    LLine *first = NULL, *l;
+    int first = -1;             /* its line's number: a line's place changes as more come */
     char *disp = a->disp != 0 ? num_text(a->disp < 0 ? -a->disp : a->disp, bits, 1) : NULL;
     const char *dop = a->disp < 0 ? "sub" : "add";
 
@@ -3958,7 +3958,7 @@ static void emit_lea_number(LFn *F, int indent, int i)
                "the %d-bit value would keep the carry that C's %d-bit sum loses, and jp10 learn "
                "does not write a %d-bit step first yet", in->text, bits, out->bits, out->bits,
                bits, bits);
-#define S(code) do { l = stmt(F, indent, i, code); if (first == NULL) first = l; } while (0)
+#define S(code) do { stmt(F, indent, i, code); if (first < 0) first = F->nlines - 1; } while (0)
     if (idx == NULL) {
         if (!dbase)
             S(fmt("mov %s, %s", base, dn));
@@ -3997,9 +3997,11 @@ static void emit_lea_number(LFn *F, int indent, int i)
             S(fmt("%s %s, %s", dop, disp, dn));
     }
 #undef S
-    if (first == NULL)
-        first = stmt(F, indent, i, fmt("mov %s, %s", base, dn));
-    add_note(first, "gcc: %s", in->text);
+    if (first < 0) {
+        stmt(F, indent, i, fmt("mov %s, %s", base, dn));
+        first = F->nlines - 1;
+    }
+    add_note(&F->lines[first], "gcc: %s", in->text);
     /* these change the flags, which lea leaves alone */
     jp10_setter = -2;
 }
