@@ -15,6 +15,10 @@
 #   jump      goto *p has no target, and is refused
 #   multiply  a multiply with three operands only writes its last
 #   unnamed   a function with a parameter that has no name is refused, and no other for it
+#   longcall  a call goes to the function it names, whatever its length and letters
+#   second    a long variable name that needs a second one gets it
+#   twonames  two variables that differ only after many letters keep their names
+#   longtype  two structs that differ only after many letters stay two
 [ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/learncode.sh JP10 FOLDER PART" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C
 jp10=$1 part=$3
@@ -149,7 +153,93 @@ END
     fi
 }
 
+# letters LETTER COUNT: a name of COUNT letters
+letters() { printf "%0$2d" 0 | tr 0 "$1"; }
+
+# learns_soon NAME: learns, for names on which it once never ended.  They take far less than
+# a second; a copy that goes on is stopped, and its memory has a limit
+learns_soon() {
+    ( ulimit -v 4000000; ulimit -f 40000; exec timeout -k 1 10 "$jp10" learn "$out/$1.c" ) > "$out/$1.j10" 2> "$out/$1.err"
+    status=$?
+    [ $status != 124 ] || wrong "$1.c: it did not end in 10 seconds"
+    [ $status = 0 ] || wrong "$1.c: status $status, $(head -2 "$out/$1.err" | tr '\n' ' ' | cut -c1-300)"
+}
+
+# has NAME FUNCTION LINE: FUNCTION in NAME.j10 has LINE, but for its indent
+has() {
+    code "$1" "$2" | sed 's/^ *//' | grep -qxF -- "$3" || wrong "$2 has no line: $3"
+}
+
+longcall() {
+    near=$(letters f 99) far=$(letters g 210) caller=$(letters h 190)
+    cat > "$out/longcall.c" << END
+long $near(long a) { return a + 1; }
+long ${near}x(long a) { return a * 7; }
+long $far(long a) { return a + 2; }
+long first(long a) { return $near(a); }
+long next(long a) { return ${near}x(a); }
+long last(long a) { return $far(a); }
+long $caller(long a) { return ${near}x(a); }
+END
+    learns_soon longcall
+    has longcall first "mov $near(a), v1"
+    has longcall next "mov ${near}x(a), v1"
+    has longcall last "mov $far(a), v1"
+    has longcall $caller "mov ${near}x(a), v1"
+    code longcall $far | grep -q '^    add 2, ' || wrong "the function of 210 letters is not written"
+    # gcc lets a name have a $ or a letter such as an accented e, where it was cut as well.
+    # JP10 has no such names: each function that calls one is refused, and calls no other
+    for odd in 'go$far' "$(printf 'go\303\251')"; do
+        cat > "$out/odd.c" << END
+long go(long a) { return a + 1; }
+long $odd(long a) { return a * 7; }
+long next(long a) { return $odd(a); }
+long near(long a) { return go(a); }
+END
+        learns odd 1
+        grep -q '^function next {' "$out/odd.j10" && wrong "next, which calls $odd, is written: $(code odd next | grep go)"
+        grep -qF "#   why:  it calls $odd, which is not written in JP10" "$out/odd.j10" || wrong "next is refused for something else: $(grep 'why:' "$out/odd.j10" | tail -1)"
+        has odd near "mov go(a), v1"
+    done
+}
+
+second() {
+    for count in 71 72 75 250; do
+        long=$(letters n $count)
+        cat > "$out/second.c" << END
+long next(long a) { return a + 1; }
+long keeps(long $long) { return next($long) + $long; }
+END
+        learns_soon second
+        code second keeps > "$out/one"
+        grep -q "(rdi $long: i64)" "$out/one" || wrong "$count letters: the parameter has another name"
+        grep -q "^ *mov $long, ${long}2\$" "$out/one" || wrong "$count letters: the second name is not the first and 2"
+        grep -q "^ *regs .* ${long}2 *: i64\$" "$out/one" || wrong "$count letters: regs has no second name"
+    done
+}
+
+twonames() {
+    long=$(letters n 71)
+    echo "long two(long ${long}a, long ${long}b) { return ${long}a - ${long}b; }" > "$out/twonames.c"
+    learns_soon twonames
+    grep -q "(rdi ${long}a: i64, rsi ${long}b: i64)" "$out/twonames.j10" || wrong "the two parameters: $(grep 'public two' "$out/twonames.j10")"
+    code twonames two | grep -q "^    sub ${long}b, " || wrong "it does not take the second from the first"
+}
+
+longtype() {
+    long=$(letters S 100)
+    cat > "$out/longtype.c" << END
+struct ${long}a { long one; long two; };
+struct ${long}b { int four; int five; long six; };
+long six(struct ${long}a *p, struct ${long}b *q) { return p->two + q->six; }
+END
+    learns_soon longtype
+    grep -q "(rdi p: \(reads \)*\*${long}a, rsi q: \(reads \)*\*${long}b)" "$out/longtype.j10" || wrong "the two types: $(grep 'public six' "$out/longtype.j10")"
+    code longtype six | grep -q 'p\.two' || wrong "p.two is not read"
+    code longtype six | grep -q 'q\.six' || wrong "q.six is not read"
+}
+
 case $part in
-    inline|clone|nameless|jump|multiply|unnamed) $part ;;
+    inline|clone|nameless|jump|multiply|unnamed|longcall|second|twonames|longtype) $part ;;
     *) echo "learncode.sh: no part $part" >&2; exit 2 ;;
 esac
