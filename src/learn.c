@@ -598,8 +598,8 @@ static void make_blocks(LFn *F)
     for (i = 0; i < F->ninsns; i++) {
         CInsn *in = &F->in[i];
 
-        if (in->has_target) {
-            int t = insn_at(F, in->target);
+        if (in->has_target || strcmp(in->mn, "jmp") == 0 || is_jcc(in->mn)) {
+            int t = in->has_target ? insn_at(F, in->target) : -1;   /* jmp *%rax has none */
 
             if (t < 0)
                 refuse(i, "a jump out of the function (gcc: %s), which JP10 has no form for",

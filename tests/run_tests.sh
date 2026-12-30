@@ -2633,6 +2633,9 @@ check_learn() {     # JP10
     mkdir "$ld/tmp"
     TMPDIR=$PWD/$ld/tmp "$lj" learn tests/learn/broken.c > /dev/null 2>&1
     [ $? = 1 ] && [ -z "$(ls -A "$ld/tmp")" ] || { why="jp10 learn leaves its folder behind"; return 1; }
+    for each in inline clone nameless jump; do
+        why="$each: $(sh tests/learncode.sh "$lj" "$ld/code" "$each" 2>&1)" || return 1
+    done
     for lesson in count pairs bits widen items largest list months clib casts tophalf faults moved; do
         lsrc=learn/$lesson.c
         [ $lesson = widen ] && lsrc=tests/learn/widen.c
@@ -5623,6 +5626,17 @@ if [ $status = 1 ] && grep -q 'broken.c:4:.*error: expected' "$LE/broken.out" \
 else
     bad "learn: C that does not compile" "status $status" "$(cat "$LE/broken.out")"
 fi
+# C it once crashed on or refused without need: tests/learncode.sh, for section 12 too
+for each in "inline: an inline function with code of its own is written like any other" \
+            "clone: a clone that gcc makes of a function is not taken for it" \
+            "nameless: a function without a name stops it" \
+            "jump: goto *p is a jump out of the function"; do
+    if sh tests/learncode.sh "$JP10_SEED_ABS" "$LE/code" "${each%%:*}" > "$LE/code.out" 2>&1; then
+        ok "learn: ${each#*: }"
+    else
+        bad "learn: ${each#*: }" "$(cat "$LE/code.out")"
+    fi
+done
 # an objdump that writes something learn does not expect (here a relocation on
 # a line of its own, which -w puts beside the instruction): it stops with the
 # line, and guesses nothing
