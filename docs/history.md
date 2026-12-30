@@ -1,5 +1,13 @@
 # JP10: the build history
 
+## Where it began
+
+JP10 began in nasmkit, Ted's project of macros and tools for NASM. After the last set of macros, Ted said that nasmkit had probably gone as far as it should. Claude agreed: anything more would be making a new language. Ted asked how hard that would be.
+
+The first commit of JP10, "Stage 1: Hello World", is from December 16, 2026, and was written by jpterm, one of the Claude sessions that build JP10 with Ted. nasmkit's release 0.5.0 was committed at 22:42 that evening, and JP10's first commit followed 37 minutes later. The terminal window `jpterm` came later.
+
+## The stages
+
 How JP10 was built, stage by stage, from December 2026 on. Until Dec 29, 2026 this was part of [PLAN.md](../PLAN.md), in chapter 11, "Build order". A chapter named here is one of PLAN.md's. The promise, "Later, if needed" and the notes for each version are still there, in chapter 11.
 
 Stage 5 is the decision point: if `wc` is not clearly nicer to write than the nasmkit version, stop or rethink the design.
