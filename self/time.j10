@@ -32,6 +32,7 @@ const   SIGINT    = 2
         POLLHUP   = 16
         A_LOOK    = 1000               # ms between two looks at whether it has ended
         WNOHANG   = 1
+        ITS_CLOCK = 2                  # with a process id, turned over, in the bits above: its clock
 
 struct  Usage {                        # what wait4 says of its work, 144 bytes
             user:     i64[2]           # seconds and microseconds
@@ -49,7 +50,8 @@ data    child    : i32 = 0
 buffers m     : Map
         s     : Samples
         r     : Report
-        used  : Usage
+        used  : Usage                  # it, and the programs it started and waited for
+        own   : i64[2]                 # seconds and nanoseconds that it worked itself
         poll_ : Pollfd
         act   : Action
         level : u8[16]
@@ -61,7 +63,7 @@ functions
     # writes the report.  Its status, or 128 and the signal; 1 when the report is not whole.
     public time_program(rdi path: reads *u8, rsi built: reads *u8, rdx args: **u8, rcx n: i64, r8 whole: i64)
         returns rax status: i32
-        changes rcx, rdx, rsi, rdi, r8-r11, child, ended, state, no_room, m, s, r, used, poll_, act, level
+        changes rcx, rdx, rsi, rdi, r8-r11, child, ended, state, no_room, m, s, r, used, own, poll_, act, level
         asks    pipe2, fork, close, read, write, rt_sigaction
         asks    clock_gettime, poll, wait4, open, perf_event_open, mmap, munmap
     # The map of the program, and it is that of this one; or a message, and the end.
@@ -70,22 +72,30 @@ functions
     # Makes the child, which waits for a byte and becomes the program; and starts it when
     # the samples are ready.
     start_it(rdi built: reads *u8, rsi args: **u8, rdx n: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, child, ended, state, s, r, used, act
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, child, ended, state, s, r, used, own, act
         asks    pipe2, fork, close, read, write, rt_sigaction
         asks    clock_gettime, wait4, perf_event_open, mmap
     # In the child.
     become(rdi built: reads *u8, rsi list: **u8, rdx go: i32, rcx tell: i32)
         returns never
     follow_program()                           # until it has ended
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, ended, state, no_room, s, r, used, poll_
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, ended, state, no_room, s, r, used, own, poll_
         uses    child
-        asks    poll, wait4
+        asks    poll, wait4, clock_gettime
+    # The samples end with its first thread: a moment before it can be waited for, or long
+    # before, when others go on.
+    wait_for_end()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, ended, state, used, own
+        uses    child
+        asks    poll, wait4, clock_gettime
     take_samples()                     # those that are there
         changes rax, rcx, rdx, rsi, rdi, r8-r11, no_room, s, r
+    # Its own clock is read before each look, as no one can read it after the one that finds
+    # it ended.  So one that waits (how is 0) is only for a program that did not begin.
     wait_for_it(rdi how: i32)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, ended, state, used
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, ended, state, used, own
         uses    child
-        asks    wait4
+        asks    wait4, clock_gettime
     now_ns()
         returns rax ns: i64
         changes rcx, rdx, rsi, rdi, r11
@@ -403,10 +413,18 @@ function wait_for_it {
           rdx o    : i32
           r10 u    : *Usage
           rax got  : i32
+          rdi clock : i32
+          rsi time : *i64
 
     preserve rbx {
         mov how, how0
         loop {
+            mov child, clock
+            not clock
+            shl 3, clock
+            or ITS_CLOCK, clock
+            lea own, time
+            mov ask clock_gettime(clock, time), _
             mov child, who
             lea state, st
             mov how0, o
@@ -459,6 +477,14 @@ function take_samples {
     }
 }
 
+function wait_for_end {
+    loop {
+        if ended != 0 { break }
+        call wait_for_it(WNOHANG)
+        if ended = 0 { mov ask poll(0, 0, 1), _ }
+    }
+}
+
 function follow_program {
     regs  rdi p   : *Pollfd
           rax got : i32
@@ -479,7 +505,7 @@ function follow_program {
         call wait_for_it(WNOHANG)
         if ended != 0 { break }
     }
-    if ended = 0 { call wait_for_it(0) }
+    call wait_for_end()
     call take_samples()
 }
 
@@ -496,6 +522,7 @@ function time_program {
           rsi l     : **u8
           rdx k     : i64
           rax ns    : i64
+          rcx itself : i64
           rax e     : i64
           rax w     : i32
 
@@ -526,7 +553,12 @@ function time_program {
         add used.user[1], ns
         add used.system[1], ns
         imul 1000, ns
-        mov ns, r.worked
+        mov own[0], itself
+        imul 1000000000, itself
+        add own[1], itself
+        mov itself, r.worked
+        sub itself, ns                 # Linux gives both in one sum
+        mov ns, r.started
         lea s, sam
         call count_lost(sam)
         lea r, rep

@@ -1068,7 +1068,7 @@ wc ran for 0.74 seconds and worked for 0.74: 3413 samples, one for each 1000000 
 - **Read a line together with its neighbours.** The processor works on many instructions at once, so a line's time can show at a line near it. The share of a loop or a function is right: with 1,000 samples, 10% is good to 2%. Below 1,000 the report says that they are too few; give the program more work.
 - **Compare on a quiet computer.** What else runs changes the shares too.
 - **Functions** are shown from 1% on, and lines and loops from 0.1%. `--all` shows every line of each file that has a sample. Libraries have a block of their own, and C's functions stand under their file, such as `libc.so.6`.
-- **Only the program itself is measured,** in its first thread, and no program that it starts.
+- **Only the program itself is measured,** in its first thread, and no program that it starts. If it started others and waited for them, the first line gives their time by itself: `worked for 0.98, and the programs it started for 0.87`.
 - **The program is left alone.** Its input and output are its own, and the report goes to standard error after it has ended. Ctrl+C ends the program, and the report still comes.
 - **The exit status** is the program's own, or 128 and the signal's number if a signal ended it, as with `jp10 run`. It is 1 instead in two cases: the program was not run, because the build failed, Linux allows no samples or the program could not be started; or it was run, whatever it ended with, but a warning or the report could not be written whole, as on a full disk or without memory. A 1 can also be the program's own; the message on standard error tells them apart.
 - **With `--check`** the tests are in the times, and the report says so.

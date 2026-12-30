@@ -20,6 +20,7 @@ use readmap
 const   FUNC_PART  = 100               # a function is shown from 1 in 100 of all samples
         LINE_PART  = 1000              # a line, a loop and what is outside from 1 in 1000
         TOO_FEW    = 1000
+        A_HUNDREDTH = 5000000          # ns: what is shown as 0.01 seconds
         ENOMEM     = 12
         FIRST_ROOM = 16
         AT_FILE    = 0                 # how far in a text stands
@@ -45,7 +46,8 @@ struct  public Other {                   # what is outside the map
             prog:     reads *u8        # the .j10 file, as the command has it
             # For who calls to fill in.  start_report makes them 0.
             ran:      i64              # in ns
-            worked:   i64
+            worked:   i64              # itself
+            started:  i64              # the programs it started and waited for
             lost:     i64
             unsure:   i64              # 1: more may be lost, and Linux does not say
             clock:    i64              # 1: a clock, no cycles
@@ -557,6 +559,11 @@ function first_line {
         call say_text(r, " seconds and worked for ")
         mov r.worked, ns
         call seconds(r, ns)
+        if r.started >= A_HUNDREDTH {
+            call say_text(r, ", and the programs it started for ")
+            mov r.started, ns
+            call seconds(r, ns)
+        }
         call say_text(r, ": ")
         mov r.total, x
         call put_i64(r, x)
