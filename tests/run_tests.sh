@@ -2637,6 +2637,9 @@ check_learn() {     # JP10
         [ "$each$ROOT_USER" != refusedyes ] || continue
         why="$each: $(sh tests/learnstart.sh "$lj" "$ld/start" "$each" 2>&1)" || return 1
     done
+    for each in inline clone nameless jump; do
+        why="$each: $(sh tests/learncode.sh "$lj" "$ld/code" "$each" 2>&1)" || return 1
+    done
     for lesson in count pairs bits widen items largest list months clib casts tophalf faults moved; do
         lsrc=learn/$lesson.c
         [ $lesson = widen ] && lsrc=tests/learn/widen.c
@@ -5645,6 +5648,17 @@ for each in "long: a TMPDIR or gcc options of thousands of bytes cut no command"
         ok "learn: ${each#*: }"
     else
         bad "learn: ${each#*: }" "$(cat "$LE/start.out")"
+    fi
+done
+# C it once crashed on or refused without need: tests/learncode.sh, for section 12 too
+for each in "inline: an inline function with code of its own is written like any other" \
+            "clone: a clone that gcc makes of a function is not taken for it" \
+            "nameless: a function without a name stops it" \
+            "jump: goto *p is a jump out of the function"; do
+    if sh tests/learncode.sh "$JP10_SEED_ABS" "$LE/code" "${each%%:*}" > "$LE/code.out" 2>&1; then
+        ok "learn: ${each#*: }"
+    else
+        bad "learn: ${each#*: }" "$(cat "$LE/code.out")"
     fi
 done
 # an objdump that writes something learn does not expect (here a relocation on

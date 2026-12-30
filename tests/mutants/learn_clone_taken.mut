@@ -1,0 +1,7 @@
+# jp10 learn takes the code of a function for that of a clone of it.
+file learn_read.c
+old
+                    if (f->funcs[j].defined && f->funcs[j].lo == addr
+new
+                    if (f->funcs[j].defined
+end

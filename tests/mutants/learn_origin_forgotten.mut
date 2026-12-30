@@ -1,0 +1,6 @@
+# jp10 learn does not look for the name of an inline function that has code of its own.
+file learn_read.c
+old
+        take_origin(d, dies, nd);
+new
+end
