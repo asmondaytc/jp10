@@ -2633,7 +2633,7 @@ check_learn() {     # JP10
     mkdir "$ld/tmp"
     TMPDIR=$PWD/$ld/tmp "$lj" learn tests/learn/broken.c > /dev/null 2>&1
     [ $? = 1 ] && [ -z "$(ls -A "$ld/tmp")" ] || { why="jp10 learn leaves its folder behind"; return 1; }
-    for each in inline clone nameless jump; do
+    for each in inline clone nameless jump unnamed; do
         why="$each: $(sh tests/learncode.sh "$lj" "$ld/code" "$each" 2>&1)" || return 1
     done
     for lesson in count pairs bits widen items largest list months clib casts tophalf faults moved; do
@@ -5630,7 +5630,8 @@ fi
 for each in "inline: an inline function with code of its own is written like any other" \
             "clone: a clone that gcc makes of a function is not taken for it" \
             "nameless: a function without a name stops it" \
-            "jump: goto *p is a jump out of the function"; do
+            "jump: goto *p is a jump out of the function" \
+            "unnamed: a parameter without a name refuses its function, and no other"; do
     if sh tests/learncode.sh "$JP10_SEED_ABS" "$LE/code" "${each%%:*}" > "$LE/code.out" 2>&1; then
         ok "learn: ${each#*: }"
     else

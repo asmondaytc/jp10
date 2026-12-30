@@ -13,6 +13,7 @@
 #             written
 #   nameless  a function that gets a name from nowhere stops it
 #   jump      goto *p has no target, and is refused
+#   unnamed   a function with a parameter that has no name is refused, and no other for it
 [ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/learncode.sh JP10 FOLDER PART" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C
 jp10=$1 part=$3
@@ -102,7 +103,37 @@ jump() {
     grep -q '^#   why:  a jump out of the function (gcc: jmp' "$out/jump.j10" || wrong "$(grep 'why:' "$out/jump.j10")"
 }
 
+# tests/learn/unnamed has a C file, and what objdump said of it with a few places damaged:
+# the name of hash's first parameter is gone.  (Seed 76 of self/learntest.sh found it.)
+unnamed() {
+    cp tests/learn/unnamed/unnamed.c "$out/unnamed.c"
+    mkdir "$out/bin"
+    cat > "$out/bin/objdump" << END
+#!/bin/sh
+case \$1 in --dwarf=info) said=info ;; --dwarf=loc) said=loc ;; -d) said=code ;; -s) said=data ;; *) said=lines ;; esac
+cat "$PWD/tests/learn/unnamed/\$said"
+END
+    chmod +x "$out/bin/objdump"
+    PATH=$out/bin:$PATH
+    learns unnamed 1
+    sed -n '/^# hash: not written/,/why:/p' "$out/unnamed.j10" | grep -q '^#   why:  parameter 1 has no name$' \
+        || wrong "hash: $(sed -n '/^# hash:/,/why:/p' "$out/unnamed.j10" | tail -1)"
+    # (the others are refused as well, each for a reason of its own: the type of k is gone too)
+    for each in "sum an index scaled by 1" "say a variable on the stack" "pick the parameter k is a type"; do
+        sed -n "/^# ${each%% *}: not written/,/why:/p" "$out/unnamed.j10" | grep -q "^#   why:  ${each#* }" \
+            || wrong "${each%% *} has another reason: $(sed -n "/^# ${each%% *}:/,/why:/p" "$out/unnamed.j10" | tail -1)"
+    done
+    # C23 allows it, and gcc from 11 on: an older one has only the damaged text above
+    PATH=${PATH#*:}
+    echo 'long second(long, long b) { long c = b * 3; return c + b; } long third(long a) { return a + 3; }' > "$out/c23.c"
+    if gcc -c -o "$out/c23.o" "$out/c23.c" 2> /dev/null; then
+        learns c23 1
+        grep -q '^#   why:  parameter 1 has no name$' "$out/c23.j10" || wrong "second: $(grep 'why:' "$out/c23.j10")"
+        grep -q '^function third {' "$out/c23.j10" || wrong "third is not written"
+    fi
+}
+
 case $part in
-    inline|clone|nameless|jump) $part ;;
+    inline|clone|nameless|jump|unnamed) $part ;;
     *) echo "learncode.sh: no part $part" >&2; exit 2 ;;
 esac
