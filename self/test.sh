@@ -10,7 +10,7 @@
 # self/vtest.sh, self/etest.sh, self/qtest.sh, self/ntest.sh, self/ktest.sh,
 # self/xtest.sh, self/btest.sh, self/stest.sh, self/wtest.sh, self/otest.sh, self/ytest.sh, self/ztest.sh,
 # self/maptest.sh, self/reptest.sh, self/timetest.sh, self/wordtest.sh,
-# self/allowtest.sh,
+# self/allowtest.sh, self/findtest.sh,
 # self/jtest.sh, self/gtest.sh, self/grid.sh,
 # self/ttest.sh, self/ctest.sh and self/atest.sh.  The last five take their files in
 # parts, and JP10_JOBS parts run at once: 4 if not set, and fewer when there is little
@@ -84,6 +84,7 @@ export parts
     echo "timetest 0 1"
     echo "wordtest 0 1"
     echo "allowtest 0 1"
+    echo "findtest 0 1"
     k=0
     while [ "$k" -lt "$YPARTS" ]; do
         echo "ytest $k $YPARTS"
@@ -219,6 +220,7 @@ echo "what self/words.sh writes"
 report wordtest 1
 echo "what the two may do differently"
 report allowtest 1
+report findtest 1
 echo "trap"
 report ttest "$TPARTS"
 # Against ./jp10-seed check, where, public and regs.

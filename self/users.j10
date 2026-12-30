@@ -17,7 +17,7 @@ use scan
 use sort
 use strbuf
 use strings
-use where
+use findlib
 
 const   NSECTIONS = 7
         FIRST_WORDS = 10240            # 256 words
@@ -576,6 +576,7 @@ function find_files {
 # JP10; two files with the same text are one.
 function uses_library {
     regs  rbx mine : *u8
+          rax own_lib : reads *u8      # JP10's own lib/
           r12 name : reads *u8
           r13 other : *File
           rcx n    : i64
@@ -600,7 +601,8 @@ function uses_library {
         lea size, np
         mov file_read_all(path, op, np), st
         if st < 0 {
-            mov joined(lib_dir, name, ".j10", "", ""), p
+            mov lib_dir(), own_lib
+            mov joined(own_lib, name, ".j10", "", ""), p
             mov p, path
             lea got, op
             lea size, np
@@ -1273,6 +1275,7 @@ function uses_it {
 # jp10 users [--check] NAME [FOLDER ...]
 function users_run {
     regs  rbx one  : *File
+          rax own_lib : reads *u8      # JP10's own lib/
           r12 i    : i64
           r13 at   : i64
           r14 tmp  : reads *u8
@@ -1327,8 +1330,9 @@ function users_run {
     }
     lea fs, fp
     call find_files(fp, dirs, n, tmp)
-    # lib_dir without the / at its end
-    mov joined(lib_dir, "", "", "", ""), p
+    # JP10's own lib/, without the / at its end
+    mov lib_dir(), own_lib
+    mov joined(own_lib, "", "", "", ""), p
     mov p, mine[0]
     mov str_length(p), k
     if k > 1 {

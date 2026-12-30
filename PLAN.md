@@ -1752,6 +1752,12 @@ Rename the program's one; the message names it. Only a function clashes with a s
 - `sdl2` and `gtk3` were made again from SDL 2.32.76 and GLib 2.90.3: only version numbers differ.
 - As in 2.0: `jp10 learn` is `jp10-seed learn` until 2.1, and the tarball of the program works only when it is unpacked in `/usr/local`.
 
+**Notes for version 2.1 (not released yet).**
+
+- **New: `jp10` finds its `lib/` beside itself** (the paper is `docs/papers/lib-beside.md`, approved by Ted, Dec 29, 2026). It looks in `lib/` beside the program, then in `../share/jp10/lib`, and then in the path built in. So the tarball of the program works in any folder, and a folder of `make install DIR=FOLDER` can be moved. `jp10-seed` has only the path built in, for good.
+- **New: `lib/` says which JP10 it belongs to,** in `lib/syscalls.j10`, and `jp10` refuses one of another version, naming both. So a `jp10` copied alone does not work with the libraries of another version in `/usr/local`.
+- Changed: a plain `make install` stops when an old `lib/` is in `/usr/local/bin`, as `jp10` would take that one.
+
 ## 12. Sample program: cat
 
 This is the reference for how the language should read. A hand translation to GAS copied a large binary and a long pipe exactly.

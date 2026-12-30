@@ -16,8 +16,8 @@ unset CDPATH
 cd "$(dirname "$0")/.." || exit 2
 root=$PWD
 tab=$(printf '\t')
-# The two lines with the folder of lib/ in them
-lines="^$tab\\.asciz$tab\"/.*/lib/\\(syscalls\\.j10\\)\\{0,1\\}\"\$"
+# The line with the folder of lib/ in it
+line="^$tab\\.asciz$tab\"/.*/lib/\"\$"
 
 stop() {
     echo "self/first.sh: $*" >&2
@@ -59,8 +59,8 @@ write_s() {
 look_first() {
     [ -f self/check.s ] || stop "self/check.s is not here: sh self/first.sh write makes it"
     case $root in *[\"\\]*) stop "the name of this folder has a \" or a \\ in it: use another" ;; esac
-    [ "$(sed -n "\\|$lines|p" self/check.s | sed -n '$=')" = 2 ] ||
-        stop "self/check.s does not name the folder of lib/ in two lines"
+    [ "$(sed -n "\\|$line|p" self/check.s | sed -n '$=')" = 1 ] ||
+        stop "self/check.s does not name the folder of lib/ in one line"
     as=$(command -v as) || stop "there is no as"
 }
 
@@ -78,16 +78,15 @@ make_room() {
 
 first_one() {
     to=$(printf '%s\n' "$root" | sed 's/[&|]/\\&/g')
-    sed "s|$lines|$tab.asciz$tab\"$to/lib/\\1\"|" self/check.s > "$new/first.s" &&
+    sed "s|$line|$tab.asciz$tab\"$to/lib/\"|" self/check.s > "$new/first.s" &&
     as -o "$new/first.o" "$new/first.s" &&
     ld -e start -o "$new/first" "$new/first.o" || stop "the first translator cannot be made"
 }
 
 write_where() {
-    printf '%s\n' '# Written by make: where lib/ is.  jp10 has the same path built in.' \
+    printf '%s\n' '# Written by make: where lib/ is, when it is not beside jp10.' \
         'library where' '' \
-        "text    public lib_dir  = \"$root/lib/\"" \
-        "        public sys_file = \"$root/lib/syscalls.j10\"" > "$new/self/where.j10" || exit 1
+        "text    public built_dir = \"$root/lib/\"" > "$new/self/where.j10" || exit 1
 }
 
 # by TRANSLATOR: it builds self/check.j10 in the new folder

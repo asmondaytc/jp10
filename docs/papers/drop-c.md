@@ -349,7 +349,7 @@ This is what it is all for, so it is part of this piece:
 
 **`check.s` is not committed day to day.** It is 5.4 MB, 0.7 MB packed, and `write` makes it again at any time. **Each release includes it,** as decided: a new computer needs only `as` and `ld`, and no `jp10` from before.
 
-**The folder of `lib/` is in the `.s`,** as a text of `where.j10`: two lines, `.asciz "/home/.../lib/"` and the one with `syscalls.j10`. On another computer it is another folder. So the script puts the right one in before step 2, with `sed`, on just those two lines. If it does not find two, it fails before it has touched anything. A folder with a `"` or a `\` in its name is refused too, as it would end or change the text. The debug information of that first one names the old folder. The one of step 3 is right.
+**The folder of `lib/` is in the `.s`,** as a text of `where.j10`: one line, `.asciz "/home/.../lib/"`. On another computer it is another folder. So the script puts the right one in before step 2, with `sed`, on just that line. If it does not find one, or finds more, it fails before it has touched anything. A folder with a `"` or a `\` in its name is refused too, as it would end or change the text. The debug information of that first one names the old folder. The one of step 3 is right.
 
 How the release is packed is in "The 2.0 switch".
 

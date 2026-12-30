@@ -58,7 +58,7 @@ mv "$t/old/self/check.s" "$t/tr.s"
 part_0() {
     is "write, with jp10" "0 " "$(sh "$t/old/self/first.sh" write "$root/jp10-seed" 2>&1; echo "$? ")"
     is "both write the same .s" "" "$(cmp "$t/old/self/check.s" "$t/tr.s" 2>&1)"
-    is "it has the folder of lib/ in two lines" 2 "$(grep '^	\.asciz	' "$t/tr.s" | grep -cF "\"$root/lib/")"
+    is "it has the folder of lib/ in one line" 1 "$(grep '^	\.asciz	' "$t/tr.s" | grep -cF "\"$root/lib/")"
     # What is set in the environment does not get in.  This is all that jp10 reads there: a
     # new one has to be cleared by first.sh, or not to matter.
     is "what jp10 reads in the environment" "JP10_NO_GUARD JP10_SYSCALLS JP10_TEST_BUILD PWD TMPDIR" \
@@ -91,7 +91,7 @@ part_1() {
     is "build, and what it says" "self/check is built, twice and the same" "$(tail -n 1 ../said)"
     is "nothing is left over" "check check.jplmap check.s first.sh" "$(ls self | grep -v '\.j10$' | tr '\n' ' ' | sed 's/ $//')"
     is "where.j10 is what make writes" "$(sed "s|$root|HERE|" "$root/self/where.j10")" "$(sed 's|"/.*/lib/|"HERE/lib/|' self/where.j10)"
-    is "where.j10 has this folder" 2 "$(grep -cF "\"$new/lib/" self/where.j10)"
+    is "where.j10 has this folder" 1 "$(grep -cF "\"$new/lib/" self/where.j10)"
     printf 'program hi\nuse print\n\nfunctions\n    start()\n\ncode\nfunction start {\n    call print("it runs\\n")\n    call exit(0)\n}\n' > hi.j10
     is "it builds and runs a program" "it runs 0" "$(echo $(bare self/check run hi.j10 2>&1; echo $?))"
     if has strace "first.sh: what it builds reads lib/ here, and nothing of the old folder"; then
@@ -161,7 +161,7 @@ part_2() {
 }
 
 # ---- Refused, and nothing is touched
-two="self/first.sh: self/check.s does not name the folder of lib/ in two lines"
+one_line="self/first.sh: self/check.s does not name the folder of lib/ in one line"
 # refused NAME MESSAGE
 refused() {
     there > ../before
@@ -175,12 +175,12 @@ part_3() {
     cp "$tr" self/check
     echo "its map" > self/check.jplmap
     cp self/check.s ../good.s
-    sed 's,/lib/syscalls\.j10"$,/lab/syscalls.j10",' ../good.s > self/check.s
-    refused "one line" "$two"
+    sed 's,^\(	\.asciz	"/.*\)/lib/"$,\1/lab/",' ../good.s > self/check.s
+    refused "another folder" "$one_line"
     { cat ../good.s; grep '^	\.asciz	"/.*/lib/"$' ../good.s; } > self/check.s
-    refused "three lines" "$two"
+    refused "two lines" "$one_line"
     grep -v '^	\.asciz	"/.*/lib/' ../good.s > self/check.s
-    refused "no line" "$two"
+    refused "no line" "$one_line"
     rm self/check.s
     refused "no check.s" "self/first.sh: self/check.s is not here: sh self/first.sh write makes it"
     cp ../good.s self/check.s

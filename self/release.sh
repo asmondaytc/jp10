@@ -4,16 +4,20 @@
 #   sh self/release.sh FOLDER [COMMIT]       COMMIT is HEAD unless it is given
 #
 #   jp10-VERSION-source.tar.gz          the project at COMMIT, and self/check.s
-#   jp10-VERSION-x86_64-linux.tar.gz    bin/jp10 and share/jp10/lib, for /usr/local
+#   jp10-VERSION-x86_64-linux.tar.gz    bin/jp10 and share/jp10/lib, for any folder
 #   SHA256SUMS                          of the two
 #
 # The program is built as anyone can build it again: the tarball of the source is
 # unpacked in /usr/local/share/jp10, and there self/first.sh build makes it from
-# self/check.s, with as and ld and nothing else.  jp10 has the path of its lib/ in it, so
-# it has to be that folder.  It is a /usr/local that only this script sees (unshare), and
-# the one of the computer is left alone.  Before anything is packed, that program and what
-# "make install" puts in /usr/local/bin are held against each other: the same to the byte.
-# Nothing here goes to GitHub.  The paper is docs/papers/drop-c.md, "The 2.0 switch".
+# self/check.s, with as and ld and nothing else.  jp10 has the path of that lib/ in it, so
+# whoever builds it in the same folder gets the same bytes.  It is a /usr/local that only
+# this script sees (unshare), and the one of the computer is left alone.  Before anything
+# is packed, that program and what "make install" puts in /usr/local/bin are held against
+# each other: the same to the byte.
+# Then the tarball of the program is tried in another folder, with nothing in /usr/local:
+# jp10 has to find the lib/ beside it, and build a program with it.
+# Nothing here goes to GitHub.  The papers are docs/papers/drop-c.md, "The 2.0 switch", and
+# docs/papers/lib-beside.md.
 [ -n "$1" ] || { echo "usage: sh self/release.sh FOLDER [COMMIT]" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C
 unset CDPATH JP10_SYSCALLS JP10_TEST_BUILD JP10_NO_GUARD
@@ -48,6 +52,8 @@ END
 unshare -rm sh "$d/write" "$d" > "$d/said" 2>&1 || { cat "$d/said"; stop "the source does not build"; }
 version=$(sed 's/^JP10 //' "$d/version")
 name=jp10-$version
+tar -xOf "$d/a.tar" lib/syscalls.j10 | sed '/^syscall /q' | grep -qxF "# This lib/ is of JP10 $version" \
+    || stop "lib/syscalls.j10 does not say that lib/ is of JP10 $version"
 mkdir "$d/$name" && tar -C "$d/$name" -xf "$d/a.tar" && cp "$d/check.s" "$d/$name/self/check.s" || exit 2
 ! grep -n "$d\|$HOME/" "$d/check.s" || stop "self/check.s names a folder of this computer"
 pack "$name-source.tar.gz" "$d" "$name"
@@ -68,6 +74,16 @@ mkdir -p "$d/local/bin" "$d/local/share/jp10"
 cp "$d/first" "$d/local/bin/jp10" && cp -r "$d/$name/lib" "$d/$name/LICENSE" "$d/local/share/jp10/" || exit 2
 chmod 755 "$d/local/bin/jp10"
 pack "$name-x86_64-linux.tar.gz" "$d/local" bin share
+
+# The program from its tarball alone, in a folder with a space in its name
+cat > "$d/try" << 'END'
+mount -t tmpfs none /usr/local && mkdir "$1/any folder" && cd "$1/any folder" && tar -xzf "$2" || exit 2
+printf '%s\n' 'program hello' 'use print' '' 'functions' '    start()' '' 'code' 'function start {' \
+    '    call print("found\n")' '    call exit(0)' '}' > hello.j10
+bin/jp10 run hello.j10
+END
+said=$(unshare -rm sh "$d/try" "$d" "$to/$name-x86_64-linux.tar.gz" 2>&1)
+[ "$said" = found ] || { echo "$said"; stop "the program does not work from its tarball in another folder"; }
 (cd "$to" && sha256sum "$name-source.tar.gz" "$name-x86_64-linux.tar.gz" > SHA256SUMS) || exit 2
 cat "$to/SHA256SUMS"
 echo "jp10 itself: $(sha256sum < "$d/first" | cut -d' ' -f1)"
