@@ -1,0 +1,7 @@
+# No red out of the 256 colors, and no exact one, stays red.
+file jpterm.j10
+old
+    if is_red(color) != 0 {
+new
+    if is_red(color) > 1 {
+end

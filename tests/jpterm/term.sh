@@ -95,9 +95,47 @@ for PALETTE in "" green amber; do
 done
 PALETTE=
 if [ -z "$wrong" ]; then
-    pass "--palette green and amber, and none: all 256 colours and exact ones in shades of it, and only red stays red"
+    pass "--palette green and amber, and none: all 256 colours and exact ones in shades of it, but for the reds"
 else
     fail "--palette" "$wrong"
+fi
+
+# Which reds stay red in green and amber (docs/jpterm.md, "Palettes"): each limit with
+# a color just inside and one just outside, and the colors that Claude Code draws with
+cat > "$W/reds" << 'END'
+red   38;2;255;0;0       pure
+red   38;2;128;0;0       a red of 128
+shade 38;2;127;0;0       a red of 127
+red   38;2;200;110;110   the weakest part at 55%
+shade 38;2;200;111;111   the weakest part above 55%
+red   38;2;240;0;80      20 degrees towards pink
+shade 38;2;240;0;81      more than 20 towards pink
+red   38;2;240;40;0      10 degrees towards orange
+shade 38;2;240;41;0      more than 10 towards orange
+red   38;5;211           Claude Code's error, by its number
+red   38;2;255;107;128   Claude Code's error, exactly
+shade 38;5;174           Claude Code's logo, by its number
+shade 38;2;215;119;87    Claude Code's logo, exactly
+shade 38;5;209           salmon
+red   38;5;88            the darkest red of the 256
+END
+awk '{ printf "\033[%smx", $2 }' "$W/reds" > "$W/red_colours"
+awk '{ print }' "$W/reds" | sed 's/38;5;211 /255;135;175 /; s/38;5;174 /215;135;135 /; s/38;5;209 /255;135;95 /; s/38;5;88 /135;0;0 /; s/38;2;//' > "$W/reds_exact"
+wrong=
+for PALETTE in green amber; do
+    writes "$W/red_colours"
+    shows "$W/red_colours" outline 720 432 80 24 || tell "$PALETTE: $(cat "$W/seen" "$W/err")."
+    odd=$(awk 'FNR == NR { if ($1 == "text" && $3 == 0) ink[$2 / 9] = $4; next }
+        { split($2, part, ";"); itself = sprintf("%02x%02x%02x", part[1], part[2], part[3])
+          if ((ink[FNR - 1] == itself) != ($1 == "red")) print "line " FNR ", " $2 " is drawn in " ink[FNR - 1] }' "$W/scene" "$W/reds_exact")
+    [ -z "$odd" ] || tell "$PALETTE: $odd."
+    quit || tell "$PALETTE: it ends with $status."
+done
+PALETTE=
+if [ -z "$wrong" ]; then
+    pass "--palette green and amber: a clear red stays red, up to 20 degrees towards pink and 10 towards orange"
+else
+    fail "--palette, the reds" "$wrong"
 fi
 
 colours 80 24                          # (so that what is left over would be seen)

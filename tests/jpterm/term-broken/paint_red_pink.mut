@@ -1,0 +1,7 @@
+# A color more than 20 degrees from red towards pink stays as it is.
+file jpterm.j10
+old
+            imul 3, apart               # 20 degrees towards pink
+new
+            imul 2, apart
+end
