@@ -1,6 +1,6 @@
 # jp10 learn, in JP10
 
-A design paper for 2.1, of December 29, 2026. Approved, for 2.1, by Ted that day; the last section has what he decided. Step 1 of "The order", the repairs in the C, is written. The rest is not begun.
+A design paper for 2.1, of December 29, 2026. Approved, for 2.1, by Ted that day; the last section has what he decided. Steps 1 and 2 of "The order" are written: the repairs in the C, which are in 2.0.1, and `self/learnread.j10`, what gcc and objdump say. The rest is not begun.
 
 Decided already: `jp10 learn` moves from the C translator, `src/learn.c` and `src/learn_read.c`, into `self/check`. It uses the instruction table, `self/instr.j10`. The seven known faults are repaired with it. Until then `jp10 learn` says that it comes in 2.1, and `jp10-seed learn` does the work.
 

@@ -1,0 +1,452 @@
+######################################################################
+##  learnshow.j10: what learnread.j10 read of a C file, all of it, as text
+######################################################################
+# Prints the same bytes as self/cparse/learnshow, which has it from
+# src/learn_read.c.  self/learntest.sh compares the two.
+#
+# Build:  jp10 build self/learnshow.j10
+# Run:    self/learnshow FILE.c FOLDER [OPTIONS]
+#
+# FOLDER is there already, and what gcc and objdump write goes in it.
+program learnshow
+use drive
+use files
+use guard
+use hash
+use heap
+use instr
+use learnread
+use print
+use ptree
+use scan
+use strbuf
+use strings
+use where
+
+functions
+    start(r14 argc: i64, r15 argv: **u8)
+    # WORDS and a number, into the line
+    say(rdi words: reads *u8, rsi number: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    say_hex(rdi words: reads *u8, rsi number: u64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    show_name(rdi name: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    show_type(rdi type: reads *LearnType)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    show_types(rdi file0: reads *LearnFile)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    show_vars(rdi what: reads *u8, rsi vars: *LearnVar, rdx count: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    show_ops(rdi insn: *LearnInsn)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    show_function(rdi fn: *LearnFunc)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    show_section(rdi section: *LearnSection)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    options_of(rdi argc: i64, rsi argv: **u8)
+        returns rax options: *u8       # each in ' ', or 0 for none
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+code
+
+function say {
+    regs  rbx kept : i64
+
+    preserve rbx {
+        mov number, kept
+        call print_text(words)
+        call print_i64(kept)
+    }
+}
+
+function say_hex {
+    regs  rbx kept : u64
+
+    preserve rbx {
+        mov number, kept
+        call print_text(words)
+        call print_hex(kept)
+    }
+}
+
+# A name in quotes, or - for none
+function show_name {
+    regs  rbx its : reads *u8
+
+    preserve rbx {
+        mov name, its
+        if its = 0 {
+            call print_text(" -")
+            return
+        }
+        call print_text(" \"")
+        call print_text(its)
+        call print_text("\"")
+    }
+}
+
+function show_type {
+    regs  rsi at : i64
+
+    if type = 0 {
+        call print_text(" none")
+        return
+    }
+    mov type.at, at
+    call say_hex(" <", at as u64)
+    call print_text(">")
+}
+
+function show_types {
+    regs  rbx file1  : reads *LearnFile
+          r12 i      : i64
+          r13 type   : *LearnType
+          r14 member : *LearnMember
+          r15 k      : i64
+          rax types  : **LearnType
+          rsi number : i64
+          rdi its    : *LearnType
+          rdi name   : *u8
+
+    preserve rbx, r12-r15 {
+        mov file0, file1
+        mov 0, i
+        loop {
+            cmp file1.ntypes, i
+            jge break
+            mov file1.types, types
+            mov types[i], type
+            inc i
+            mov type.at, number
+            call say_hex("type <", number as u64)
+            mov type.kind, number
+            call say("> kind ", number)
+            mov type.size, number
+            call say(" size ", number)
+            mov type.is_signed, number
+            call say(" signed ", number)
+            mov type.count, number
+            call say(" count ", number)
+            mov type.target_at, number
+            call say_hex(" to ", number as u64)
+            mov type.target, its
+            call show_type(its)
+            mov type.name, name
+            call show_name(name)
+            call print_text("\n")
+            mov type.members, member
+            mov 0, k
+            loop {
+                cmp type.nmembers, k
+                jge break
+                mov member.offset, number
+                call say("  member ", number)
+                mov member.type, its
+                call show_type(its)
+                mov member.name, name
+                call show_name(name)
+                call print_text("\n")
+                add sizeof(LearnMember), member
+                inc k
+            }
+        }
+    }
+}
+
+function show_vars {
+    regs  rbx var    : *LearnVar
+          r12 left   : i64
+          r13 range  : *LearnRange
+          r14 k      : i64
+          r15 title  : reads *u8
+          rsi number : i64
+          rsi place  : u64
+          rdi its    : *LearnType
+          rdi name   : *u8
+
+    preserve rbx, r12-r15 {
+        mov vars, var
+        mov count, left
+        mov what, title
+        loop {
+            cmp 0, left
+            jle break
+            call print_text(title)
+            mov var.name, name
+            call show_name(name)
+            mov var.type_at, number
+            call say_hex(" type ", number as u64)
+            mov var.type, its
+            call show_type(its)
+            mov var.is_param, number
+            call say(" param ", number)
+            mov var.line, number
+            call say(" line ", number)
+            mov var.whole, number
+            call say(" whole ", number)
+            mov var.whole_reg, number
+            call say(" ", number)
+            mov var.nranges, number
+            call say(" places ", number)
+            call print_text(":")
+            mov var.ranges, range
+            mov 0, k
+            loop {
+                cmp var.nranges, k
+                jge break
+                mov range.low, place
+                call say_hex(" ", place)
+                mov range.high, place
+                call say_hex("-", place)
+                mov range.reg, number
+                call say(" ", number)
+                add sizeof(LearnRange), range
+                inc k
+            }
+            call print_text("\n")
+            add sizeof(LearnVar), var
+            dec left
+        }
+    }
+}
+
+function show_ops {
+    regs  rbx op     : *LearnOp
+          r12 left   : i64
+          rsi number : i64
+          rdi name   : *u8
+
+    preserve rbx, r12 {
+        mov insn.nops, left
+        mov insn.ops, op
+        loop {
+            cmp 0, left
+            jle break
+            mov op.kind, number
+            call say("    kind ", number)
+            mov op.reg, number
+            call say(" reg ", number)
+            mov op.bits, number
+            call say(" bits ", number)
+            mov op.number, number
+            call say(" imm ", number)
+            mov op.base, number
+            call say(" base ", number)
+            mov op.index, number
+            call say(" index ", number)
+            mov op.scale, number
+            call say(" scale ", number)
+            mov op.offset, number
+            call say(" disp ", number)
+            mov op.symbol, name
+            call show_name(name)
+            mov op.added, number
+            call say(" ", number)
+            call print_text("\n")
+            add sizeof(LearnOp), op
+            dec left
+        }
+    }
+}
+
+function show_function {
+    regs  rbx its    : *LearnFunc
+          r12 insn   : *LearnInsn
+          r13 left   : i64
+          rsi number : i64
+          rsi place  : u64
+          rsi vars   : *LearnVar
+          rdx count  : i64
+          rdi name   : *u8
+          rdi type   : *LearnType
+          rdi shown  : *LearnInsn
+
+    preserve rbx, r12, r13 {
+        mov fn, its
+        call print_text("function")
+        mov its.name, name
+        call show_name(name)
+        mov its.external, number
+        call say(" external ", number)
+        mov its.defined, number
+        call say(" defined ", number)
+        mov its.low, place
+        call say_hex(" at ", place)
+        mov its.high, place
+        call say_hex(" ", place)
+        mov its.type_at, number
+        call say_hex(" type ", number as u64)
+        mov its.type, type
+        call show_type(type)
+        call print_text("\n")
+        mov its.params, vars
+        mov its.nparams, count
+        call show_vars("  parameter", vars, count)
+        mov its.vars, vars
+        mov its.nvars, count
+        call show_vars("  variable", vars, count)
+        mov its.insns, insn
+        mov its.ninsns, left
+        loop {
+            cmp 0, left
+            jle break
+            mov insn.at, place
+            call say_hex("  ", place)
+            mov insn.next, place
+            call say_hex(" ", place)
+            mov insn.line, number
+            call say(" line ", number)
+            mov insn.name, name
+            call show_name(name)
+            mov insn.words, name
+            call show_name(name)
+            mov insn.has_target, number
+            call say(" to ", number)
+            mov insn.target, place
+            call say_hex(" ", place)
+            mov insn.callee, name
+            call show_name(name)
+            mov insn.added, number
+            call say(" ", number)
+            mov insn.nops, number
+            call say(" ops ", number)
+            call print_text("\n")
+            mov insn, shown
+            call show_ops(shown)
+            add sizeof(LearnInsn), insn
+            dec left
+        }
+    }
+}
+
+function show_section {
+    regs  rbx its    : *LearnSection
+          r12 k      : i64
+          rsi number : i64
+          rdi name   : *u8
+          rdi value  : u64
+          rax bytes  : *u8
+
+    preserve rbx, r12 {
+        mov section, its
+        call print_text("section")
+        mov its.name, name
+        call show_name(name)
+        mov its.size, number
+        call say(" ", number)
+        mov 0, k
+        loop {
+            cmp its.size, k
+            jge break
+            test 31, k                 # 32 to a line
+            jnz { call print_text("\n  ") } else { call print_text(" ") }
+            mov its.bytes, bytes
+            mov bytes[k], value
+            call print_hex(value)
+            inc k
+        }
+        call print_text("\n")
+    }
+}
+
+function options_of {
+    regs  rbx i     : i64
+          r12 made  : *u8
+          r13 words : **u8
+          r14 count : i64
+          rdx one   : reads *u8
+          rax whole : *u8
+
+    preserve rbx, r12-r14 {
+        mov argv, words
+        mov argc, count
+        mov 0, made
+        mov 3, i
+        loop {
+            cmp count, i
+            jge break
+            mov words[i], one
+            if made = 0 {
+                mov joined("'", one, "'", "", ""), whole
+            } else {
+                mov joined(made, " '", one, "'", ""), whole
+            }
+            mov whole, made
+            inc i
+        }
+        mov made, options
+    }
+}
+
+function start {
+    regs  rbx file0  : *LearnFile
+          r12 i      : i64
+          r13 lines  : **u8
+          r13 fn     : *LearnFunc
+          r13 section : *LearnSection
+          rax made   : *u8
+          rax read_it : *LearnFile
+          rsi number : i64
+          rdi words  : reads *u8
+          rdi name   : *u8
+          rdi its    : *LearnFunc
+          rdi one    : *LearnSection
+          rdx given  : reads *u8
+
+    call keep_environment(argc, argv)
+    if argc < 3 {
+        call eprint("learnshow: FILE.c FOLDER [OPTIONS]\n")
+        call exit(2)
+    }
+    call start_guard(TO_HEADER, 0)
+    mov options_of(argc, argv), made
+    mov made, given
+    mov learn_read(argv[1], argv[2], given), read_it
+    mov read_it, file0
+
+    call print_text("file")
+    mov file0.path, words
+    call show_name(words)
+    mov file0.base, name
+    call show_name(name)
+    call print_text("\n")
+    mov file0.lines, lines
+    mov 0, i
+    loop {
+        cmp file0.nlines, i
+        jge break
+        mov i, number
+        inc number
+        call say("line ", number)
+        call print_text("|")
+        mov lines[i], words
+        call print_text(words)
+        call print_text("\n")
+        inc i
+    }
+    call show_types(file0)
+    mov 0, i
+    mov file0.funcs, fn
+    loop {
+        cmp file0.nfuncs, i
+        jge break
+        mov fn, its
+        call show_function(its)
+        add sizeof(LearnFunc), fn
+        inc i
+    }
+    mov 0, i
+    mov file0.sections, section
+    loop {
+        cmp file0.nsections, i
+        jge break
+        mov section, one
+        call show_section(one)
+        add sizeof(LearnSection), section
+        inc i
+    }
+    call print_end()
+    call work_done()
+    call leave(0)
+}

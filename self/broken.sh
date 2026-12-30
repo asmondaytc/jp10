@@ -48,13 +48,75 @@ export TMPDIR=self/scratch
 # self/etest.sh, calltest self/qtest.sh, notes self/ntest.sh, ask self/ktest.sh, upgrade
 # self/gtest.sh, deep self/xtest.sh, lists self/stest.sh, loud self/wtest.sh,
 # wasc self/otest.sh, samples self/ztest.sh, readmap self/maptest.sh,
-# report self/reptest.sh, and time self/timetest.sh.  grid is a ninth of self/grid.sh.  guard:PART is that part of self/jtest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
+# report self/reptest.sh, time self/timetest.sh, and learnread self/learntest.sh, whose copy
+# is of learnshow.j10: check.j10 does not use learnread.j10 yet.  grid is a ninth of self/grid.sh.  guard:PART is that part of self/jtest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
 # self/scan.j10, self/users.j10, self/guard.j10, self/samples.j10, self/readmap.j10, self/report.j10,
 # self/time.j10, self/linemap.j10 or self/header.j10.
 #
 # No row may name send_signal: a copy in which that function is broken could send a signal
 # to every process there is.  fit refuses one, and "run" too.
 rows() {
+    # jp10 learn, what gcc and objdump say of a C file
+    row learnread magnitude 'mov ALL_ONES / 10, limit' 'mov ALL_ONES / 16, limit'
+    row learnread magnitude 'if base = 8 { mov ALL_ONES / 8, limit }' ''
+    row learnread magnitude 'if letter = '"'"'-'"'"' { mov 1, number_minus }' ''
+    row learnread unsigned_number 'if too_big = 1 {' 'if too_big = 2 {'
+    row learnread magnitude 'mov 16, base' 'mov 10, base'
+    row learnread magnitude 'if chars[0] = '"'"'0'"'"' { mov 8, base }' ''
+    row learnread word_length 'FOR_REG && letter = '"'"'_'"'"' {' 'FOR_REG && letter = 1 {'
+    row learnread word_length 'FOR_SYMBOL && letter = '"'"'.'"'"' {' 'FOR_SYMBOL && letter = 1 {'
+    row learnread one_more 'imul number, total' 'imul each, total'
+    row learnread one_more 'shl 1, total' ''
+    row learnread brace_only '&& letter != '"'"'}'"'"' && letter != '"'"'\r'"'"' { break }' '{ break }'
+    row learnread location_reg 'mov begins(name, "DW_OP_regx"), yes' 'mov begins(name, "DW_OP_regy"), yes'
+    row learnread location_reg 'mov find_words(where, "DW_OP_stack_value"), found' 'mov find_words(where, "DW_OP_stack_valu_"), found'
+    row learnread location_reg 'mov find_words(where, "DW_OP_entry_value"), found' 'mov find_words(where, "DW_OP_entry_valu_"), found'
+    row learnread location_reg 'mov find_words(where, "DW_OP_piece"), found' 'mov find_words(where, "DW_OP_piec_"), found'
+    row learnread location_reg 'sub 17 - XMM_FIRST, reg' ''
+    row learnread attribute_name 'mov find_words(from, "): "), found' 'mov find_words(from, ")_ "), found'
+    row learnread build_function 'if entry.has_high = 0 { mov 0, whole }' ''
+    row learnread read_places 'if open = 1 { call add_range(line) }' 'if open = 0 { call add_range(line) }'
+    row learnread read_places 'mov find_words(line, "location view pair"), found' 'mov find_words(line, "location view_pair"), found'
+    row learnread kind_of 'if what = 6 || what = 8 { mov LT_CHAR, kind }' 'if what = 6 { mov LT_CHAR, kind }'
+    row learnread add_members 'if value != depth { continue }' ''
+    row learnread build_types 'if j = LT_POINTER { mov 8, value }' ''
+    row learnread build_types 'if entry.encoding = 5 ' 'if entry.encoding = 7 '
+    row learnread build_types 'if found != 0 && type.size = 0 {' 'if found != 0 && type.size = 9 {'
+    row learnread build_types 'imul type.count, value' ''
+    row learnread build_function 'if entry.has_low = 1 && entry.declared = 0 {' 'if entry.has_low = 1 {'
+    row learnread build_function 'if entry.tag = TAG_PARAM && value = depth {' 'if entry.tag = TAG_PARAM {'
+    row learnread build_function '} else if entry.tag = TAG_VAR && entry.name != 0 {' '} else if entry.tag = TAG_VAR {'
+    row learnread reg_named 'if letter = '"'"'w'"'"' { mov 16, size }' ''
+    row learnread reg_named 'add XMM_FIRST, short' ''
+    row learnread read_operand 'if reg = NO_PLACE || reg = RIP { mov OP_NONE, to.kind }' 'if reg = NO_PLACE { mov OP_NONE, to.kind }'
+    row learnread read_operand 'if value = 0 { mov OP_NONE, to.kind }' ''
+    row learnread read_operand 'if letter != 0 && letter != '"'"' '"'"' { mov OP_NONE, to.kind }' ''
+    row learnread read_indirect 'if comma != 0 && comma < found {' 'if comma != 0 {'
+    row learnread split_operands 'if letter = '"'"')'"'"' { dec depth }' ''
+    row learnread split_operands 'if count = 3 { return -1 }' 'if count = 3 { return 3 }'
+    row learnread spell 'if from[0] = '"'"'p'"'"' { mov 64, one }' ''
+    row learnread spell 'if operand.kind = OP_REG && operand.bits <= 64 { mov operand.bits, bits }' 'if operand.kind = OP_REG { mov operand.bits, bits }'
+    row learnread spell 'sub one, value' ''
+    row learnread spell 'if from != here && from[0] = '"'"'('"'"' {' 'if from != here {'
+    row learnread spell 'if size > MOST_TEXT { mov MOST_TEXT, size }' ''
+    row learnread read_insn 'mov begins(here, "data16 "), yes' 'mov begins(here, "data17 "), yes'
+    row learnread read_jump 'if is_call = 0 { mov 1, to.has_target }' 'mov 1, to.has_target'
+    row learnread read_jump 'if to.has_target = 0 && to.callee != 0 {' 'if to.callee != 0 {'
+    row learnread read_insn 'mov value, operand.added' ''
+    row learnread function_line 'if same = 1 { mov func, to[0] }' 'if same = 1 && to[0] = 0 { mov func, to[0] }'
+    row learnread read_insns 'mov func.high, value' 'mov 0, value'
+    row learnread read_bytes 'cmp 4, pairs' 'cmp 5, pairs'
+    row learnread read_bytes 'cmp 4, group' 'cmp 3, group'
+    row learnread read_line_table 'if insn.line = 0 { mov last, insn.line }' ''
+    row learnread read_sections 'mov begins(name, ".rodata"), yes' 'mov begins(name, ".rodata."), yes'
+    row learnread run_tool 'if status != 0 { mov zero_room(1), said }' 'if status = 99 { mov zero_room(1), said }'
+    row learnread learn_read 'mov joined("gcc -c ", given, " ", learn_gcc_options, " -o '"'"'"), made' 'mov joined("gcc -c ", learn_gcc_options, " ", given, " -o '"'"'"), made'
+    row learnread read_insns 'call bad_objdump("the instructions", line)' 'call print("")'
+    row learnread put_byte 'if place >= to.room {' 'if place > to.room {'
+    row learnread function_line 'if func.defined = 1 {' 'if func.defined != 9 {'
+    row learnread add_range 'if size > MOST_REST { mov MOST_REST, size }' ''
+    row learnread scanned_number 'if digit < 0 {' 'if digit < -1 {'
+
     # jp10 time: starting the program, and what it needs for that
     row time get_map 'if st = -ENOMEM { call no_memory() }' ''
     row time get_map 'if st = BAD_MAP {' 'if st = 99 {'
@@ -1382,6 +1444,11 @@ agree() {
         pkill -KILL -f "^$PWD/$1 "
         return "$same"
     fi
+    if [ "$2" = learnread ]; then
+        JP10_LEARN_SHORT=1 JP10_LEARN_SEEDS=12 JP10_BUILT=1 DTEST_FIRST=1 JP10_PART= \
+            timeout 90 sh self/learntest.sh "$1" > "$3/test.said" 2>&1
+        return $?
+    fi
     case $2 in first:*)
         # The script is what is broken here, and the translator whole
         script=$3/first.sh
@@ -1437,8 +1504,11 @@ check_that_failed() {
     printf '    %s\n' "$line" | cut -c 1-200
 }
 
+# The program that a copy is built of, for TEST
+program_of() { case $1 in learnread) echo learnshow ;; *) echo check ;; esac; }
+
 # (self/ftest.sh gives a file that is not in the translator)
-files="${BROKEN_FILES:-self/check.j10 self/guard.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/samples.j10 self/readmap.j10 self/report.j10 self/time.j10 self/first.sh}"
+files="${BROKEN_FILES:-self/check.j10 self/guard.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/samples.j10 self/readmap.j10 self/report.j10 self/time.j10 self/learnread.j10 self/first.sh}"
 
 if [ "${1:-}" = fit ]; then
     if [ -n "${2:-}" ]; then
@@ -1467,7 +1537,7 @@ if [ "${1:-}" = fit ]; then
                 if (func_of[i] == "send_signal") why = "no copy may have that one broken"
                 else if (test[i] ~ /^first:/) { if (name !~ /^[0-4]$/) why = "self/ytest.sh has no part " name }
                 else if (test[i] ~ /^(152:)?guard:/) { if (!(name in part)) why = "self/jtest.sh has no part " name }
-                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|grid|samples|readmap|report|time)$/ && (getline line < t) < 0) why = "there is no test " t
+                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|grid|samples|readmap|report|time|learnread)$/ && (getline line < t) < 0) why = "there is no test " t
                 if (why != "") ;
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if ((test[i] ~ /^first:/) != (func_of[i] in in_sh)) why = "a test first:PART is for self/first.sh, and no other is"
@@ -1512,18 +1582,19 @@ if [ "${1:-}" = one ]; then
         { print }
         END { for (i = 1; i <= many; i++) if (hits[i] != 1) exit 1 }
     ' "$src" > "$here/${src#self/}" || { printf '%s\n' "BAD ROW  $test, $func: $old"; exit; }
-    tr=$here/check
+    prog=$(program_of "$test")
+    tr=$here/$prog
     case $test in first:*) tr=$top/whole/check ;; esac
-    if [ "${test#first:}" = "$test" ] && ! ./jp10-seed build "$here/check.j10" > "$here/built" 2>&1; then
+    if [ "${test#first:}" = "$test" ] && ! ./jp10-seed build "$here/$prog.j10" > "$here/built" 2>&1; then
         # In one piece: other jobs write to the same file.
         printf '%s\n' "NOT TESTED  $test, $func: $old: the copy does not build
 $(sed 's/^/    /' "$here/built" | head -n 4)"
     elif [ "${test#first:}" != "$test" ] && ! sh -n "$here/first.sh" 2> "$here/built"; then
         printf '%s\n' "NOT TESTED  $test, $func: $old: the copy is no shell script
 $(sed 's/^/    /' "$here/built" | head -n 4)"
-    elif [ "${test#first:}" = "$test" ] && ! grep -q "^file [0-9]* [0-9]* [0-9a-f]* ${src#self/}\$" "$here/check.jplmap"; then
+    elif [ "${test#first:}" = "$test" ] && ! grep -q "^file [0-9]* [0-9]* [0-9a-f]* ${src#self/}\$" "$here/$prog.jplmap"; then
         # What is not in the program was not built, so nobody knows whether it can be.
-        printf '%s\n' "NOT TESTED  $test, $func: $old: check.j10 does not use $src"
+        printf '%s\n' "NOT TESTED  $test, $func: $old: $prog.j10 does not use $src"
     else
         agree "$tr" "$test" "$here"
         same=$?
@@ -1590,6 +1661,9 @@ jobs=$(sh self/jobs.sh) || exit 2
 make -s jp10-seed self/where.j10 tests/tools/noreap tests/tools/stopat tests/tools/ptyrun tests/tools/hashagree || exit 2
 cp self/*.j10 "$top/whole/"
 ./jp10-seed build "$top/whole/check.j10" || exit 2
+if grep -qx learnread "$top/tests"; then
+    sh self/learntest.sh build && ./jp10-seed build "$top/whole/learnshow.j10" || exit 2
+fi
 PATH=$PWD/$top/limit:$PATH
 # with_nothing_broken WHY: says so, with what the test said from its first FAIL, and keeps all of it
 with_nothing_broken() {
@@ -1604,7 +1678,7 @@ with_nothing_broken() {
     exit 1
 }
 for test in $(sort -u "$top/tests"); do
-    agree "$top/whole/check" "$test" "$top/whole"
+    agree "$top/whole/$(program_of "$test")" "$test" "$top/whole"
     same=$?
     if [ -s "$top/whole/stopped" ]; then
         with_nothing_broken "a time limit stopped it with nothing broken: timeout $(head -n 1 "$top/whole/stopped")"

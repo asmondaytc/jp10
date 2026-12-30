@@ -1,0 +1,2856 @@
+######################################################################
+##  learnread.j10: what gcc made of a C file, for jp10 learn
+######################################################################
+# What src/learn_read.c does.  gcc compiles the file to an object file, with
+# the options below; it is never run.  objdump then says five things, read
+# here as text: the functions with their variables and types, where each
+# variable lives over which addresses, the instructions, the constants, and
+# the C line of each address.  Text in a form not expected here ends
+# jp10 learn with a message; nothing is guessed.
+#
+# The paper is docs/papers/learn.md.  self/learntest.sh compares all that is
+# read with what the C one reads.
+library learnread
+use drive
+use files
+use guard
+use heap
+use print
+use scan
+use strbuf
+use strings
+
+const   public LT_VOID = 0             # kinds of types: as in src/learn.h
+        public LT_INT = 1
+        public LT_FLOAT = 2
+        public LT_BOOL = 3
+        public LT_CHAR = 4
+        public LT_POINTER = 5
+        public LT_CONST = 6
+        public LT_STRUCT = 7
+        public LT_ARRAY = 8
+        public LT_TYPEDEF = 9
+        public LT_OTHER = 10
+
+        public OP_NONE = 0             # kinds of operands
+        public OP_REG  = 1
+        public OP_IMM  = 2             # a number
+        public OP_MEM  = 3
+
+        public NO_PLACE = -1           # no register
+        public RIP      = -2           # %rip, only in an address
+        XMM_FIRST   = 16               # xmm0, after the 16 for whole numbers
+
+        TAG_BASE    = 0                # places in tags
+        TAG_POINTER = 1
+        TAG_CONST   = 2
+        TAG_VOLATILE = 3
+        TAG_STRUCT  = 4
+        TAG_ARRAY   = 5
+        TAG_TYPEDEF = 6
+        TAG_UNION   = 7
+        TAG_ENUM    = 8
+        TAG_ROUTINE = 9
+        TAG_MEMBER  = 10
+        TAG_RANGE   = 11               # how many items an array has
+        TAG_FUNCTION = 12
+        TAG_PARAM   = 13
+        TAG_VAR     = 14
+        NTAGS       = 15               # and for every other tag
+
+        AT_NAME     = 0                # places in attributes, in the order they are tried
+        AT_TYPE     = 1
+        AT_SIZE     = 2
+        AT_ENCODING = 3
+        AT_LOW      = 4
+        AT_HIGH     = 5
+        AT_EXTERNAL = 6
+        AT_DECLARED = 7
+        AT_LOCATION = 8
+        AT_MEMBER   = 9
+        AT_LINE     = 10
+        AT_UPPER    = 11
+        NATTRS      = 12
+
+        FOR_TAG     = 0                # which letters word_length counts
+        FOR_REG     = 1
+        FOR_SYMBOL  = 2
+        FOR_WORD    = 3                # all but blanks
+        FOR_SECTION = 4                # all but a colon
+        FOR_FUNCTION = 5               # all but a >
+
+        ANY_WIDTH   = 1000000000       # a number of any length
+        MOST_PART   = 79               # bytes of an operand, of a text and so on:
+        MOST_TEXT   = 159              # what is longer is cut, as in the C one
+        MOST_REST   = 199
+        MOST_NAME   = 23
+        MOST_SYMBOL = 99
+        MOST_BYTES  = 1073741824       # of a section
+        ALL_ONES    = 18446744073709551615
+
+# Short words in the names below: insn is an instruction, op an operand, func a function,
+# param a parameter, var a variable, and nTHINGS how many THINGS there are.
+struct  public LearnMember {
+            name:    *u8
+            offset:  i64
+            type_at: i64               # where its type stands in the debugging information
+            type:    *LearnType
+        }
+        public LearnType {
+            kind:    i64               # LT_
+            at:      i64               # where it stands in the debugging information
+            name:    *u8               # "int", "item" ..., or 0
+            size:    i64               # bytes
+            is_signed: i64
+            target_at: i64             # pointer, const, typedef, array: what to
+            target:  *LearnType
+            members: *LearnMember      # of a struct
+            nmembers: i64
+            count:   i64               # the items of an array, -1 if unknown
+        }
+        public LearnRange {            # where a variable lives over [low, high)
+            low:     u64
+            high:    u64
+            reg:     i64               # or NO_PLACE, when not in a register
+        }
+        public LearnVar {
+            name:    *u8               # or 0
+            type_at: i64
+            type:    *LearnType
+            ranges:  *LearnRange       # none: no place known
+            nranges: i64
+            is_param: i64
+            whole:   i64               # one place for the whole function: whole_reg
+            whole_reg: i64
+            line:    i64               # the C line that declares it
+        }
+        public LearnOp {
+            kind:    i64               # OP_
+            reg:     i64
+            bits:    i64               # of a register: 8, 16, 32, 64, 128, or 0
+            number:  i64               # OP_IMM, as objdump wrote it
+            base:    i64               # OP_MEM: registers, or NO_PLACE
+            index:   i64
+            scale:   i64
+            offset:  i64
+            symbol:  *u8               # OP_MEM and OP_IMM: a name from a relocation, or 0
+            added:   i64               # and the number added to it
+        }
+        public LearnInsn {
+            at:      u64
+            next:    u64
+            name:    *u8               # as objdump wrote it
+            words:   *u8               # the whole instruction, as gcc writes it
+            ops:     *LearnOp          # sources first, the destination last
+            nops:    i64
+            has_target: i64
+            target:  u64               # a jump's address
+            callee:  *u8               # a call's function, or 0
+            added:   i64               # a relocation's number added to its name
+            line:    i64               # its C line, 0 if none
+        }
+        public LearnFunc {
+            name:    *u8
+            type_at: i64               # of the result; 0 for void
+            type:    *LearnType
+            low:     u64               # [low, high): its code
+            high:    u64
+            params:  *LearnVar
+            nparams: i64
+            vars:    *LearnVar         # those declared inside
+            nvars:   i64
+            insns:   *LearnInsn
+            ninsns:  i64
+            external: i64
+            defined: i64               # it has code in this file
+        }
+        public LearnSection {          # constants, as objdump -s gives them
+            name:    *u8
+            bytes:   *u8
+            size:    i64
+            room:    i64
+        }
+        public LearnFile {
+            path:    reads *u8
+            base:    *u8               # its name without the folder and .c
+            lines:   **u8              # lines[0] is line 1
+            nlines:  i64
+            funcs:   *LearnFunc
+            nfuncs:  i64
+            types:   **LearnType
+            ntypes:  i64
+            sections: *LearnSection
+            nsections: i64
+        }
+        Lines { rows: **u8, count: i64 }
+        Entry {                        # one of the debugging information
+            at:      i64
+            depth:   i64
+            tag:     i64               # TAG_
+            name:    *u8
+            type_at: i64
+            size:    i64
+            encoding: i64              # DW_ATE
+            has_low: i64
+            low:     u64
+            high:    u64               # a size, from low
+            has_high: i64
+            external: i64
+            declared: i64
+            location: *u8
+            member_at: i64
+            upper:   i64
+            has_upper: i64
+            line:    i64
+        }
+        PlaceList { at: i64, ranges: *LearnRange, count: i64 }
+
+data    number_end : reads *u8 = 0     # where the last number stopped
+        number_minus : i64 = 0
+        too_big : i64 = 0
+        entries : *Entry = 0
+        nentries : i64 = 0
+        lists   : *PlaceList = 0
+        nlists  : i64 = 0
+        folder  : reads *u8 = 0
+        object  : *u8 = 0              # the object file
+        tool_status : i64 = 0
+
+        # rax ... as gcc names them, in the order of src/jp10.h
+        by_size8  : reads *u8[8] = { "al", "bl", "cl", "dl", "sil", "dil", "bpl", "spl" }
+        by_size16 : reads *u8[8] = { "ax", "bx", "cx", "dx", "si", "di", "bp", "sp" }
+        by_size32 : reads *u8[8] = { "eax", "ebx", "ecx", "edx", "esi", "edi", "ebp", "esp" }
+        by_size64 : reads *u8[8] = { "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp" }
+        # DWARF's numbers: 0 rax, 1 rdx, 2 rcx, 3 rbx, rsi, rdi, rbp, rsp, r8 ...
+        by_dwarf  : i64[16] = { 0, 3, 2, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 }
+
+        tags : reads *u8[NTAGS] = {
+            "DW_TAG_base_type", "DW_TAG_pointer_type", "DW_TAG_const_type", "DW_TAG_volatile_type",
+            "DW_TAG_structure_type", "DW_TAG_array_type", "DW_TAG_typedef", "DW_TAG_union_type",
+            "DW_TAG_enumeration_type", "DW_TAG_subroutine_type", "DW_TAG_member",
+            "DW_TAG_subrange_type", "DW_TAG_subprogram", "DW_TAG_formal_parameter", "DW_TAG_variable" }
+        attributes : reads *u8[NATTRS] = {
+            "DW_AT_name ", "DW_AT_type ", "DW_AT_byte_size ", "DW_AT_encoding ", "DW_AT_low_pc ",
+            "DW_AT_high_pc ", "DW_AT_external ", "DW_AT_declaration ", "DW_AT_location ",
+            "DW_AT_data_member_location", "DW_AT_decl_line ", "DW_AT_upper_bound " }
+        heading : reads *u8[3] = { "Contents", "of", "section" }
+        # objdump leaves out the letter for the size when a register says it; gcc never does
+        sized_names : reads *u8[25] = {
+            "mov", "add", "sub", "and", "or", "xor", "cmp", "test", "inc", "dec", "neg", "not", "shl",
+            "shr", "sar", "sal", "rol", "ror", "imul", "idiv", "div", "mul", "lea", "push", "pop" }
+
+text    public learn_gcc_options = "-Og -g -fno-jump-tables -fcf-protection=none -fno-stack-protector -fno-if-conversion -fno-if-conversion2 -fno-optimize-sibling-calls -mno-red-zone -ffixed-r11 -ffixed-xmm15 -fno-pie -fno-builtin -fno-inline -fno-shrink-wrap -fno-stack-clash-protection -U_FORTIFY_SOURCE"
+        empty = ""
+
+functions
+    # Reads what gcc makes of the C file at path.  work is a folder for what gcc
+    # and objdump write; options go to gcc, before learn's own, and may be 0.
+    public learn_read(rdi path: reads *u8, rsi work: reads *u8, rdx options: reads *u8)
+        returns rax file0: *LearnFile
+        changes rcx, rdx, rsi, rdi, r8-r11, folder, object, tool_status, entries, nentries, number_end
+        changes number_minus, too_big, lists, nlists
+        uses    page, alone, refused, at_start, tags, attributes, by_dwarf, by_size8, by_size16
+        uses    by_size32, by_size64, sized_names, heading
+        asks    fork, getpid, getppid, rt_sigaction, rt_sigprocmask, setpgid, wait4, execve
+    public learn_type(rdi file0: reads *LearnFile, rsi at: i64)
+        returns rax type: *LearnType   # or 0
+        changes rcx, rdx
+    # Without the typedefs in front
+    public learn_strip(rdi type: *LearnType)
+        returns rax bare: *LearnType
+        changes rcx
+
+    # ---- letters and numbers
+    value_of_hex(rdi letter: u8)          # 0 to 15, or -1
+        returns rax value: i64
+    skip_blanks(rdi chars: reads *u8)
+        returns rax rest: reads *u8
+        changes rcx
+    # The digits as C's strtoul reads them, of width bytes at most: blanks, a sign, and 0x
+    # or 0 for base 0.  number_end is s when there is none.
+    magnitude(rdi chars: reads *u8, rsi base: i64, rdx width: i64)
+        returns rax value: u64
+        changes rcx, rdx, rsi, rdi, r8-r10, number_end, number_minus, too_big
+    unsigned_number(rdi chars: reads *u8, rsi base: i64, rdx width: i64)
+        returns rax value: u64
+        changes rcx, rdx, rsi, rdi, r8-r10, number_end, number_minus, too_big
+    # A number of base 16 as C's sscanf reads it: 0x with nothing after it is none
+    scanned_number(rdi chars: reads *u8, rsi width: i64)
+        returns rax value: u64
+        changes rcx, rdx, rsi, rdi, r8-r10, number_end, number_minus, too_big
+    signed_number(rdi chars: reads *u8, rsi base: i64)
+        returns rax value: i64
+        changes rcx, rdx, rsi, rdi, r8-r10, number_end, number_minus, too_big, r11
+
+    # ---- texts
+    # Where pattern first stands in s, or 0
+    find_words(rdi chars: reads *u8, rsi pattern: reads *u8)
+        returns rax place: reads *u8
+        changes rcx, rdx, r8, r9
+    find_letter(rdi chars: reads *u8, rsi letter: u8)
+        returns rax place: reads *u8
+        changes rcx
+    find_last(rdi chars: reads *u8, rsi letter: u8)
+        returns rax place: reads *u8
+        changes rcx, rdx
+    word_length(rdi chars: reads *u8, rsi which: i64, rdx most: i64)
+        returns rax length: i64
+        changes rcx, r8
+    # length bytes of s, as a text of its own
+    piece(rdi chars: reads *u8, rsi length: i64)
+        returns rax made: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # Room for one item more, all 0, after count items of size bytes
+    one_more(rdi items: *u8, rsi count: i64, rdx size: i64)
+        returns rax grown: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    split_lines(rdi whole: *u8, rsi into: *Lines)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    brace_only(rdi file0: reads *LearnFile, rsi line: i64)
+        returns rax yes: i64           # a line with only a brace, or empty, or none
+        changes rcx, rdx
+    bad_objdump(rdi what: reads *u8, rsi line: reads *u8)
+        returns never
+
+    # ---- the debugging information
+    # The register that is all of a location, "(DW_OP_reg5 (rdi))"
+    location_reg(rdi place: reads *u8)
+        returns rax reg: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    by_dwarf
+    attribute_value(rdi line: reads *u8)
+        returns rax value: reads *u8
+        changes rcx, rsi, rdi
+    attribute_name(rdi value: reads *u8)
+        returns rax name: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    which_tag(rdi chars: reads *u8)
+        returns rax tag: i64
+        uses    tags
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # Which attribute a line has, from its first DW_AT_ on: the first of them that it has
+    which_attribute(rdi first: reads *u8)
+        returns rax found: i64
+        uses    attributes
+        changes rcx, rdx, rsi, rdi, r8-r11
+    new_entry(rdi line: reads *u8)     # a line " <1><2f>: Abbrev Number: 3 (DW_TAG_...)"
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes entries, nentries, number_end, number_minus, too_big
+        uses    tags
+    fill_entry(rdi entry: *Entry, rsi line: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes number_end, number_minus, too_big
+        uses    attributes
+    read_entries(rdi from: reads *Lines)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes entries, nentries, number_end, number_minus, too_big
+        uses    tags, attributes
+    # A range and a register, "LOW HIGH (WHERE)", for the last list.  0: not one
+    add_range(rdi line: reads *u8)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes number_end, number_minus, too_big
+        uses    lists, nlists, by_dwarf
+    read_places(rdi from: reads *Lines)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes lists, nlists, number_end, number_minus, too_big
+        uses    by_dwarf
+    kind_of(rdi entry: reads *Entry)
+        returns rax kind: i64          # LT_, or -1 when it is no type
+        changes rcx
+    add_members(rdi type: *LearnType, rsi place: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    entries, nentries
+    build_types(rdi file0: *LearnFile)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    entries, nentries
+    fill_var(rdi var: *LearnVar, rsi entry: reads *Entry, rdx file0: reads *LearnFile)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes number_end, number_minus, too_big
+        uses    lists, nlists, by_dwarf
+    build_function(rdi file0: *LearnFile, rsi place: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes number_end, number_minus, too_big
+        uses    lists, nlists, entries, nentries, by_dwarf
+
+    # ---- the instructions
+    # A register by gcc's name, and how many bits of it.  Without one *bits stays.
+    reg_named(rdi name: reads *u8, rsi bits: *i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    by_size8, by_size16, by_size32, by_size64
+    # One operand; its kind is OP_NONE when it is not one this reads
+    read_operand(rdi chars: reads *u8, rsi operand: *LearnOp)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes number_end, number_minus, too_big
+        uses    by_size8, by_size16, by_size32, by_size64
+    read_indirect(rdi chars: reads *u8, rsi operand: *LearnOp)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    by_size8, by_size16, by_size32, by_size64
+    # At the commas outside parentheses.  How many parts, or -1 for more than 3
+    split_operands(rdi chars: reads *u8, rsi parts: *u8)
+        returns rax i64
+        changes rcx, rdx, rdi, r8-r11
+    size_letter(rdi bits: i64)
+        returns rax letter: u8
+    needs_size(rdi name: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8
+        uses    sized_names
+    # As gcc spells it, for the comments: "movzbl (%rdi), %eax"
+    spell(rdi insn: *LearnInsn, rsi parts: *u8, rdx total: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes number_end, number_minus, too_big
+        uses    sized_names
+    read_relocation(rdi insn: *LearnInsn, rsi after: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes number_end, number_minus, too_big
+    read_jump(rdi insn: *LearnInsn, rsi rest: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes number_end, number_minus, too_big
+    read_insn(rdi insn: *LearnInsn, rsi body: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes number_end, number_minus, too_big
+        uses    by_size8, by_size16, by_size32, by_size64, sized_names
+    # The function whose code begins at a line "0000 <name>:", 0 for one that is not
+    # here, or -1 for another line
+    function_line(rdi file0: reads *LearnFile, rsi line: reads *u8, rdx which: **LearnFunc)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes number_end, number_minus, too_big
+    read_insns(rdi file0: *LearnFile, rsi from: reads *Lines)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes number_end, number_minus, too_big
+        uses    by_size8, by_size16, by_size32, by_size64, sized_names
+
+    # ---- the constants and the lines
+    put_byte(rdi section: *LearnSection, rsi at: i64, rdx value: u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    read_bytes(rdi section: *LearnSection, rsi line: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes number_end, number_minus, too_big
+    # What stands after "Contents of section", or 0.  As sscanf: any blanks between the words
+    section_name(rdi line: reads *u8)
+        returns rax name: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    heading
+    read_sections(rdi file0: *LearnFile, rsi from: reads *Lines)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes number_end, number_minus, too_big
+        uses    heading
+    set_line(rdi file0: *LearnFile, rsi at: u64, rdx line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    read_line_table(rdi file0: *LearnFile, rsi from: reads *Lines)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes number_end, number_minus, too_big
+
+    # ---- gcc and objdump
+    # Runs a command in the shell.  What it writes, both ways, or "" when there is none
+    run_tool(rdi command: reads *u8, rsi tool: reads *u8)
+        returns rax said: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11, tool_status
+        uses    folder, page, alone, refused, at_start
+        asks    fork, getpid, getppid, rt_sigaction, rt_sigprocmask, setpgid, wait4, execve
+    objdump(rdi how: reads *u8, rsi into: *Lines)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, tool_status
+        uses    object, folder, page, alone, refused, at_start
+        asks    fork, getpid, getppid, rt_sigaction, rt_sigprocmask, setpgid, wait4, execve
+
+code
+# ---------------------------------------------------------------------
+# Letters and numbers
+# ---------------------------------------------------------------------
+
+function value_of_hex {
+    mov -1, value
+    if letter >= '0' && letter <= '9' {
+        mov letter, value
+        sub '0', value
+    } else if letter >= 'a' && letter <= 'f' {
+        mov letter, value
+        sub 'a' - 10, value
+    } else if letter >= 'A' && letter <= 'F' {
+        mov letter, value
+        sub 'A' - 10, value
+    }
+}
+
+function skip_blanks {
+    regs  rcx letter : u8
+
+    mov chars, rest
+    loop {
+        mov rest[0], letter
+        if letter != ' ' && (letter < 9 || letter > 13) { break }
+        add 1, rest
+    }
+}
+
+function magnitude {
+    regs  rcx letter : u8
+          rcx digit  : i64
+          r8  limit  : u64
+          r9  left   : i64
+          r10 begun  : i64
+          rax second : i64
+
+    mov chars, number_end
+    mov 0, number_minus
+    mov 0, too_big
+    mov width, left
+    loop {
+        mov chars[0], letter
+        if letter != ' ' && (letter < 9 || letter > 13) { break }
+        add 1, chars
+    }
+    if letter = '-' || letter = '+' {
+        if letter = '-' { mov 1, number_minus }
+        add 1, chars
+        dec left
+    }
+    if base = 0 || base = 16 {
+        mov 0, begun
+        if chars[0] = '0' && left > 2 {
+            if chars[1] = 'x' || chars[1] = 'X' {
+                preserve rdi {
+                    mov chars[2], letter
+                    mov value_of_hex(letter), second
+                }
+                if second >= 0 { mov 1, begun }
+            }
+        }
+        if begun = 1 {
+            add 2, chars
+            sub 2, left
+            mov 16, base
+        } else if base = 0 {
+            mov 10, base
+            if chars[0] = '0' { mov 8, base }
+        }
+    }
+    # Above limit, one digit more is too much
+    mov ALL_ONES / 16, limit
+    if base = 10 { mov ALL_ONES / 10, limit }
+    if base = 8 { mov ALL_ONES / 8, limit }
+    mov 0, begun
+    mov 0, value
+    loop {
+        if left <= 0 { break }
+        mov chars[0], letter
+        if letter >= '0' && letter <= '9' {
+            sub '0', letter
+        } else if letter >= 'a' && letter <= 'f' {
+            sub 'a' - 10, letter
+        } else if letter >= 'A' && letter <= 'F' {
+            sub 'A' - 10, letter
+        } else {
+            break
+        }
+        mov letter, digit
+        if digit >= base { break }
+        if value > limit { mov 1, too_big }
+        imul base as u64, value
+        add digit as u64, value
+        if value < digit as u64 { mov 1, too_big }
+        mov 1, begun
+        add 1, chars
+        dec left
+    }
+    if begun = 1 { mov chars, number_end }
+}
+
+function unsigned_number {
+    mov magnitude(chars, base, width), value
+    if too_big = 1 {
+        mov ALL_ONES, value
+    } else if number_minus = 1 {
+        neg value
+    }
+}
+
+function scanned_number {
+    regs  rbx from   : reads *u8
+          r12 most   : i64
+          rax digits : reads *u8
+          rdi letter : u8
+          rax digit  : i64
+
+    preserve rbx, r12 {
+        mov chars, from
+        mov width, most
+        mov skip_blanks(from), digits
+        if digits[0] = '-' || digits[0] = '+' { add 1, digits }
+        if digits[0] = '0' && (digits[1] = 'x' || digits[1] = 'X') {
+            mov digits[2], letter
+            mov value_of_hex(letter), digit
+            if digit < 0 {
+                mov from, number_end
+                mov 0, value
+                return
+            }
+        }
+        mov unsigned_number(from, 16, most), value
+    }
+}
+
+function signed_number {
+    regs  rax size : u64
+
+    mov magnitude(chars, base, ANY_WIDTH), size
+    if number_minus = 1 {
+        if too_big = 1 || size > 9223372036854775808 { mov 9223372036854775808, size }
+        neg size
+    } else if too_big = 1 || size > 9223372036854775807 {
+        mov 9223372036854775807, size
+    }
+    mov size as i64, value
+}
+
+# ---------------------------------------------------------------------
+# Texts
+# ---------------------------------------------------------------------
+
+function find_words {
+    regs  rcx letter : u8
+          rdx i      : i64
+          r8  first  : u8
+          r9  other  : u8
+
+    mov pattern[0], first
+    mov chars, place
+    loop {
+        mov place[0], letter
+        if letter = first {
+            mov 0, i
+            loop {
+                mov pattern[i], other
+                if other = 0 { return }
+                cmp place[i], other
+                jne break
+                inc i
+            }
+        }
+        if letter = 0 { break }
+        add 1, place
+    }
+    mov 0, place
+}
+
+function find_letter {
+    regs  rcx here : u8
+
+    mov chars, place
+    loop {
+        mov place[0], here
+        if here = letter { return }
+        if here = 0 { break }
+        add 1, place
+    }
+    mov 0, place
+}
+
+function find_last {
+    regs  rcx here : u8
+          rdx at   : reads *u8
+
+    mov 0, place
+    mov chars, at
+    loop {
+        mov at[0], here
+        if here = 0 { break }
+        if here = letter { mov at, place }
+        add 1, at
+    }
+}
+
+function word_length {
+    regs  rcx letter : u8
+          r8  good   : i64
+
+    mov 0, length
+    loop {
+        if length >= most { break }
+        mov chars[length], letter
+        if letter = 0 { break }
+        mov 0, good
+        if which >= FOR_WORD {
+            mov 1, good
+            if which = FOR_WORD && (letter = ' ' || (letter >= 9 && letter <= 13)) { mov 0, good }
+            if which = FOR_SECTION && letter = ':' { mov 0, good }
+            if which = FOR_FUNCTION && letter = '>' { mov 0, good }
+        } else {
+            if letter >= 'a' && letter <= 'z' { mov 1, good }
+            if which != FOR_REG && letter >= 'A' && letter <= 'Z' { mov 1, good }
+            if which != FOR_TAG && letter >= '0' && letter <= '9' { mov 1, good }
+            if which != FOR_REG && letter = '_' { mov 1, good }
+            if which = FOR_SYMBOL && letter = '.' { mov 1, good }
+        }
+        if good = 0 { break }
+        inc length
+    }
+}
+
+function piece {
+    regs  rbx from  : reads *u8
+          r12 size  : i64
+          rdi room  : i64
+          rcx i     : i64
+          rdx letter : u8
+
+    preserve rbx, r12 {
+        mov chars, from
+        mov length, size
+        mov size, room
+        inc room
+        mov heap_alloc(room), made
+        if made = 0 { call out_of_memory() }
+        mov 0, i
+        loop {
+            cmp size, i
+            jge break
+            mov from[i], letter
+            mov letter, made[i]
+            inc i
+        }
+        mov 0, made[size]
+    }
+}
+
+function one_more {
+    regs  rbx number     : i64
+          r12 each  : i64
+          rcx i     : i64
+          rdx last  : i64
+          rdi first : i64              # bytes, for the first items
+          rsi total : i64
+
+    preserve rbx, r12 {
+        mov count, number
+        mov size, each
+        if number = 0 {
+            mov each, first
+            shl 3, first
+            mov heap_alloc(first), grown
+        } else {
+            mov number, last
+            dec last
+            and number, last
+            if number >= 8 && last = 0 {    # 8, 16, 32: all the room is taken
+                mov each, total
+                imul number, total
+                shl 1, total
+                mov heap_resize(items, total), grown
+            } else {
+                mov items, grown
+            }
+        }
+        if grown = 0 { call out_of_memory() }
+        mov number, i
+        imul each, i
+        mov i, last
+        add each, last
+        loop {
+            mov 0, grown[i]
+            inc i
+            cmp last, i
+        } jl
+    }
+}
+
+function split_lines {
+    regs  rbx here   : *u8
+          r12 lines  : *Lines
+          r13 count  : i64
+          rcx letter : u8
+          rax grown  : *u8
+          rdi items  : *u8
+          rax all    : **u8
+
+    preserve rbx, r12, r13 {
+        mov whole, here
+        mov into, lines
+        mov 0, count
+        mov 0, lines.rows
+        loop {
+            cmp 0, here[0]
+            je break
+            mov lines.rows as *u8, items
+            mov one_more(items, count, 8), grown
+            mov grown as **u8, all
+            mov all, lines.rows
+            mov here, all[count]
+            inc count
+            loop {
+                mov here[0], letter
+                if letter = 0 || letter = '\n' { break }
+                add 1, here
+            }
+            if letter = 0 { break }
+            mov 0, here[0]
+            add 1, here
+        }
+        mov count, lines.count
+    }
+}
+
+function brace_only {
+    regs  rcx chars  : reads *u8
+          rcx lines  : **u8
+          rdx letter : u8
+
+    mov 1, yes
+    if line < 1 || line > file0.nlines { return }
+    mov file0.lines, lines
+    mov lines[line - 1], chars
+    loop {
+        mov chars[0], letter
+        if letter = 0 { return }
+        add 1, chars
+        if letter != ' ' && letter != '\t' && letter != '{' && letter != '}' && letter != '\r' { break }
+    }
+    mov 0, yes
+}
+
+function bad_objdump {
+    call eprint("jp10: error: jp10 learn: objdump wrote something it does not expect, in ", what, ":\n        ", line, "\n        This objdump is not one jp10 learn knows (it was made with binutils 2.47).\n")
+    call leave(1)
+}
+
+# ---------------------------------------------------------------------
+# The debugging information
+# ---------------------------------------------------------------------
+
+function location_reg {
+    regs  rbx where : reads *u8
+          r12 name  : reads *u8        # "DW_OP_reg5 ..."
+          rax found : reads *u8
+          rax yes   : i64
+          rax count : i32
+          rcx at    : i64
+
+    preserve rbx, r12 {
+        mov place, where
+        mov find_words(where, "DW_OP_reg"), found
+        if found = 0 {
+            mov NO_PLACE, reg
+            return
+        }
+        mov found, name
+        mov begins(name, "DW_OP_regx"), yes
+        if yes = 1 {
+            mov NO_PLACE, reg
+            return
+        }
+        # Only a plain register: not one among others, and not a value
+        mov find_words(where, "DW_OP_stack_value"), found
+        if found != 0 {
+            mov NO_PLACE, reg
+            return
+        }
+        mov find_words(where, "DW_OP_piece"), found
+        if found != 0 {
+            mov NO_PLACE, reg
+            return
+        }
+        mov find_words(where, "DW_OP_entry_value"), found
+        if found != 0 {
+            mov NO_PLACE, reg
+            return
+        }
+        add 9, name
+        mov number_of(name), count
+        mov count, at
+        mov NO_PLACE, reg
+        if at >= 0 && at <= 15 {
+            mov by_dwarf[at], reg
+        } else if at >= 17 && at <= 32 {
+            mov at, reg
+            sub 17 - XMM_FIRST, reg
+        }
+    }
+}
+
+function attribute_value {
+    regs  rcx letter : u8
+
+    mov find_letter(line, ':'), value
+    if value = 0 {
+        lea empty, value
+        return
+    }
+    loop {
+        add 1, value
+        mov value[0], letter
+        cmp ' ', letter
+    } je
+}
+
+# "(indirect string, offset: 0x158): long int", or "fib"
+function attribute_name {
+    regs  rbx from  : reads *u8
+          rax found : reads *u8
+          rax size  : i64
+
+    preserve rbx {
+        mov value, from
+        if from[0] = '(' {
+            mov find_words(from, "): "), found
+            if found != 0 {
+                add 3, found
+                mov found, from
+            }
+        }
+        mov str_length(from), size
+        mov piece(from, size), name
+    }
+}
+
+function which_tag {
+    regs  rbx name : *u8
+          r12 i    : i64
+          rax size : i64
+          rax made : *u8
+          rax same : i64
+          rsi its  : reads *u8
+          rcx from : reads *u8
+
+    preserve rbx, r12 {
+        mov chars, from
+        preserve rdi { mov word_length(from, FOR_TAG, 47), size }
+        mov piece(chars, size), made
+        mov made, name
+        mov 0, i
+        loop {
+            mov tags[i], its
+            mov eq(name, its), same
+            cmp 1, same
+            je break
+            inc i
+            cmp NTAGS, i
+        } jl
+        mov i, tag
+    }
+}
+
+function which_attribute {
+    regs  rbx here : reads *u8
+          r12 i    : i64
+          r13 least : i64
+          rax yes  : i64
+          rax next : reads *u8
+          rsi its  : reads *u8
+          rdi after : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov first, here
+        mov NATTRS, least
+        loop {
+            mov 0, i
+            loop {
+                cmp least, i
+                jge break
+                mov attributes[i], its
+                mov begins(here, its), yes
+                if yes = 1 {
+                    mov i, least
+                    break
+                }
+                inc i
+            }
+            lea here[1], after
+            mov find_words(after, "DW_AT_"), next
+            if next = 0 { break }
+            mov next, here
+        }
+        mov least, found
+    }
+}
+
+function new_entry {
+    regs  rbx here   : reads *u8
+          r12 depth  : i64
+          r13 at     : u64
+          r14 entry  : *Entry
+          rax rest   : reads *u8
+          rax number : i64
+          rax found  : reads *u8
+          rax tag    : i64
+          rax grown  : *u8
+          rax place  : u64
+          rdi items  : *u8
+          r14 first  : reads *u8
+          rsi count  : i64
+
+    preserve rbx, r12, r13, r14 {
+        mov line, here
+        mov skip_blanks(line), rest
+        if rest[0] != '<' { return 0 }
+        add 1, rest
+        mov rest, first
+        mov signed_number(first, 10), number
+        if number_end = first { return 0 }
+        shl 32, number                 # C keeps it in an int
+        sar 32, number
+        mov number, depth
+        mov number_end, rest
+        if rest[0] != '>' || rest[1] != '<' { return 0 }
+        add 2, rest
+        mov rest, first
+        mov scanned_number(first, ANY_WIDTH), place
+        if number_end = first { return 0 }
+        mov place, at
+        mov find_words(here, "(DW_TAG_"), found
+        if found = 0 { return 1 }      # Abbrev Number: 0, the end of children
+        add 1, found
+        mov found, here
+        mov entries as *u8, items
+        mov nentries, count
+        mov one_more(items, count, sizeof(Entry)), grown
+        mov grown as *Entry, entry
+        mov entry, entries
+        mov nentries, count
+        lea entry[count], entry
+        inc nentries
+        mov at as i64, entry.at
+        mov depth, entry.depth
+        mov which_tag(here), tag
+        mov tag, entry.tag
+        return 1
+    }
+}
+
+function fill_entry {
+    regs  rbx to     : *Entry
+          r12 value  : reads *u8
+          r13 which  : i64
+          rax found  : i64
+          rax its    : reads *u8
+          rax name   : *u8
+          rax number : i64
+          rax whole  : u64
+          rax short  : i32
+          rax size   : i64
+
+    preserve rbx, r12, r13 {
+        mov entry, to
+        mov line, value
+        mov which_attribute(line), found
+        mov found, which
+        if which = NATTRS { return }
+        mov attribute_value(value), its
+        mov its, value
+        if which = AT_NAME {
+            mov attribute_name(value), name
+            mov name, to.name
+        } else if which = AT_TYPE {
+            mov 0, to.type_at
+            mov find_words(value, "<0x"), its
+            if its != 0 {
+                add 3, its
+                mov its, value
+                mov signed_number(value, 16), number
+                mov number, to.type_at
+            }
+        } else if which = AT_SIZE {
+            mov signed_number(value, 0), number
+            mov number, to.size
+        } else if which = AT_ENCODING {
+            mov number_of(value), short
+            mov short, number
+            mov number, to.encoding
+        } else if which = AT_LOW {
+            mov 1, to.has_low
+            mov unsigned_number(value, 16, ANY_WIDTH), whole
+            mov whole, to.low
+        } else if which = AT_HIGH {
+            mov unsigned_number(value, 16, ANY_WIDTH), whole
+            mov whole, to.high
+            mov 1, to.has_high
+        } else if which = AT_EXTERNAL {
+            mov 1, to.external
+        } else if which = AT_DECLARED {
+            mov 1, to.declared
+        } else if which = AT_LOCATION {
+            mov str_length(value), size
+            mov piece(value, size), name
+            mov name, to.location
+        } else if which = AT_MEMBER {
+            mov signed_number(value, 0), number
+            mov number, to.member_at
+        } else if which = AT_LINE {
+            mov number_of(value), short
+            mov short, number
+            mov number, to.line
+        } else {
+            mov signed_number(value, 0), number
+            mov number, to.upper
+            mov 1, to.has_upper
+        }
+    }
+}
+
+function read_entries {
+    regs  rbx all   : reads *Lines
+          r12 i     : i64
+          r13 line  : reads *u8
+          rax lines : **u8
+          rax yes   : i64
+          rax first : reads *u8
+          rcx count : i64
+          rdi entry : *Entry
+          rsi words : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov from, all
+        mov 0, entries
+        mov 0, nentries
+        mov 0, i
+        loop {
+            cmp all.count, i
+            jge break
+            mov all.rows, lines
+            mov lines[i], line
+            inc i
+            mov new_entry(line), yes
+            if yes = 1 || nentries = 0 { continue }
+            mov find_words(line, "DW_AT_"), first
+            if first = 0 { continue }
+            mov first, words
+            mov entries, entry
+            mov nentries, count
+            dec count
+            lea entry[count], entry
+            call fill_entry(entry, words)
+        }
+    }
+}
+
+# The location lists, as objdump writes them for DWARF 5:
+#
+#     00000014 v000000000000000 v000000000000000 views at 0000000c for:
+#              0000000000000000 0000000000000011 (DW_OP_reg5 (rdi))
+#     0000002b <End of list>
+#
+# A list starts at the offset of its first entry and runs to <End of list>.  The
+# "location view pair" lines before them are skipped.  For DWARF 4 the range is on
+# the line of the offset.
+function add_range {
+    regs  rbx here  : reads *u8
+          r12 low   : u64
+          r13 high  : u64
+          r14 list  : *PlaceList
+          r14 range : *LearnRange
+          rax value : u64
+          rax rest  : reads *u8
+          rax size  : i64
+          rax where : *u8
+          rax reg   : i64
+          rax grown : *u8
+          rdi first : reads *u8
+          rdi items : *u8
+          rsi count : i64
+          rcx one   : *LearnRange
+
+    preserve rbx, r12, r13, r14 {
+        mov line, here
+        mov scanned_number(here, 16), value
+        if number_end = here { return 0 }
+        mov value, low
+        mov number_end, here
+        mov scanned_number(here, 16), value
+        if number_end = here { return 0 }
+        mov value, high
+        mov number_end, first
+        mov skip_blanks(first), rest
+        if rest[0] != '(' || rest[1] = 0 { return 0 }
+        add 1, rest
+        mov rest, here
+        mov str_length(here), size
+        if size > MOST_REST { mov MOST_REST, size }
+        mov piece(here, size), where
+        mov where, here
+        mov lists, list
+        mov nlists, count
+        dec count
+        lea list[count], list
+        mov list.ranges as *u8, items
+        mov list.count, count
+        mov one_more(items, count, sizeof(LearnRange)), grown
+        mov grown as *LearnRange, one
+        mov one, list.ranges
+        mov list.count, count
+        lea one[count], one
+        inc list.count
+        mov low, one.low
+        mov high, one.high
+        mov one, range
+        mov location_reg(here), reg
+        mov reg, range.reg
+        return 1
+    }
+}
+
+function read_places {
+    regs  rbx all    : reads *Lines
+          r12 i      : i64
+          r13 line   : reads *u8
+          r14 open   : i64
+          r15 at     : u64
+          rax lines  : **u8
+          rax found  : reads *u8
+          rax value  : u64
+          rax digit  : i64
+          rax size   : i64
+          rax grown  : *u8
+          rdi letter : u8
+          rdi items  : *u8
+          rdi rest   : reads *u8
+          rsi count  : i64
+          rcx list   : *PlaceList
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov from, all
+        mov 0, lists
+        mov 0, nlists
+        mov 0, i
+        mov 0, open
+        loop {
+            cmp all.count, i
+            jge break
+            mov all.rows, lines
+            mov lines[i], line
+            inc i
+            mov find_words(line, "location view pair"), found
+            if found != 0 { continue }
+            # Does an offset of 8 digits begin it?
+            mov scanned_number(line, 8), value
+            mov value, at
+            mov -1, digit
+            if number_end != line {
+                mov str_length(line), size
+                if size > 12 {
+                    mov line[4], letter
+                    mov value_of_hex(letter), digit
+                    if line[12] != ' ' { mov -1, digit }
+                } else {
+                    mov -1, digit
+                }
+            }
+            if digit < 0 {
+                if open = 1 { call add_range(line) }
+                continue
+            }
+            mov find_words(line, "<End of list>"), found
+            if found != 0 {
+                mov 0, open
+                continue
+            }
+            if open = 0 {
+                mov lists as *u8, items
+                mov nlists, count
+                mov one_more(items, count, sizeof(PlaceList)), grown
+                mov grown as *PlaceList, list
+                mov list, lists
+                mov nlists, count
+                lea list[count], list
+                mov at as i64, list.at
+                inc nlists
+                mov 1, open
+            }
+            lea line[12], rest
+            call add_range(rest)
+        }
+    }
+}
+
+function learn_type {
+    regs  rcx i     : i64
+          rdx types : **LearnType
+
+    mov file0.types, types
+    mov 0, i
+    loop {
+        cmp file0.ntypes, i
+        jge break
+        mov types[i], type
+        if type.at = at { return }
+        inc i
+    }
+    mov 0, type
+}
+
+function learn_strip {
+    regs  rcx left : i64               # a typedef of itself is no type
+
+    mov type, bare
+    mov 10000, left
+    loop {
+        if bare = 0 { return }
+        if bare.kind != LT_TYPEDEF { return }
+        mov bare.target, bare
+        dec left
+    } jnz
+    mov 0, bare
+}
+
+function kind_of {
+    regs  rcx tag  : i64
+          rcx what : i64
+
+    mov entry.tag, tag
+    if tag = TAG_BASE {
+        # 2 boolean, 4 float, 5 signed, 6 signed char, 7 unsigned, 8 unsigned char
+        mov entry.encoding, what
+        mov LT_OTHER, kind
+        if what = 2 { mov LT_BOOL, kind }
+        if what = 4 { mov LT_FLOAT, kind }
+        if what = 5 || what = 7 { mov LT_INT, kind }
+        if what = 6 || what = 8 { mov LT_CHAR, kind }
+        return
+    }
+    mov -1, kind
+    if tag = TAG_POINTER { mov LT_POINTER, kind }
+    if tag = TAG_CONST { mov LT_CONST, kind }
+    if tag = TAG_STRUCT { mov LT_STRUCT, kind }
+    if tag = TAG_ARRAY { mov LT_ARRAY, kind }
+    if tag = TAG_TYPEDEF { mov LT_TYPEDEF, kind }
+    if tag = TAG_VOLATILE || tag = TAG_UNION || tag = TAG_ENUM || tag = TAG_ROUTINE { mov LT_OTHER, kind }
+}
+
+# The members of a struct, or how many items an array has: the entries one step below
+function add_members {
+    regs  rbx to     : *LearnType
+          r12 i      : i64
+          r13 depth  : i64
+          r14 entry  : *Entry
+          rcx member : *LearnMember
+          rax grown  : *u8
+          rax value  : i64
+          rax name   : *u8
+          rdi items  : *u8
+          rsi count  : i64
+
+    preserve rbx, r12, r13, r14 {
+        mov type, to
+        mov place, i
+        mov entries, entry
+        lea entry[i], entry
+        mov entry.depth, depth
+        loop {
+            inc i
+            cmp nentries, i
+            jge break
+            add sizeof(Entry), entry
+            if entry.depth <= depth { break }
+            mov entry.depth, value
+            dec value
+            if value != depth { continue }
+            if to.kind = LT_STRUCT && entry.tag = TAG_MEMBER {
+                mov to.members as *u8, items
+                mov to.nmembers, count
+                mov one_more(items, count, sizeof(LearnMember)), grown
+                mov grown as *LearnMember, member
+                mov member, to.members
+                mov to.nmembers, count
+                lea member[count], member
+                inc to.nmembers
+                mov entry.name, name
+                mov name, member.name
+                mov entry.member_at, value
+                mov value, member.offset
+                mov entry.type_at, value
+                mov value, member.type_at
+            }
+            if to.kind = LT_ARRAY && entry.tag = TAG_RANGE {
+                mov -1, value
+                if entry.has_upper = 1 {
+                    mov entry.upper, value
+                    inc value
+                }
+                mov value, to.count
+            }
+        }
+    }
+}
+
+function build_types {
+    regs  rbx file1  : *LearnFile
+          r12 i      : i64
+          r13 type   : *LearnType
+          r14 j      : i64
+          r15 member : *LearnMember
+          rax kind   : i64
+          rax grown  : *u8
+          rax value  : i64
+          rax name   : *u8
+          rax found  : *LearnType
+          rax types  : **LearnType
+          rcx entry  : *Entry
+          rdi asked  : *Entry
+          rdi items  : *u8
+          rsi count  : i64
+          rcx other  : *LearnType
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov file0, file1
+        mov 0, i
+        loop {
+            cmp nentries, i
+            jge break
+            mov entries, asked
+            lea asked[i], asked
+            mov kind_of(asked), kind
+            if kind < 0 {
+                inc i
+                continue
+            }
+            mov kind, j
+            mov zero_room(sizeof(LearnType)), grown
+            mov grown as *LearnType, type
+            mov j, type.kind
+            mov entries, entry
+            lea entry[i], entry
+            mov entry.at, value
+            mov value, type.at
+            mov entry.name, name
+            mov name, type.name
+            mov entry.size, value
+            if j = LT_POINTER { mov 8, value }
+            mov value, type.size
+            if entry.encoding = 5 || entry.encoding = 6 { mov 1, type.is_signed }
+            mov entry.type_at, value
+            mov value, type.target_at
+            mov -1, type.count
+            if j = LT_STRUCT || j = LT_ARRAY { call add_members(type, i) }
+            mov file1.types as *u8, items
+            mov file1.ntypes, count
+            mov one_more(items, count, 8), grown
+            mov grown as **LearnType, types
+            mov types, file1.types
+            mov file1.ntypes, count
+            mov type, types[count]
+            inc file1.ntypes
+            inc i
+        }
+        # The links, now that every type is there
+        mov 0, i
+        loop {
+            cmp file1.ntypes, i
+            jge break
+            mov file1.types, types
+            mov types[i], type
+            inc i
+            if type.target_at != 0 {
+                mov type.target_at, count
+                mov learn_type(file1, count), found
+                mov found, type.target
+            }
+            mov 0, j
+            mov type.members, member
+            loop {
+                cmp type.nmembers, j
+                jge break
+                mov member.type_at, count
+                mov learn_type(file1, count), found
+                mov found, member.type
+                add sizeof(LearnMember), member
+                inc j
+            }
+            if type.kind = LT_TYPEDEF || type.kind = LT_CONST {
+                mov type.target, other
+                mov learn_strip(other), found
+                if found != 0 && type.size = 0 {
+                    mov found.size, value
+                    mov value, type.size
+                }
+            }
+            if type.kind = LT_ARRAY && type.target != 0 && type.count >= 0 {
+                mov type.target, other
+                mov learn_strip(other), found
+                if found != 0 {
+                    mov found.size, value
+                    imul type.count, value
+                    mov value, type.size
+                }
+            }
+        }
+    }
+}
+
+function fill_var {
+    regs  rbx to     : *LearnVar
+          r12 from   : reads *Entry
+          rax name   : *u8
+          rax value  : i64
+          rax found  : *LearnType
+          rax place  : reads *u8
+          rdx ranges : *LearnRange
+          rdx count  : i64
+          rcx list   : *PlaceList
+          rdi where  : reads *u8
+          rdi asked  : reads *LearnFile
+          rsi i      : i64
+          rsi at     : i64
+
+    preserve rbx, r12 {
+        mov var, to
+        mov entry, from
+        mov from.name, name
+        mov name, to.name
+        mov from.line, value
+        mov value, to.line
+        mov from.type_at, value
+        mov value, to.type_at
+        mov file0, asked
+        mov value, at
+        mov learn_type(asked, at), found
+        mov found, to.type
+        mov from.location, where
+        if where = 0 { return }
+        mov find_words(where, "(location list)"), place
+        mov from.location, where
+        if place = 0 {
+            mov 1, to.whole
+            mov location_reg(where), value
+            mov value, to.whole_reg
+            return
+        }
+        mov signed_number(where, 16), value
+        mov 0, i
+        mov lists, list
+        loop {
+            cmp nlists, i
+            jge break
+            if list.at = value {
+                mov list.ranges, ranges
+                mov ranges, to.ranges
+                mov list.count, count
+                mov count, to.nranges
+            }
+            add sizeof(PlaceList), list
+            inc i
+        }
+    }
+}
+
+function build_function {
+    regs  rbx file1  : *LearnFile
+          r12 i      : i64
+          r13 func   : *LearnFunc
+          r14 entry  : *Entry
+          r15 depth  : i64
+          rax grown  : *u8
+          rax value  : i64
+          rax whole  : u64
+          rax name   : *u8
+          rax found  : *LearnType
+          rcx funcs  : *LearnFunc
+          rdi items  : *u8
+          rsi count  : i64
+          rax var    : *LearnVar
+          rdi to     : *LearnVar
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov file0, file1
+        mov place, i
+        mov entries, entry
+        lea entry[i], entry
+        mov entry.depth, depth
+        mov file1.funcs as *u8, items
+        mov file1.nfuncs, count
+        mov one_more(items, count, sizeof(LearnFunc)), grown
+        mov grown as *LearnFunc, funcs
+        mov funcs, file1.funcs
+        mov file1.nfuncs, count
+        lea funcs[count], func
+        inc file1.nfuncs
+        mov entry.name, name
+        mov name, func.name
+        mov entry.external, value
+        mov value, func.external
+        mov entry.type_at, count
+        mov count, func.type_at
+        if count != 0 {
+            mov learn_type(file1, count), found
+            mov found, func.type
+        }
+        if entry.has_low = 1 && entry.declared = 0 {
+            mov 1, func.defined
+            mov entry.low, whole
+            mov whole, func.low
+            add entry.high, whole
+            if entry.has_high = 0 { mov 0, whole }
+            mov whole, func.high
+        }
+        loop {
+            inc i
+            cmp nentries, i
+            jge break
+            add sizeof(Entry), entry
+            if entry.depth <= depth { break }
+            mov entry.depth, value
+            dec value
+            if entry.tag = TAG_PARAM && value = depth {
+                mov func.params as *u8, items
+                mov func.nparams, count
+                mov one_more(items, count, sizeof(LearnVar)), grown
+                mov grown as *LearnVar, var
+                mov var, func.params
+                mov func.nparams, count
+                inc func.nparams
+                lea var[count], to
+                mov 1, to.is_param
+                call fill_var(to, entry, file1)
+            } else if entry.tag = TAG_VAR && entry.name != 0 {
+                mov func.vars as *u8, items
+                mov func.nvars, count
+                mov one_more(items, count, sizeof(LearnVar)), grown
+                mov grown as *LearnVar, var
+                mov var, func.vars
+                mov func.nvars, count
+                inc func.nvars
+                lea var[count], to
+                call fill_var(to, entry, file1)
+            }
+        }
+    }
+}
+
+# ---------------------------------------------------------------------
+# The instructions
+# ---------------------------------------------------------------------
+
+function reg_named {
+    regs  rbx name1 : reads *u8
+          r12 to    : *i64
+          r13 i     : i64
+          rsi its   : reads *u8
+          rax same  : i64
+          rax count : i32
+          rax short : i64
+          rcx number1 : i64
+          rcx letter : u8
+          rdx size  : i64
+          rdi after : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov name, name1
+        mov bits, to
+        mov 0, i
+        loop {
+            mov by_size64[i], its
+            mov eq(name1, its), same
+            if same = 1 {
+                mov 64, to[0]
+                return i
+            }
+            mov by_size32[i], its
+            mov eq(name1, its), same
+            if same = 1 {
+                mov 32, to[0]
+                return i
+            }
+            mov by_size16[i], its
+            mov eq(name1, its), same
+            if same = 1 {
+                mov 16, to[0]
+                return i
+            }
+            mov by_size8[i], its
+            mov eq(name1, its), same
+            if same = 1 {
+                mov 8, to[0]
+                return i
+            }
+            inc i
+            cmp 8, i
+        } jl
+        mov eq(name1, "rip"), same
+        if same = 1 {
+            mov 64, to[0]
+            return RIP
+        }
+        # r8 ... r15, r8d, r8w and r8b
+        if name1[0] = 'r' && name1[1] >= '0' && name1[1] <= '9' {
+            lea name1[1], after
+            mov number_of(after), count
+            mov count, number1
+            if number1 < 8 || number1 > 15 { return NO_PLACE }
+            mov number1, i
+            loop {
+                add 1, name1
+                mov name1[0], letter
+                if letter < '0' || letter > '9' { break }
+            }
+            mov 0, size
+            if letter = 0 { mov 64, size }
+            if letter = 'd' { mov 32, size }
+            if letter = 'w' { mov 16, size }
+            if letter = 'b' { mov 8, size }
+            mov size, to[0]
+            if size = 0 { return NO_PLACE }
+            return i
+        }
+        mov begins(name1, "xmm"), same
+        if same = 1 {
+            lea name1[3], after
+            mov 128, to[0]
+            mov number_of(after), count
+            mov count, short
+            if short >= 0 && short <= 15 {
+                add XMM_FIRST, short
+                return short
+            }
+        }
+        return NO_PLACE
+    }
+}
+
+function read_operand {
+    regs  rbx to     : *LearnOp
+          r12 here   : reads *u8
+          rax reg    : i64
+          rax value  : i64
+          rax whole  : u64
+          rdi after  : reads *u8
+          rsi bits   : *i64
+          rcx letter : u8
+
+    preserve rbx, r12 {
+        mov operand, to
+        mov chars, here
+        mov NO_PLACE, to.base
+        mov NO_PLACE, to.index
+        loop {
+            cmp ' ', here[0]
+            jne break
+            add 1, here
+        }
+        if here[0] = '%' {
+            mov OP_REG, to.kind
+            lea here[1], after
+            lea to.bits, bits
+            mov reg_named(after, bits), reg
+            mov reg, to.reg
+            if reg = NO_PLACE || reg = RIP { mov OP_NONE, to.kind }
+            return
+        }
+        if here[0] = '$' {
+            mov OP_IMM, to.kind
+            lea here[1], after
+            mov unsigned_number(after, 0, ANY_WIDTH), whole
+            mov whole as i64, value
+            mov value, to.number
+            return
+        }
+        # Memory: [offset](base,index,scale)
+        mov OP_MEM, to.kind
+        mov 1, to.scale
+        if here[0] != '(' {
+            mov signed_number(here, 0), value
+            mov value, to.offset
+            if number_end = here {
+                mov OP_NONE, to.kind
+                return
+            }
+            mov number_end, here
+        }
+        if here[0] = '(' {
+            lea here[1], after
+            mov read_indirect(after, to), value
+            if value = 0 { mov OP_NONE, to.kind }
+            return
+        }
+        mov here[0], letter
+        if letter != 0 && letter != ' ' { mov OP_NONE, to.kind }
+    }
+}
+
+# What stands after the ( of an address
+function read_indirect {
+    regs  rbx here  : reads *u8
+          r12 to    : *LearnOp
+          r13 comma : reads *u8
+          rax found : reads *u8
+          rax size  : i64
+          rax name  : *u8
+          rax reg   : i64
+          rax count : i32
+          rcx wide  : i64
+          rdi first : reads *u8
+          rsi length : i64
+          rsi unused_at : *i64
+    stack unused : i64                 # how many bits: an address has all 64
+
+    preserve rbx, r12, r13 {
+        mov chars, here
+        mov operand, to
+        if here[0] = '%' {
+            lea here[1], first
+            mov word_length(first, FOR_REG, 15), size
+            mov size, length
+            mov piece(first, length), name
+            mov name, first
+            lea unused, unused_at
+            mov reg_named(first, unused_at), reg
+            mov reg, to.base
+            if reg = NO_PLACE { return 0 }
+        }
+        # A comma in front of the )
+        mov find_letter(here, ','), found
+        mov found, comma
+        mov find_letter(here, ')'), found
+        if comma != 0 && comma < found {
+            add 1, comma
+            mov comma, here
+            if here[0] = '%' {
+                lea here[1], first
+                mov word_length(first, FOR_REG, 15), size
+                mov size, length
+                mov piece(first, length), name
+                mov name, first
+                lea unused, unused_at
+                mov reg_named(first, unused_at), reg
+                mov reg, to.index
+                if reg = NO_PLACE { return 0 }
+            }
+            mov find_letter(here, ','), found
+            if found != 0 {
+                lea found[1], first
+                mov number_of(first), count
+                mov count, wide
+                mov wide, to.scale
+            }
+        }
+        return 1
+    }
+}
+
+function split_operands {
+    regs  rcx depth  : i64
+          rdx j      : i64
+          r8  letter : u8
+          r9  part   : *u8
+          r10 count  : i64
+
+    mov parts, part
+    mov 0, depth
+    mov 0, j
+    mov 0, count
+    loop {
+        mov chars[0], letter
+        if letter = 0 { break }
+        add 1, chars
+        if letter = '(' { inc depth }
+        if letter = ')' { dec depth }
+        if letter = ',' && depth = 0 {
+            mov 0, part[j]
+            add MOST_PART + 1, part
+            inc count
+            if count = 3 { return -1 }
+            mov 0, j
+            continue
+        }
+        if j < MOST_PART {
+            mov letter, part[j]
+            inc j
+        }
+    }
+    mov 0, part[j]
+    if j = 0 && count = 0 { return 0 }
+    inc count
+    return count
+}
+
+function needs_size {
+    regs  r8  i    : i64
+          rsi its  : reads *u8
+
+    mov 0, i
+    loop {
+        mov sized_names[i], its
+        mov eq(name, its), yes
+        cmp 1, yes
+        je break
+        inc i
+        cmp 25, i
+    } jl
+}
+
+function size_letter {
+    mov 'q', letter
+    if bits = 8 { mov 'b', letter }
+    if bits = 16 { mov 'w', letter }
+    if bits = 32 { mov 'l', letter }
+}
+
+function spell {
+    regs  rbx to     : *LearnInsn
+          r12 part   : *u8
+          r13 i      : i64
+          r14 bits   : i64
+          r15 here   : reads *u8
+          rax yes    : i64
+          rax value  : i64
+          rax whole  : u64
+          rax status : i64
+          rax size   : i64
+          rax letter : u8
+          rax made   : *u8
+          rcx operand     : *LearnOp
+          rcx shift  : i64
+          rdx one    : i64
+          rdi buf    : *StrBuf
+          rdi name   : reads *u8
+          rsi from   : reads *u8
+          rsi amount : i64
+    stack spelled : StrBuf
+          count   : i64
+          number  : i64
+          add_it  : u8[2]
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov insn, to
+        mov parts, part
+        mov total, count
+        lea spelled, buf
+        mov strbuf_init(buf), status
+        call must(status)
+        lea spelled, buf
+        mov to.name, from
+        call buf_add(buf, from)
+        # The bits of the last operand that is a register for whole numbers
+        mov 0, bits
+        mov to.ops, operand
+        mov 0, i
+        loop {
+            cmp to.nops, i
+            jge break
+            if operand.kind = OP_REG && operand.bits <= 64 { mov operand.bits, bits }
+            add sizeof(LearnOp), operand
+            inc i
+        }
+        if bits != 0 {
+            mov to.name, name
+            mov needs_size(name), yes
+            if yes = 1 {
+                mov bits, one
+                mov to.name, from
+                if from[0] = 'p' { mov 64, one }        # push and pop
+                mov size_letter(one), letter
+                mov letter, add_it[0]
+                mov 0, add_it[1]
+                lea spelled, buf
+                lea add_it, from
+                call buf_add(buf, from)
+            }
+        }
+        mov 0, i
+        loop {
+            cmp count, i
+            jge break
+            mov part, here
+            add MOST_PART + 1, part
+            loop {
+                cmp ' ', here[0]
+                jne break
+                add 1, here
+            }
+            if here[0] != 0 {
+                lea spelled, buf
+                if i = 0 { call buf_add(buf, " ") } else { call buf_add(buf, ", ") }
+                if here[0] = '$' {
+                    lea here[1], from
+                    mov from, name
+                    mov unsigned_number(name, 0, ANY_WIDTH), whole
+                    mov whole as i64, value
+                    # As gcc writes it: a signed number of that many bits
+                    if bits != 0 && bits < 64 {
+                        mov bits, shift
+                        dec shift
+                        mov value, one
+                        sar shift, one
+                        and 1, one
+                        if one != 0 {
+                            shl shift, one
+                            shl 1, one
+                            sub one, value
+                        }
+                    }
+                    mov value, number
+                    lea spelled, buf
+                    call buf_add(buf, "$")
+                    lea spelled, buf
+                    mov number, amount
+                    mov strbuf_add_i64(buf, amount), status
+                    call must(status)
+                } else {
+                    # 0x10(%rdi) is 16(%rdi)
+                    mov signed_number(here, 0), value
+                    mov value, number
+                    mov number_end, from
+                    if from != here && from[0] = '(' {
+                        lea spelled, buf
+                        mov number, amount
+                        mov strbuf_add_i64(buf, amount), status
+                        call must(status)
+                        mov number_end, here
+                    }
+                    lea spelled, buf
+                    call buf_add(buf, here)
+                }
+            }
+            inc i
+        }
+        mov spelled.length, size
+        if size > MOST_TEXT { mov MOST_TEXT, size }
+        mov spelled.p, name
+        mov piece(name, size), made
+        mov made, to.words
+    }
+}
+
+# A relocation on the line of its instruction: "R_X86_64_PLT32<tab>puts-0x4"
+function read_relocation {
+    regs  rbx to     : *LearnInsn
+          r12 here   : reads *u8
+          rax found  : reads *u8
+          rax size   : i64
+          rax name   : *u8
+          rax number : i64
+          rsi length : i64
+
+    preserve rbx, r12 {
+        mov insn, to
+        mov find_words(after, "R_X86_64_"), found
+        if found = 0 { return }
+        mov found, here
+        mov find_letter(here, '\t'), found
+        if found != 0 {
+            add 1, found
+            mov found, here
+        }
+        mov word_length(here, FOR_SYMBOL, MOST_SYMBOL), size
+        mov size, length
+        mov piece(here, length), name
+        mov name, to.callee
+        mov str_length(name), size
+        lea here[size], here
+        if here[0] = '+' || here[0] = '-' {
+            mov signed_number(here, 16), number
+            mov number, to.added
+        }
+    }
+}
+
+# "jmp    14 <count_char+0x14>", or a call
+function read_jump {
+    regs  rbx to     : *LearnInsn
+          r12 here   : reads *u8
+          r13 is_call : i64
+          rax yes    : i64
+          rax value  : u64
+          rax found  : reads *u8
+          rax size   : i64
+          rax name   : *u8
+          rax whole  : *u8
+          rcx letter : u8
+          rsi length : i64
+          rsi callee : reads *u8
+          rdi first  : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov insn, to
+        mov rest, here
+        mov to.name, first
+        mov eq(first, "call"), yes
+        mov yes, is_call
+        mov here[0], letter
+        mov value_of_hex(letter), yes
+        if yes >= 0 {
+            mov unsigned_number(here, 16, ANY_WIDTH), value
+            mov value, to.target
+            if is_call = 0 { mov 1, to.has_target }
+        }
+        if is_call = 1 && to.callee = 0 {
+            mov find_letter(here, '<'), found
+            if found != 0 {
+                lea found[1], first
+                mov first, here
+                mov word_length(first, FOR_SYMBOL, MOST_SYMBOL), size
+                mov size, length
+                mov piece(here, length), name
+                mov name, to.callee
+            }
+        }
+        mov to.name, whole
+        mov whole, to.words
+        if to.has_target = 0 && to.callee != 0 {
+            mov to.callee, callee
+            mov joined("call ", callee, "", "", ""), whole
+            mov whole, to.words
+        }
+    }
+}
+
+function read_insn {
+    regs  rbx to     : *LearnInsn
+          r12 here   : reads *u8
+          r13 rest   : *u8
+          r14 count  : i64
+          r15 operand     : *LearnOp
+          rax yes    : i64
+          rax size   : i64
+          rax name   : *u8
+          rax found  : reads *u8
+          rax grown  : *u8
+          rax value  : i64
+          rcx j      : i64
+          rcx letter : u8
+          rdi first  : reads *u8
+          rdi start  : reads *u8
+          rsi length : i64
+          rsi after  : reads *u8
+          rsi into   : *u8
+    stack parts : u8[3 * (MOST_PART + 1)]
+          i     : i64
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov insn, to
+        mov body, here
+        # Prefixes objdump writes before a nop: "cs nopw", "data16 cs nopw"
+        loop {
+            mov begins(here, "cs "), yes
+            if yes = 0 { mov begins(here, "ds "), yes }
+            if yes = 0 { mov begins(here, "data16 "), yes }
+            cmp 0, yes
+            je break
+            mov find_letter(here, ' '), found
+            add 1, found
+            mov found, here
+        }
+        # (its length is stepped over from here, also when blanks stand before it: the C)
+        mov skip_blanks(here), found
+        mov found, start
+        mov word_length(start, FOR_WORD, MOST_NAME), size
+        mov size, count
+        mov size, length
+        mov piece(start, length), name
+        mov name, to.name
+        lea here[count], here
+        loop {
+            mov here[0], letter
+            if letter != ' ' && letter != '\t' { break }
+            add 1, here
+        }
+        mov str_length(here), size
+        if size > MOST_REST { mov MOST_REST, size }
+        mov size, length
+        mov piece(here, length), name
+        mov name, rest
+        mov find_letter(rest, '\t'), found
+        if found != 0 {
+            mov 0, j
+            loop {
+                cmp '\t', rest[j]
+                je break
+                inc j
+            }
+            mov 0, rest[j]
+            lea found[1], after
+            call read_relocation(to, after)
+        }
+        mov to.name, first
+        mov eq(first, "call"), yes
+        mov to.name, first
+        if first[0] = 'j' { mov 1, yes }
+        if yes = 1 {
+            call read_jump(to, rest)
+            return
+        }
+        lea parts, into
+        mov split_operands(rest, into), value
+        if value < 0 { mov 0, value }
+        mov value, count
+        mov count, to.nops
+        mov 0, operand
+        if count != 0 {
+            mov zero_room(3 * sizeof(LearnOp)), grown
+            mov grown as *LearnOp, operand
+            mov operand, to.ops
+        }
+        lea parts, into
+        mov into, here
+        mov 0, i
+        loop {
+            cmp count, i
+            jge break
+            call read_operand(here, operand)
+            add MOST_PART + 1, here
+            # A global's name, from the relocation
+            if to.callee != 0 && (operand.kind = OP_MEM || operand.kind = OP_IMM) {
+                mov to.callee, name
+                mov name, operand.symbol
+                mov to.added, value
+                mov value, operand.added
+            }
+            add sizeof(LearnOp), operand
+            inc i
+        }
+        mov 0, to.callee
+        lea parts, into
+        call spell(to, into, count)
+    }
+}
+
+function function_line {
+    regs  rbx file1 : reads *LearnFile
+          r12 name  : *u8
+          r12 here  : reads *u8
+          r13 i     : i64
+          r14 func  : *LearnFunc
+          r15 to    : **LearnFunc
+          rax value : u64
+          rax rest  : reads *u8
+          rax size  : i64
+          rax made  : *u8
+          rax same  : i64
+          rdi start : reads *u8
+          rsi length : i64
+          rsi its   : reads *u8
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov file0, file1
+        mov which, to
+        mov line, here
+        mov scanned_number(here, ANY_WIDTH), value
+        if number_end = here { return 0 }
+        mov number_end, start
+        mov skip_blanks(start), rest
+        if rest[0] != '<' { return 0 }
+        add 1, rest
+        mov rest, here
+        mov word_length(here, FOR_FUNCTION, MOST_REST), size
+        if size = 0 { return 0 }
+        mov size, length
+        mov piece(here, length), made
+        mov made, name
+        mov 0, to[0]
+        mov file1.funcs, func
+        mov 0, i
+        loop {
+            cmp file1.nfuncs, i
+            jge break
+            if func.defined = 1 {
+                mov func.name, its
+                mov eq(name, its), same
+                if same = 1 { mov func, to[0] }
+            }
+            add sizeof(LearnFunc), func
+            inc i
+        }
+        return 1
+    }
+}
+
+function read_insns {
+    regs  rbx file1 : *LearnFile
+          r12 all   : reads *Lines
+          r13 i     : i64
+          r14 line  : reads *u8
+          r14 body  : reads *u8
+          r14 j     : i64
+          r15 at    : u64
+          r15 func  : *LearnFunc
+          rax lines : **u8
+          rax yes   : i64
+          rax value : u64
+          rax found : reads *u8
+          rax grown : *u8
+          rcx letter : u8
+          rcx insns : *LearnInsn
+          rcx insn  : *LearnInsn
+          rdx which_at : **LearnFunc
+          rdx owner : *LearnFunc
+          rdi items : *u8
+          rdi new   : *LearnInsn
+          rsi count : i64
+    stack current : *LearnFunc         # whose code this is, or 0
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov file0, file1
+        mov from, all
+        mov 0, current
+        mov 0, i
+        loop {
+            cmp all.count, i
+            jge break
+            mov all.rows, lines
+            mov lines[i], line
+            inc i
+            lea current, which_at
+            mov function_line(file1, line, which_at), yes
+            if yes = 1 || current = 0 || line[0] != ' ' { continue }
+            mov scanned_number(line, ANY_WIDTH), value
+            if number_end = line { continue }
+            mov value, at
+            mov find_letter(line, ':'), found
+            if found = 0 { continue }
+            loop {
+                add 1, found
+                mov found[0], letter
+                if letter != ' ' && letter != '\t' { break }
+            }
+            if letter = 0 { continue }
+            preserve rax {
+                mov begins(found, "R_X86_64_"), yes
+                if yes = 1 { call bad_objdump("the instructions", line) }   # -w keeps them on the line
+            }
+            mov found, body
+            mov current, owner
+            mov owner.insns as *u8, items
+            mov owner.ninsns, count
+            mov one_more(items, count, sizeof(LearnInsn)), grown
+            mov grown as *LearnInsn, insns
+            mov current, owner
+            mov insns, owner.insns
+            mov owner.ninsns, count
+            inc owner.ninsns
+            lea insns[count], new
+            mov at, new.at
+            call read_insn(new, body)
+        }
+        # Each ends where the next begins
+        mov 0, i
+        mov file1.funcs, func
+        loop {
+            cmp file1.nfuncs, i
+            jge break
+            mov 0, j
+            mov func.insns, insn
+            loop {
+                cmp func.ninsns, j
+                jge break
+                inc j
+                mov func.high, value
+                if j < func.ninsns {
+                    lea insn[1], new
+                    mov new.at, value
+                }
+                mov value, insn.next
+                add sizeof(LearnInsn), insn
+            }
+            add sizeof(LearnFunc), func
+            inc i
+        }
+    }
+}
+
+# ---------------------------------------------------------------------
+# The constants, and the C line of each address
+# ---------------------------------------------------------------------
+
+function put_byte {
+    regs  rbx to    : *LearnSection
+          r12 place : i64
+          r13 byte  : u8
+          rax grown : *u8
+          rdi bytes : *u8
+          rsi room  : i64
+          rcx j     : i64
+
+    preserve rbx, r12, r13 {
+        mov section, to
+        mov at, place
+        mov value, byte
+        if place < 0 || place > MOST_BYTES { return }
+        if place >= to.room {
+            mov place, room
+            shl 1, room
+            add 64, room
+            mov room, to.room
+            mov to.bytes, bytes
+            if bytes = 0 {
+                mov heap_alloc(room), grown
+            } else {
+                mov heap_resize(bytes, room), grown
+            }
+            if grown = 0 { call out_of_memory() }
+            mov grown, to.bytes
+        }
+        mov to.bytes, grown
+        loop {                         # those skipped are 0
+            mov to.size, j
+            cmp place, j
+            jg break
+            mov 0, grown[j]
+            inc to.size
+        }
+        mov byte, grown[place]
+    }
+}
+
+# " 0000 6e206973 20256c64 ...  n is %ld"
+function read_bytes {
+    regs  rbx here  : reads *u8
+          r12 at    : i64
+          r13 group : i64
+          r14 pairs : i64
+          r15 to    : *LearnSection
+          rax value : i64
+          rax found : reads *u8
+          rcx letter : u8
+          rsi high  : i64
+          rdx byte  : u8
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov section, to
+        lea line[1], here
+        mov signed_number(here, 16), value
+        mov value, at
+        mov find_letter(here, ' '), found
+        if found = 0 { return }
+        mov found, here
+        mov 0, group
+        loop {
+            loop {
+                cmp ' ', here[0]
+                jne break
+                add 1, here
+            }
+            mov 0, pairs
+            loop {
+                mov here[0], letter
+                mov value_of_hex(letter), value
+                if value < 0 { break }
+                mov value, high
+                shl 4, high
+                mov here[1], letter
+                mov value_of_hex(letter), value
+                if value < 0 { break }
+                add value, high
+                fit high, byte
+                je { trap }            # two digits of 4 bits
+                call put_byte(to, at, byte)
+                inc at
+                add 2, here
+                inc pairs
+                cmp 4, pairs
+            } jl
+            if here[0] != ' ' { break }
+            inc group
+            cmp 4, group
+        } jl
+    }
+}
+
+function section_name {
+    regs  rbx here : reads *u8
+          r12 i    : i64
+          rax yes  : i64
+          rsi word : reads *u8
+
+    preserve rbx, r12 {
+        mov line, here
+        mov 0, i
+        loop {
+            mov heading[i], word
+            mov begins(here, word), yes
+            if yes = 0 {
+                mov 0, name
+                return
+            }
+            mov heading[i], word
+            mov str_length(word), yes
+            add yes, here
+            mov skip_blanks(here), name
+            mov name, here
+            inc i
+            cmp 3, i
+        } jl
+        mov here, name
+    }
+}
+
+function read_sections {
+    regs  rbx file1 : *LearnFile
+          r12 all   : reads *Lines
+          r13 i     : i64
+          r14 line  : reads *u8
+          r14 name  : *u8
+          r14 title : reads *u8
+          r15 current : *LearnSection
+          rax lines : **u8
+          rax yes   : i64
+          rax rest  : reads *u8
+          rax size  : i64
+          rax made  : *u8
+          rax grown : *u8
+          rcx sections : *LearnSection
+          rdi items : *u8
+          rsi length : i64
+          rsi count  : i64
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov file0, file1
+        mov from, all
+        mov 0, current
+        mov 0, i
+        loop {
+            cmp all.count, i
+            jge break
+            mov all.rows, lines
+            mov lines[i], line
+            inc i
+            mov section_name(line), rest
+            if rest != 0 {
+                mov rest, title
+                mov word_length(title, FOR_SECTION, MOST_REST), size
+                if size = 0 { continue }
+                mov size, length
+                mov piece(title, length), made
+                mov made, name
+                mov 0, current
+                mov begins(name, ".rodata"), yes
+                if yes = 0 { continue }
+                mov file1.sections as *u8, items
+                mov file1.nsections, count
+                mov one_more(items, count, sizeof(LearnSection)), grown
+                mov grown as *LearnSection, sections
+                mov sections, file1.sections
+                mov file1.nsections, count
+                inc file1.nsections
+                lea sections[count], current
+                mov name, current.name
+                continue
+            }
+            if current != 0 && line[0] = ' ' { call read_bytes(current, line) }
+        }
+    }
+}
+
+# The last row for an address wins, but a line that is only a brace does not take
+# the place of one with words.
+function set_line {
+    regs  rbx file1 : *LearnFile
+          r12 insn  : *LearnInsn
+          r13 j     : i64
+          r14 func  : *LearnFunc
+          r15 address : u64
+          rax yes   : i64
+          rsi tried : i64
+    stack its_line : i64
+          i        : i64
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov file0, file1
+        mov at, address
+        mov line, its_line
+        mov file1.funcs, func
+        mov 0, i
+        loop {
+            cmp file1.nfuncs, i
+            jge break
+            mov func.insns, insn
+            mov func.ninsns, j
+            loop {
+                cmp 0, j
+                jle break
+                if insn.at = address {
+                    mov 0, yes
+                    if insn.line != 0 {
+                        mov its_line, tried
+                        mov brace_only(file1, tried), yes
+                        if yes = 1 {
+                            mov insn.line, tried
+                            mov brace_only(file1, tried), yes
+                            xor 1, yes
+                        }
+                    }
+                    if yes = 0 {
+                        mov its_line, tried
+                        mov tried, insn.line
+                    }
+                }
+                add sizeof(LearnInsn), insn
+                dec j
+            }
+            add sizeof(LearnFunc), func
+            inc i
+        }
+    }
+}
+
+function read_line_table {
+    regs  rbx file1 : *LearnFile
+          r12 all   : reads *Lines
+          r13 i     : i64
+          r14 here  : reads *u8
+          r14 func  : *LearnFunc
+          r15 name  : reads *u8        # the C file's, without its folder
+          rax lines : **u8
+          rax rest  : reads *u8
+          rax size  : i64
+          rax made  : *u8
+          rax same  : i64
+          rax value : u64
+          rax short : i32
+          rcx letter : u8
+          rcx insn  : *LearnInsn
+          rdi first : reads *u8
+          rsi length : i64
+          rsi address : u64
+          rdx row   : i64
+          rdx j     : i64
+          rsi last  : i64
+    stack word   : *u8
+          digits : *u8
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov file0, file1
+        mov from, all
+        mov file1.path, name
+        mov name, first
+        mov find_last(first, '/'), rest
+        if rest != 0 { lea rest[1], name }
+        mov 0, i
+        loop {
+            cmp all.count, i
+            jge break
+            mov all.rows, lines
+            mov lines[i], first
+            inc i
+            # "months.c      12     0x1f ..."
+            mov skip_blanks(first), rest
+            mov rest, here
+            mov word_length(here, FOR_WORD, 299), size
+            if size = 0 { continue }
+            mov size, length
+            mov piece(here, length), made
+            mov made, word
+            mov str_length(made), size
+            lea here[size], first
+            mov skip_blanks(first), rest
+            mov rest, here
+            mov word_length(here, FOR_WORD, 31), size
+            if size = 0 { continue }
+            mov size, length
+            mov piece(here, length), made
+            mov made, digits
+            mov str_length(made), size
+            lea here[size], here
+            mov scanned_number(here, ANY_WIDTH), value
+            if number_end = here { continue }
+            mov value, address
+            mov digits, first
+            mov first[0], letter
+            if letter < '0' || letter > '9' { continue }
+            preserve rsi {
+                mov word, first
+                mov eq(first, name), same
+            }
+            if same = 0 { continue }
+            preserve rsi {
+                mov digits, first
+                mov number_of(first), short
+            }
+            mov short, row
+            call set_line(file1, address, row)
+        }
+        # An instruction with no row of its own belongs to the line before
+        mov 0, i
+        mov file1.funcs, func
+        loop {
+            cmp file1.nfuncs, i
+            jge break
+            mov 0, last
+            mov func.insns, insn
+            mov func.ninsns, j
+            loop {
+                cmp 0, j
+                jle break
+                if insn.line = 0 { mov last, insn.line }
+                mov insn.line, last
+                add sizeof(LearnInsn), insn
+                dec j
+            }
+            add sizeof(LearnFunc), func
+            inc i
+        }
+    }
+}
+
+# ---------------------------------------------------------------------
+# gcc and objdump
+# ---------------------------------------------------------------------
+
+function run_tool {
+    regs  r12 name    : reads *u8
+          rax whole   : *u8
+          rax status  : i64
+          rdi line    : reads *u8
+          rdi path    : reads *u8
+          rsi out     : **u8
+          rdx size_at : *i64
+          rdx where   : reads *u8
+    stack bytes : *u8
+          size  : i64
+
+    preserve rbx, r12 {
+        mov tool, name
+        mov folder, where
+        mov joined(command, " > '", where, "/gcc.txt' 2>&1", ""), whole
+        mov whole, line
+        mov run_stoppable(line), status
+        mov status, tool_status
+        if status < 0 { call check_tool(name, status) }
+        mov folder, path
+        mov joined(path, "/gcc.txt", "", "", ""), whole
+        mov whole, path
+        lea bytes, out
+        lea size, size_at
+        mov file_read_all(path, out, size_at), status
+        if status != 0 { mov zero_room(1), said } else { mov bytes, said }
+    }
+}
+
+function objdump {
+    regs  rbx to    : *Lines
+          rax made  : *u8
+          rdi line  : reads *u8
+          rdi whole : *u8
+          rcx its   : reads *u8
+
+    preserve rbx {
+        mov into, to
+        mov object, its
+        mov joined("objdump ", how, " '", its, "'"), made
+        mov made, line
+        mov run_tool(line, "objdump"), made
+        mov made, whole
+        call split_lines(whole, to)
+    }
+}
+
+function learn_read {
+    regs  rbx file1 : *LearnFile
+          r12 path1 : reads *u8
+          r13 given : reads *u8
+          rax made  : *u8
+          rax found : reads *u8
+          rax size  : i64
+          rax status : i64
+          rax lines : **u8
+          rdi first : reads *u8
+          rdi text0 : *u8
+          rdi given_lines : reads *Lines
+          rsi middle : reads *u8
+          rsi length : i64
+          rsi out   : **u8
+          rsi into  : *Lines
+          rdx size_at : *i64
+          r14 i     : i64
+          rcx entry : *Entry
+    stack read_lines : Lines
+          bytes      : *u8
+          count      : i64
+
+    preserve rbx, r12, r13, r14 {
+        mov path, path1
+        mov options, given
+        mov work, folder
+        mov zero_room(sizeof(LearnFile)), made
+        mov made as *LearnFile, file1
+        mov path1, file1.path
+        # Its name without the folder, and without .c
+        mov find_last(path1, '/'), found
+        mov path1, first
+        if found != 0 { lea found[1], first }
+        preserve rdi { mov str_length(first), size }
+        if size > 2 && first[size - 2] = '.' && first[size - 1] = 'c' { sub 2, size }
+        mov size, length
+        mov piece(first, length), made
+        mov made, file1.base
+        lea bytes, out
+        lea count, size_at
+        mov file_read_all(path1, out, size_at), status
+        if status != 0 {
+            call eprint("jp10: error: cannot open ", path1, "\n    Check the file name and that you can read it.\n")
+            call leave(1)
+        }
+        lea read_lines, into
+        mov bytes, text0
+        call split_lines(text0, into)
+        mov read_lines.rows, lines
+        mov lines, file1.lines
+        mov read_lines.count, size
+        mov size, file1.nlines
+        mov find_letter(path1, 39), found
+        if found != 0 {
+            call eprint("jp10: error: a ' in the file name\n    Give the file a name without one.\n")
+            call leave(1)
+        }
+        mov folder, first
+        mov joined(first, "/learn.o", "", "", ""), made
+        mov made, object
+        # The user's options first: where one says otherwise (-O2), learn's own win
+        if given = 0 {
+            mov joined("gcc -c ", learn_gcc_options, " -o '", "", ""), made
+        } else {
+            mov joined("gcc -c ", given, " ", learn_gcc_options, " -o '"), made
+        }
+        mov made, first
+        mov object, middle
+        mov joined(first, middle, "' '", path1, "'"), made
+        mov made, first
+        mov run_tool(first, "gcc"), made
+        if tool_status != 0 {
+            call eprint(made)
+            call eprint("jp10: error: jp10 learn: gcc could not compile ", path1, "\n    The messages above are gcc's own.\n")
+            call leave(1)
+        }
+
+        lea read_lines, into
+        call objdump("--dwarf=info", into)
+        if tool_status != 0 {
+            call eprint("jp10: error: jp10 learn: objdump --dwarf=info failed\n    Is objdump (binutils) installed?\n")
+            call leave(1)
+        }
+        lea read_lines, given_lines
+        call read_entries(given_lines)
+        lea read_lines, into
+        call objdump("--dwarf=loc", into)
+        lea read_lines, given_lines
+        call read_places(given_lines)
+        call build_types(file1)
+        mov 0, i
+        loop {
+            cmp nentries, i
+            jge break
+            mov entries, entry
+            lea entry[i], entry
+            if entry.tag = TAG_FUNCTION && entry.depth = 1 { call build_function(file1, i) }
+            inc i
+        }
+
+        lea read_lines, into
+        call objdump("-d -r --no-show-raw-insn -w", into)
+        if tool_status != 0 {
+            call eprint("jp10: error: jp10 learn: objdump -d failed\n    Is objdump (binutils) installed?\n")
+            call leave(1)
+        }
+        lea read_lines, into
+        call read_insns(file1, into)
+        lea read_lines, into
+        call objdump("-s", into)
+        lea read_lines, into
+        call read_sections(file1, into)
+        lea read_lines, into
+        call objdump("--dwarf=decodedline", into)
+        lea read_lines, into
+        call read_line_table(file1, into)
+        mov file1, file0
+    }
+}
