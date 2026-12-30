@@ -10,8 +10,8 @@
 # it out when it passes a string for buf:  call write(1, "Hello\n")
 #
 # "returns never" marks a call that does not come back, such as exit.
-#
 # To add a system call, add its declaration here.
+# This lib/ is of JP10 2.0
 
 syscall 1 write(rdi fd: i32, rsi buf: reads *u8, rdx len: i64 = buf.len)
     returns rax i64

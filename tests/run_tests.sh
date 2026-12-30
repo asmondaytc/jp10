@@ -3136,6 +3136,14 @@ for each in jp10 jp10-seed; do
         bad "$each --version prints JP10 2.0.1" "$said"
     fi
 done
+# lib/ says which JP10 it belongs to (docs/papers/lib-beside.md), before the first
+# system call, and once
+stamp=$(sed -n '/^syscall /q; s/^# This lib\/ is of //p' lib/syscalls.j10)
+if [ "$stamp" = "$($JP10 --version 2>&1)" ] && [ "$stamp" = "$($JP10_SEED --version 2>&1)" ]; then
+    ok "lib/syscalls.j10 says that lib/ is of the JP10 that --version prints"
+else
+    bad "lib/syscalls.j10 says that lib/ is of the JP10 that --version prints" "$stamp"
+fi
 
 command_error "a library given to build" 1 \
 "lib/print.j10:21: error: lib/print.j10 is a library, not a program
