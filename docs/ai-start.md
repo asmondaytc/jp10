@@ -204,7 +204,7 @@ days   : i64[4] = { 31, 28, 31, 30 }
 mov days[month], long
 ```
 
-**13. Two names for one register are one value.** Writing one destroys the other, so give values that live at the same time registers of their own. And a name in `regs` cannot be one from `const`, `data` or `buffers`.
+**13. Two names for one register are one value.** Writing one destroys the other, so give values that live at the same time registers of their own. And a name in `regs` cannot be one from `const`, `data` or `buffers`. Not as names: `text`, `code`, `data`, `use`, `program`, `add`, `dec`.
 
 ```j10 wrong shared
     regs  rax sum  : i64

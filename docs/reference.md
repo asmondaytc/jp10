@@ -328,7 +328,7 @@ functions
 | --- | --- |
 | Arguments | Any registers except `rsp`, each a different one |
 | `returns` | One result. With a name, fill it and use a bare `return`. Without one, use `return VALUE`, or `return f(a)`, on every way out |
-| `returns never` | The function ends the program. No path may reach its closing brace: each ends in `trap`, or in a call of such a function |
+| `returns never` | The function ends the program. No path may reach its closing brace: each ends in `trap`, or in a call of such a function. It has no `uses` and no `changes`: like `start`, it may read and write any register and variable |
 | `uses` | Variables it reads, including through functions it calls |
 | `changes` | Registers and variables it changes, including through functions it calls |
 | `asks` | The system calls it makes, including through functions it calls (2.0, section 14) |

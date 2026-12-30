@@ -1,0 +1,18 @@
+# refused: file_info is also a public name of the files library
+program public_name
+use files
+use heap
+
+functions
+    file_info(rdi number: i64)
+        returns rax i64
+    start()
+
+code
+function file_info {
+    return number
+}
+
+function start {
+    call exit(0)
+}

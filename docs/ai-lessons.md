@@ -344,6 +344,29 @@ if item = 0 { continue }
 add item, added
 ```
 
+## Libraries
+
+**22. A program lists every library its libraries use, and all their public names are one set.** `sort` uses `heap`, so `use sort` alone is refused:
+
+```j10 wrong use_missing
+use sort
+```
+
+The error is `the sort library uses heap, so this program needs use heap too`. It names one at a time, so there may be another after it:
+
+```j10
+use sort
+use heap
+```
+
+A function of yours can't have the public name of a library in the list, nor can two libraries share one:
+
+```j10 wrong public_name
+file_info(rdi number: i64)
+```
+
+The error is `file_info is also a public name of the files library`, with the place. Give yours another name. `jp10 public lib/files.j10` lists a library's names before you choose.
+
 ## Adding a lesson
 
 A trap that anyone meets on the first day belongs in `ai-start.md`. One that takes a longer program to meet belongs here, if the reference does not have it. The wrong program goes in `docs/examples/wrong/NAME.j10`, as for `ai-start.md`, and its first line may also be `# warns: ` and words from the warning. The right one goes in `docs/examples/ai_lessons.j10`. Then run `JP10_SECTIONS=18 make test`.

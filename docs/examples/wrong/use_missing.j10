@@ -1,0 +1,11 @@
+# refused: the sort library uses heap, so this program needs use heap too
+program use_missing
+use sort
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

@@ -2,6 +2,8 @@
 program ai_lessons
 use print
 use bitops
+use sort
+use heap
 
 struct  Shape { name: reads *u8, area: i64, sides: i32, color: u32 }
         Key   { symbol: u32, held: u32, does: i64 }
