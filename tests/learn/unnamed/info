@@ -15,7 +15,7 @@ Contents of the .debug_info section:
     <12>   DW_AT_language_name: 3	(C)
     <13>   DW_AT_language_version: 0x31647	(202311)
     <17>   DW_AT_name        : (indirect line string, offset: 0x32): t.c
-    <1b>   DW_AT_comp_dir    : (indirect line string, offset: 0): /tmp/claude-1000/s/322701260075/scratchpad/lm/s76
+    <1b>   DW_AT_comp_dir    : (indirect line string, offset: 0): /home/someone/a-folder-with-a-c-file-of-a-test/s7
     <1f>   DW_AT_low_pc      : 0
     <27>   DW_AT_high_pc     : 0xc7
     <2f>   DW_AT_stmt_list   : 0
