@@ -43,6 +43,11 @@ takes() {       # SELECTION COMMAND...
     "$@"
     await new_owner $selection
 }
+# Two clicks 250 ms apart or less are one double click, for jpterm and for xterm.  The
+# server stamps them with its own clock, so that is the clock to wait by, and no longer
+# than it takes: clicked after the last click, and apart before the next one.
+clicked() { clicked_at=$("$D/xside" time 0); }
+apart() { "$D/xside" after "$clicked_at" 250; }
 over() {        # what a check that failed did not end
     [ -z "$show" ] || { kill -9 $show; wait $show; } 2> /dev/null
     show=

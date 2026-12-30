@@ -59,6 +59,9 @@ resize() {      # COLUMNS ROWS
     xdotool windowsize "$id" $(($1 * CW)) $(($2 * CH))
     await tty_is $1 $2 || tell "the terminal is not $1 by $2"
 }
+# jpterm answers ESC [ 5 n when it has read all that came before it.  (Only where nothing
+# looks at $W/keys later.)
+all_read() { printf '\033[5n' >&9; await test -s "$W/keys"; }
 mouse() { xdotool mousemove $(($1 * CW + 2)) $(($2 * CH + 5)); }
 wheel() { xdotool click --repeat "$2" --delay 20 "$([ "$1" = up ] && echo 4 || echo 5)"; }
 CW=9 CH=18
@@ -199,15 +202,17 @@ clicks() {      # HOW MANY X Y
 }
 selects() {     # WHO: does all the steps; what is selected after each, in $W/WHO.N
     k=0
+    clicked
     while read -r what; do
         k=$((k + 1))
         case $what in
             at) what="drag 0 0 70 0" ;;
-            wheel*|xdotool*) $what; continue ;;
+            wheel*|xdotool*) $what; clicked; continue ;;
         esac
-        sleep 0.35                     # not one more click of the last ones, wheel or not
         own "$W/words" whole "other.$1"   # so that what follows is new
+        apart                          # not one more click of the last ones, wheel or not
         $what
+        clicked
         await grep -q lost "$W/other.$1"
         "$D/clipside" ask PRIMARY UTF8_STRING "$W/$1.$k" > /dev/null
         kill $other
@@ -352,9 +357,8 @@ xdotool mouseup 1
 sleep 0.2
 "$D/xside" picture "$id" "$W/marked.ppm"
 { printf '\r\n'; lines 201 260 | head -c -2; } >&9
-sleep 0.3
-"$D/xside" picture "$id" "$W/then.ppm"
-cmp -s "$W/marked.ppm" "$W/then.ppm" && tell "the count stays at 20"
+other_picture() { "$D/xside" picture "$id" "$W/then.ppm" && ! cmp -s "$W/marked.ppm" "$W/then.ppm"; }
+await other_picture || tell "the count stays at 20"
 views 157 180 80 && tell "nothing is marked any more"
 mouse 40 20
 xdotool click 1
@@ -521,6 +525,7 @@ mouse 5 $((row - 1))
 xdotool mousedown 1
 mouse 9 $row
 xdotool mouseup 1
+clicked
 first=$(long -v wide=50 -v row=$((top - 1)) -v col=0)
 for wide in 50 33 100 22 50; do
     size $wide
@@ -534,7 +539,7 @@ result "scrolled back the first character in view stays in the first row, what i
 
 # the button is held while the window gets another size
 size 50
-sleep 0.3
+apart
 xdotool key shift
 mouse 5 3
 now=$(long -v wide=50 -v seen=$first)
@@ -613,13 +618,25 @@ for shell in bash fish; do
     term env -i PATH="$PATH" HOME="$HOME" TERM=xterm-256color LC_ALL=C.UTF-8 PS1="$prompt" HISTFILE= "$@"
     xdotool windowfocus "$id"
     xdotool windowsize "$id" 360 252
+    clicked
     all() {     # is this all there is in the window?
+        apart
         mouse 0 0
         xdotool mousedown 1
         mouse "$1" 13
         xdotool mouseup 1
+        clicked
         "$D/clipside" ask PRIMARY UTF8_STRING "$W/has" > /dev/null
         awk '{ l[NR] = $0 } END { while (NR > 0 && l[NR] == "") NR--; for (k = 1; k <= NR; k++) print l[k] }' "$W/has" | cmp -s - "$W/want"
+    }
+    # The size is in the terminal only when its signal is on the way.  Then the shell
+    # has nothing pending, and sleeps: it waits for the next key.
+    shell_knows() {     # COLUMNS
+        child=$(pgrep -P $show) || return 1
+        [ "$(stty -F "/proc/$child/fd/0" size)" = "14 $1" ] || return 1
+        awk '$1 == "State:" { asleep = $2 == "S" }
+            ($1 == "SigPnd:" || $1 == "ShdPnd:") && $2 !~ /^0+$/ { pending = 1 }
+            END { exit !(asleep && !pending) }' "/proc/$child/status"
     }
     echo "$prompt" | sed 's/ $//' > "$W/want"
     await all 40 || tell "$shell: at first \"$(cat "$W/has")\""
@@ -631,7 +648,7 @@ for shell in bash fish; do
     xdotool type --delay 10 "$typed"
     for wide in 40 30 24 55 40; do
         xdotool windowsize "$id" $((wide * 9)) 252
-        sleep 0.3                      # the shell has its signal
+        await shell_knows $wide        # and has drawn its line again, if it does
         xdotool type Z                 # fish draws the line again at the next key
         typed=${typed}Z
         printf '%secho %s\n%s\n%s%s\n' "$prompt" $a $a "$prompt" "$typed" > "$W/want"
@@ -650,11 +667,12 @@ PROGRAM=jpterm-heap
 awk 'BEGIN { for (n = 1; n <= 300; n++) printf "%sthis is line %d", (n > 1 ? "\r\n" : ""), n }' > "$W/words"
 top() {         # is this the first row's text?
     echo "$1" > "$W/want"              # with its end, as the drag goes past it
-    sleep 0.3
+    apart
     mouse 0 0
     xdotool mousedown 1
     mouse 70 0
     xdotool mouseup 1
+    clicked
     await has || tell "$2: the first row is \"$(cat "$W/has")\", and not \"$1\""
 }
 clean_end() {   # does it end, and has it given all its memory back?
@@ -664,6 +682,7 @@ clean_end() {   # does it end, and has it given all its memory back?
 }
 arrows() { k=0; while [ $k -lt "$1" ]; do printf '\033%s' "$2"; k=$((k + 1)); done; }      # HOW MANY WHICH
 runs "$W/words"
+clicked
 mouse 10 10
 xdotool key shift+Prior
 top "this is line 265" "Shift+Page Up"
@@ -675,6 +694,7 @@ top other "the wheel on the other screen"
 mouse 10 10
 xdotool key shift+Prior shift+Next
 printf '\033[?1049l' >&9
+sleep 0.3                              # jpterm has read it
 top "this is line 277" "back on the main screen"
 sleep 0.1
 # (with Shift a program gets ESC [ 5 ; 2 ~)
@@ -690,6 +710,7 @@ top "this is line 1" "CSI 2 J leaves them"
 printf '\033[3J' >&9
 sleep 0.2
 printf '\033[Hempty' >&9
+sleep 0.3                              # and this
 top empty "CSI 3 J"
 wheel up 3
 top empty "after CSI 3 J there are none"
@@ -712,18 +733,20 @@ sleep 0.1
 wheel up 3
 mouse 7 3
 xdotool mouseup 1
+clicked
 awk 'BEGIN { printf " line 260\n"; for (n = 261; n < 292; n++) printf "this is line %d\n", n; printf "this " }' > "$W/want"
 await has || tell "from line 292 to 260, with the wheel on the way: \"$(cat "$W/has")\""
 xdotool key a
-sleep 0.3
+apart
 mouse 5 2
 xdotool mousedown 1
 xdotool mousemove 300 700              # below the window, at the bottom: nothing
 sleep 0.2
 xdotool mouseup 1
-sleep 0.3
+clicked
 xdotool windowmove "$id" 0 300
 sleep 0.2
+apart
 xdotool mousemove 100 500 mousedown 1 mousemove 100 100
 sleep 1
 "$D/xside" picture "$id" "$W/1.ppm"
@@ -753,7 +776,7 @@ result "scrolled back, with a part marked, it is not awake once, and no memory i
 # one line of 1 MB, by three clicks in a window of 24 rows
 awk 'BEGIN { for (n = 1; n <= 105000; n++) printf "%09d ", n }' > "$W/long"
 runs "$W/long"
-sleep 0.3
+all_read
 mouse 10 10
 xdotool click --repeat 3 --delay 40 1
 { sed 's/ *$//' "$W/long" | tr -d '\n'; echo; } > "$W/want"
@@ -770,8 +793,8 @@ size() { awk '$1 == "Pss_Anon:" { print $2 }' "/proc/$show/smaps_rollup"; }
 colored 1 3000 > "$W/many"
 runs "$W/many" --back 1
 small=$(size)
+all_read
 wheel up 250
-sleep 0.3
 mouse 13 0
 xdotool click --repeat 2 --delay 40 1
 "$D/clipside" ask PRIMARY UTF8_STRING "$W/has" > /dev/null

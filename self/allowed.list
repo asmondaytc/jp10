@@ -12,6 +12,9 @@
 #   gone   COMMAND BEFORE LINE    a line of the usage that only the C one has, and the
 #                                 line both have that it comes after.  COMMAND is seed for what
 #                                 it says of itself
+#   apart  NAME WHY               a difference that stays, for good, and why.  The other
+#                                 lines are what the C one catches up on, or what ends with
+#                                 it.  self/allowtest.sh has a test for each NAME
 more	time
 usage	time	       jp10 time FILE    build, run, and show where the time went, line by line
 words	time	names --check x.j10	jp10: error: --check works with build, run, asm, asks and time, not 	jp10: error: --check works with build, run, asm and asks, not 
@@ -19,3 +22,4 @@ less	learn	jp10: error: jp10 learn is not in 2.0	    It comes in 2.1.
 gone	learn	       jp10 instructions                       the words of JP10, for programs to read	       jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled
 gone	learn	       jp10 instructions                       the words of JP10, for programs to read	                         it, in JP10; OPTIONS go to gcc
 gone	seed	       build, run and asm take --check before FILE: tests while it runs	       This is jp10-seed, the translator in C: it is there to build jp10.
+apart	lib-beside	jp10 looks for lib/ beside itself first, and the C one only in the path built in: how a tool finds its files is not the language

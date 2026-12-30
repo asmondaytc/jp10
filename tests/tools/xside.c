@@ -14,7 +14,10 @@
  *   xside focus root     no window has the keys
  *   xside picture ID FILE.ppm    what the window shows
  *   xside title ID       its names and its classes, as others read them
+ *   xside time 0         the server's clock, in ms: what it stamps on every click
+ *   xside after TIME MS  waits until more than MS have passed on it since TIME
  */
+#define _DEFAULT_SOURCE        /* usleep */
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
@@ -23,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static void message(Display *d, Window w, const char *type, const char *what, int bits)
 {
@@ -90,6 +94,15 @@ static int picture(Display *d, Window w, const char *name)
     return fclose(f) != 0;
 }
 
+/* The server's clock now: it stamps the news of a changed property with it. */
+static unsigned server_time(Display *d, Window mine)
+{
+    XEvent e;
+    XChangeProperty(d, mine, XA_WM_NAME, XA_STRING, 8, PropModeAppend, (const unsigned char *) "", 0);
+    XWindowEvent(d, mine, PropertyChangeMask, &e);
+    return (unsigned) e.xproperty.time;
+}
+
 int main(int argc, char **argv)
 {
     Display *d;
@@ -109,6 +122,15 @@ int main(int argc, char **argv)
         property(d, w, "_NET_WM_NAME");
         property(d, w, "WM_CLASS");
         property(d, w, "WM_PROTOCOLS");
+    } else if (!strcmp(argv[1], "time") || (!strcmp(argv[1], "after") && argc > 3)) {
+        Window mine = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 1, 1, 0, 0, 0);
+        unsigned since = (unsigned) strtoul(argv[2], NULL, 10), passed;
+        XSelectInput(d, mine, PropertyChangeMask);
+        if (!strcmp(argv[1], "time")) printf("%u\n", server_time(d, mine));
+        else {
+            unsigned ms = (unsigned) atoi(argv[3]);
+            while ((passed = server_time(d, mine) - since) <= ms) usleep((ms + 1 - passed) * 1000);
+        }
     } else if (!strcmp(argv[1], "keys")) {
         int code, low, high, i;
         XDisplayKeycodes(d, &low, &high);

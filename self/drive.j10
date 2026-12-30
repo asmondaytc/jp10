@@ -13,7 +13,7 @@ use strbuf
 use strings
 use print
 use scan
-use where
+use findlib
 use instr
 use ptree
 
@@ -413,8 +413,9 @@ function show_path {
 
     preserve rbx, rbp, r12-r15 {
         mov path, s0
-        lea lib_dir, dir
-        mov begins(s0, dir), y
+        mov lib_dir(), dir
+        mov 0, y
+        if dir[0] != 0 { mov begins(s0, dir), y }
         if y = 0 {
             # Inside the folder self/check runs in: without that folder.
             mov env_text("PWD"), raw

@@ -39,8 +39,9 @@ use files
 use strbuf
 use strings
 use guard
-use where
 use drive
+use findlib
+use where
 use linemap
 use users
 use header
@@ -854,6 +855,8 @@ data    syscall_file : *u8 = 0
         name_mode : i64 = NAMES_SHOWN
         lib_hits : *i64 = 0
         note_kinds : reads *u8[8] = { "function never called", "library function unreached", "uses never read", "changes never written", "asks never asked", "data never read", "name never used", "library unneeded" }
+        # The order of the notes: the file, the line, the kind, and the place among those
+        note_order : i64[8] = { offsetof(Note, place), SORT_I64, offsetof(Note, line), SORT_I64, offsetof(Note, kind), SORT_I64, offsetof(Note, nth), SORT_I64 }
         name_prog : *Prog = 0
         name_fn : *FuncDef = 0
         seen_list : **u8 = 0
@@ -3596,18 +3599,14 @@ functions
         returns rax i64
         changes rcx, rdx, rsi, rdi
         uses    ngot, got_list
-    find_note(rdi one: *Note, rsi n: i64)
-        returns rax i64
-        changes rsi, rdi
-        uses    note_list
     take_notes(rdi p: *Prog)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, nnotefiles, file_room, note_files, hit_lib, edge_list, nedge, edge_room, all_read, nnotes, note_room, note_list, name_mode, name_prog, name_fn, seen_list, nseen, seen_room, lib_hits
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm2, nnotefiles, file_room, note_files, hit_lib, edge_list, nedge, edge_room, all_read, nnotes, note_room, note_list, name_mode, name_prog, name_fn, seen_list, nseen, seen_room, lib_hits
         changes working
-        uses    word_names, word_kinds, ngot, got_list, hold_on, instrs, jumps, left_out, foreign_jumps
+        uses    word_names, word_kinds, ngot, got_list, hold_on, instrs, jumps, left_out, foreign_jumps, note_order
     notes_report(rdi p: *Prog)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, nnotefiles, file_room, note_files, hit_lib, edge_list, nedge, edge_room, all_read, nnotes, note_room, note_list, name_mode, name_prog, name_fn, seen_list, nseen, seen_room, lib_hits
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm2, nnotefiles, file_room, note_files, hit_lib, edge_list, nedge, edge_room, all_read, nnotes, note_room, note_list, name_mode, name_prog, name_fn, seen_list, nseen, seen_room, lib_hits
         changes working
-        uses    word_names, word_kinds, ngot, got_list, note_kinds, hold_on
+        uses    word_names, word_kinds, ngot, got_list, note_kinds, hold_on, note_order
         uses    instrs, jumps, left_out, foreign_jumps
     goes_out(rdi p: *Prog, rsi fd: *FuncDef)
         returns rax yes: i64
@@ -3701,6 +3700,7 @@ functions
         returns never
     declarations()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, syscall_file
+        asks    readlink
     line_asked(rdi s: reads *u8, rsi how: reads *u8)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -4501,6 +4501,7 @@ function cycle_text {
 # in the program's folder.
 function choose_path {
     regs rbx mine : *u8
+          rax own_lib : reads *u8      # JP10's own lib/
           r12 built : *u8
           r14 inm : i64
           r15 inb : i64
@@ -4521,7 +4522,8 @@ function choose_path {
         mov from, src
         mov line, at
         mov join_lib(top_dir, spell), mine
-        mov join_lib(lib_dir, spell), built
+        mov lib_dir(), own_lib
+        mov join_lib(own_lib, spell), built
         mov mine as reads *u8, rd
         mov exists_file(rd), inm
         mov built as reads *u8, rd
@@ -4559,7 +4561,8 @@ function choose_path {
             call strbuf_init(b)
             call buf_add(b, spell)
             call buf_add(b, "_check")
-            mov join_lib(lib_dir, b.p), mine
+            mov lib_dir(), own_lib
+            mov join_lib(own_lib, b.p), mine
             mov exists_file(mine), y
             if y != 0 { mov mine, built }
         }
@@ -4831,6 +4834,7 @@ function read_one {
 # buffer first.  Every library that uses print uses that one then.
 function swap_print {
     regs r15 top : *Prog
+          rax own_lib : reads *u8      # JP10's own lib/
           rbx old : *Prog
           r12 neu : *Prog
           r13 i : i64
@@ -4845,10 +4849,12 @@ function swap_print {
             mov got_find("print"), g
             if g = 0 { return }
             mov g.prog, old
-            mov join_lib(lib_dir, "print"), path0
+            mov lib_dir(), own_lib
+            mov join_lib(own_lib, "print"), path0
             mov eq(old.path, path0), y
             if y = 0 { return }
-            mov join_lib(lib_dir, t_print_c), path0
+            mov lib_dir(), own_lib
+            mov join_lib(own_lib, t_print_c), path0
             mov path0, again
             mov exists_file(path0), y
             if y = 0 { return }
@@ -21022,6 +21028,7 @@ function ask_for {
 # goes no further than the library.
 function ask_apply {
     regs rbx w0 : *UsesWalk
+          rax own_lib : reads *u8      # JP10's own lib/
           r12 cal0 : *Decl
           r13 i : i64
           rax rows : *Listed
@@ -21040,7 +21047,8 @@ function ask_apply {
         mov line, line0
         mov home, home0
         if home0 != 0 {
-            mov begins(home0.path, lib_dir), y
+            mov lib_dir(), own_lib
+            mov begins(home0.path, own_lib), y
             if y != 0 { return }
         }
         # Inside the group, what it lists does not count yet.
@@ -36974,6 +36982,7 @@ function lower_return {
 # An asm block: its lines as they were written, without their indent.
 function lower_asm {
     regs rbx lo0 : *Low
+          rax own_lib : reads *u8      # JP10's own lib/
           r12 s0 : *Stmt
           r13 i : i64
           rax lines : *i64
@@ -36990,7 +36999,8 @@ function lower_asm {
         mov s, s0
         mov 0, i
         mov lo0.p, p
-        mov begins(p.path, lib_dir), y
+        mov lib_dir(), own_lib
+        mov begins(p.path, own_lib), y
         if y = 0 { mov 1, lo0.raws }
         mov s0.line, lo0.raw_at via rax
         # A block that may leave the section, or skip or repeat lines, has one
@@ -39627,6 +39637,7 @@ function count_block {
 # A file as a warning has it, but lib/print.j10 for one of lib/.
 function put_file {
     regs rbx path0 : *u8
+          rax own_lib : reads *u8      # JP10's own lib/
           rax y : i64
           rcx i : i64
           rdx at : i64
@@ -39634,7 +39645,8 @@ function put_file {
 
     preserve rbx {
         mov p.path, path0
-        mov begins(path0, lib_dir), y
+        mov lib_dir(), own_lib
+        mov begins(path0, own_lib), y
         if y = 0 {
             call print_text(path0)
             return
@@ -40013,6 +40025,7 @@ function mark_file {
 # program's folder, each after those it uses.
 function list_files {
     regs rbx p0 : *Prog
+          rax own_lib : reads *u8      # JP10's own lib/
           r12 i : i64
           rax kids : **Prog
           rax y : i64
@@ -40039,7 +40052,8 @@ function list_files {
             call list_files(kids[i])
             inc i
         }
-        mov begins(p0.path, lib_dir), y
+        mov lib_dir(), own_lib
+        mov begins(p0.path, own_lib), y
         if y != 0 { return }
         mov note_files, kids as **u8
         if kids[0] = p0 { return }
@@ -40313,31 +40327,11 @@ function note_after {
     sub b.nth, d
 }
 
-# Is this note among the first n already?
-function find_note {
-    regs rbx one0 : *Note
-          r12 i : i64
-          rax list : **u8
-          rax y : i64
-
-    preserve rbx, r12 {
-        mov one, one0
-        mov n, i
-        loop {
-            dec i
-            jl break
-            mov note_list, list
-            mov note_after(list[i] as *Note, one0), y
-            if y = 0 { return 1 }
-        }
-        return 0
-    }
-}
-
 # All the notes, in the order they are printed, each once
 # ---- asm blocks, which are deprecated --------------------------------------------
 function from_jp10 {
     regs  rbx path0 : *u8
+          rax own_lib : reads *u8      # JP10's own lib/
           r12 dir   : reads *u8
           r13 size  : i64
           rcx dev   : u64
@@ -40350,7 +40344,8 @@ function from_jp10 {
 
     preserve rbx, r12, r13 {
         mov path, path0
-        mov begins(path0, lib_dir), y
+        mov lib_dir(), own_lib
+        mov begins(path0, own_lib), y
         if y != 0 {
             mov 1, yes
             return
@@ -40371,7 +40366,7 @@ function from_jp10 {
             mov 0, yes
             return
         }
-        lea lib_dir, what
+        mov lib_dir(), what
         lea stat_lib, buf
         mov ask newfstatat(-100, what, buf as *u8, 0), r
         if r < 0 {
@@ -40563,6 +40558,9 @@ function take_notes {
           rcx prev : *Note
           rax y : i64
           rcx raw : *u8
+          rdx keys : reads *i64
+    stack sorted : *Note               # the notes to keep, side by side
+          apart : i64
 
     preserve rbx, rbp, r12-r15 {
         mov p, p0
@@ -40590,6 +40588,12 @@ function take_notes {
             call note_libs(pf)
             inc i
         }
+        if nnotes = 0 { return }
+        mov nnotes, i
+        imul sizeof(Note), i
+        mov heap_alloc(i), raw
+        if raw = 0 { call stop() }
+        mov raw as *Note, sorted
         mov 0, kept
         mov 0, i
         loop {
@@ -40614,26 +40618,35 @@ function take_notes {
                 mov saw_reach(one.by), y
                 if y = 0 { continue }
             }
-            mov find_note(one, kept), y
-            if y != 0 { continue }
-            mov kept, j
-            loop {
-                cmp 0, j
-                jle break
-                mov note_list, list
-                mov list[j - 1] as *Note, prev
-                mov note_after(prev, one), y
-                cmp 0, y
-                jle break
-                mov note_list, list
-                mov list[j - 1], raw
-                mov raw, list[j]
-                dec j
+            mov sorted, prev
+            lea prev[kept], prev
+            call copy_bytes(prev as *u8, one as *u8, sizeof(Note))
+            inc kept
+        }
+        # Sorted once.  Two that are the same would be a mistake in what makes them
+        lea note_order, keys
+        mov sort_records(sorted as *u8, kept, sizeof(Note), keys, 4), y
+        if y != 0 { call stop() }
+        mov 0, i
+        loop {
+            cmp kept, i
+            jge break
+            mov sorted, one
+            lea one[i], one
+            if i > 0 {
+                mov one, prev
+                sub sizeof(Note), prev
+                mov note_after(one, prev), apart
+                if apart = 0 {
+                    mov one.file, pf
+                    call eprint("jp10: error: internal error: two notes in one place, on line ", one.line, " of ", pf.path, ": ", prev.name, " and ", one.name, "\n    This is a bug in jp10.\n")
+                    call leave(1)
+                }
             }
             mov note_list, list
             mov one as *u8, raw
-            mov raw, list[j]
-            inc kept
+            mov raw, list[i]
+            inc i
         }
         mov kept, nnotes
     }
@@ -41861,7 +41874,9 @@ function not_yet {
 # JP10_SYSCALLS names.
 function declarations {
     regs rax p : *u8
+          rax own_lib : reads *u8      # JP10's own lib/
 
+    call find_lib()
     mov env_text("JP10_SYSCALLS"), p
     if p != 0 {
         if p[0] != 0 {
@@ -41869,7 +41884,8 @@ function declarations {
             return
         }
     }
-    mov copy_name(sys_file), p
+    mov lib_dir(), own_lib
+    mov joined(own_lib, "syscalls.j10", "", "", ""), p
     mov p, syscall_file
 }
 
@@ -41920,7 +41936,7 @@ function start {
     mov argv[1], cmd
     mov eq(cmd, "--version"), y
     if y != 0 && argc = 2 {
-        call print("JP10 2.0.1\n")
+        call print("JP10 ", version, "\n")
         call leave(0)
     }
     mov eq(cmd, "learn"), y
@@ -41953,6 +41969,7 @@ function start {
     }
     mov eq(cmd, "users"), y
     if y != 0 {
+        call find_lib()
         call start_guard(TO_USERS, 0)
         call users_run(argc, argv)
     }

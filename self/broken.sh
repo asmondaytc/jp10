@@ -48,10 +48,11 @@ export TMPDIR=self/scratch
 # self/etest.sh, calltest self/qtest.sh, notes self/ntest.sh, ask self/ktest.sh, upgrade
 # self/gtest.sh, deep self/xtest.sh, lists self/stest.sh, loud self/wtest.sh,
 # wasc self/otest.sh, samples self/ztest.sh, readmap self/maptest.sh,
-# report self/reptest.sh, time self/timetest.sh, and learnread self/learntest.sh, whose copy
-# is of learnshow.j10: check.j10 does not use learnread.j10 yet.  grid is a ninth of self/grid.sh.  guard:PART is that part of self/jtest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
+# report self/reptest.sh, find self/findtest.sh, time self/timetest.sh,
+# and learnread self/learntest.sh, whose copy is of learnshow.j10: check.j10 does not use learnread.j10 yet.
+# grid is a ninth of self/grid.sh.  guard:PART is that part of self/jtest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
 # self/scan.j10, self/users.j10, self/guard.j10, self/samples.j10, self/readmap.j10, self/report.j10,
-# self/time.j10, self/linemap.j10 or self/header.j10.
+# self/time.j10, self/findlib.j10, self/linemap.j10 or self/header.j10.
 #
 # No row may name send_signal: a copy in which that function is broken could send a signal
 # to every process there is.  fit refuses one, and "run" too.
@@ -806,6 +807,13 @@ rows() {
     row notes note_after 'sub b.line, d' 'mov 0, d'
     row notes note_after 'sub b.nth, d' 'mov 0, d'
     row notes take_notes 'if y = 0 { continue }' ''
+    # the notes: sorted, none compared with all before it, and two the same end jp10 with an internal error
+    row notes warn_regs 'N_CHANGES, i, rnm, d0' 'N_CHANGES, 0, rnm, d0'
+    row notes warn_vars 'add REG_N, y' ''
+    row notes take_notes 'mov sort_records(sorted as *u8, kept, sizeof(Note), keys, 4), y' 'mov 0, y'
+    row notes take_notes 'mov sort_records(sorted as *u8, kept, sizeof(Note), keys, 4), y' 'mov sort_records(sorted as *u8, kept, sizeof(Note), keys, 2), y'
+    row notes take_notes 'if apart = 0 {' 'if apart != 0 {'
+    row notes take_notes 'inc kept' 'mov kept, j ~~ loop { ~~ dec j ~~ jl break ~~ mov sorted, prev ~~ lea prev[j], prev ~~ mov note_after(one, prev), apart ~~ if apart = 0 { break } ~~ } ~~ inc kept'
     row notes note_warn 'if hold_on = HOLD_NONE { return }' ''
     row notes place_funcs 'if hold_on != HOLD_NONE { mov hold0, hold_on }' 'mov hold0, hold_on'
     row notes place_funcs 'if hold_on != HOLD_NONE { mov 0, hold_on }' 'mov 0, hold_on'
@@ -1366,6 +1374,25 @@ rows() {
     row grid check_op_types 'if row.sign = ONLY_UNSIGNED {' 'if row.sign = ONLY_SIGNED {'
     row grid check_pointer_op 'if row.pointers = 0 {' 'if row.pointers = 9 {'
     row grid var_op 'if row.kind = IK_COMPARE { mov 1, k }' 'mov 1, k'
+    # Which lib/ is JP10's own
+    row find look_beside 'mov whole, places[0] @@ mov whole, places[1]' 'mov whole, places[1] @@ mov whole, places[0]'
+    row find look_beside 'mov whole, places[0]' ''
+    row find look_beside 'mov whole, places[1]' ''
+    row find find_lib 'mov whole, places[2]' ''
+    row find look_beside 'this_program, text_at, PATH_ROOM' 'this_program, text_at, PATH_ROOM / 64'
+    row find look_beside 'if size <= 0 || size >= PATH_ROOM { return }' 'if size <= 0 || size >= PATH_ROOM || answer[size - 1] = 41 { return }'
+    row find look_beside 'readlink(this_program,' 'readlink("/proc/self/cwd",'
+    row find path_of 'mov strbuf_add(path, declared), status' 'mov strbuf_add(path, "print.j10"), status'
+    row find find_lib 'if status != -ENOENT && status != -ENOTDIR && status != -ENAMETOOLONG {' 'if status = 99 {'
+    row find find_lib 'if same != 0 {' 'if same = 99 {'
+    row find after 'if line[0] != letter { return 0 }' ''
+    row find stamp_of 'if rest != 0 {' 'if rest = 0 {'
+    row find stamp_of 'mov rest, name' 'mov 0, rest[version.len] ~~ mov rest, name'
+    row find stamp_of 'lea no_stamp, name' 'lea version, name'
+    row find stamp_of "cmp '#', line[0]" "cmp line, line"
+    row find other_version 'mov 0, kept[size - 1]' ''
+    row find no_lib 'if place != 0 {' 'if place != 0 && i != 1 {'
+    row find declarations 'call find_lib()' ''
     # The script for a new computer
     row first:0 write_s '*.s) cp "$a" "$KEPT" ;;' '*.s) head -n 9 "$a" > "$KEPT" ;;'
     row first:0 write_s 'cp "$d/check.s" self/check.s' 'cp "$d/check.s" check.s'
@@ -1375,17 +1402,17 @@ rows() {
     row first:4 own_environment 'LDEMULATION GNUTARGET' 'GNUTARGET'
     row first:0 own_environment '[ -z "$cleared" ] ||' ':'
     row first:0 own_environment '+set}' ':-}'
-    row first:3 look_first '= 2 ] ||' '-ge 1 ] ||'
-    row first:3 look_first '= 2 ] ||' '-ge 2 ] ||'
+    row first:3 look_first '= 1 ] ||' '-ge 0 ] ||'
+    row first:3 look_first '= 1 ] ||' '-ge 1 ] ||'
     row first:3 look_first 'case $root in' 'case x in'
     row first:3 look_first '[ -f self/check.s ] ||' '[ -d self ] ||'
     row first:1 make_room 'cd "$FIRST_ROOT" && ' ''
     row first:2 make_room "trap 'rm -rf \"\$new\"' EXIT" ''
     row first:1 first_one 's/[&|]/\\&/g' 's/[&]/\\&/g'
-    row first:1 first_one '$to/lib/\\1' '/lib/\\1'
+    row first:1 first_one '"$to/lib/' '"/lib/'
     row first:1 first_one 'ld -e start' 'ld -e 0'
     row first:2 first_one 'as -o "$new/first.o" "$new/first.s" &&' 'rm -f self/check; as -o "$new/first.o" "$new/first.s" &&'
-    row first:1 write_where 'lib_dir  =' 'lib_dir ='
+    row first:1 write_where 'built_dir =' 'built_dir  ='
     row first:2 write_where '> "$new/self/where.j10"' '> self/where.j10'
     row first:3 build_twice '|| differ' '|| :'
     row first:3 build_twice '|| differ' '|| { in_place; exit 1; }'
@@ -1413,7 +1440,7 @@ agree() {
     UNBUILT=$PWD/$3/unbuilt
     export STOPPED SPENT UNBUILT
     rm -f "$STOPPED" "$SPENT" "$UNBUILT" "$3/test.said"
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ] || [ "$2" = loud ] || [ "$2" = wasc ] || [ "$2" = grid ] || [ "$2" = samples ] || [ "$2" = readmap ] || [ "$2" = report ] || [ "$2" = time ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ] || [ "$2" = loud ] || [ "$2" = wasc ] || [ "$2" = grid ] || [ "$2" = samples ] || [ "$2" = readmap ] || [ "$2" = report ] || [ "$2" = time ] || [ "$2" = find ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
@@ -1434,6 +1461,7 @@ agree() {
         [ "$2" != readmap ] || t=self/maptest.sh
         [ "$2" != report ] || t=self/reptest.sh
         [ "$2" != time ] || t=self/timetest.sh
+        [ "$2" != find ] || t=self/findtest.sh
         part="0 24"
         # (part 0 of the grid tests the table too, and that is not what is broken here)
         [ "$2" != grid ] || t=self/grid.sh part="1 9"
@@ -1508,7 +1536,7 @@ check_that_failed() {
 program_of() { case $1 in learnread) echo learnshow ;; *) echo check ;; esac; }
 
 # (self/ftest.sh gives a file that is not in the translator)
-files="${BROKEN_FILES:-self/check.j10 self/guard.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/samples.j10 self/readmap.j10 self/report.j10 self/time.j10 self/learnread.j10 self/first.sh}"
+files="${BROKEN_FILES:-self/check.j10 self/guard.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/samples.j10 self/readmap.j10 self/report.j10 self/time.j10 self/findlib.j10 self/learnread.j10 self/first.sh}"
 
 if [ "${1:-}" = fit ]; then
     if [ -n "${2:-}" ]; then
@@ -1537,7 +1565,7 @@ if [ "${1:-}" = fit ]; then
                 if (func_of[i] == "send_signal") why = "no copy may have that one broken"
                 else if (test[i] ~ /^first:/) { if (name !~ /^[0-4]$/) why = "self/ytest.sh has no part " name }
                 else if (test[i] ~ /^(152:)?guard:/) { if (!(name in part)) why = "self/jtest.sh has no part " name }
-                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|grid|samples|readmap|report|time|learnread)$/ && (getline line < t) < 0) why = "there is no test " t
+                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|grid|samples|readmap|report|time|find|learnread)$/ && (getline line < t) < 0) why = "there is no test " t
                 if (why != "") ;
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if ((test[i] ~ /^first:/) != (func_of[i] in in_sh)) why = "a test first:PART is for self/first.sh, and no other is"

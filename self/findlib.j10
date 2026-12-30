@@ -1,0 +1,275 @@
+######################################################################
+##  findlib.j10: which lib/ is JP10's own, for check.j10
+######################################################################
+# jp10 looks beside itself first, and then in the path built into it, so an
+# unpacked release works in any folder.  The paper is docs/papers/lib-beside.md.
+# The one in C has only the path built in: self/allowed.list says so.
+library findlib
+use files
+use heap
+use print
+use strbuf
+use strings
+use scan
+use where
+
+const   ENOENT       = 2
+        ENOTDIR      = 20
+        ENAMETOOLONG = 36
+        PATH_ROOM    = 4096            # PATH_MAX: no path of Linux has more, with its 0
+
+data    # The folder that was found, with the / at its end; "" until then
+        found  : reads *u8 = ""
+
+buffers # Where it is looked for, in this order.  Without an answer from Linux
+        # only the last one is there: the others are 0.
+        places : *u8[3]
+        answer : u8[PATH_ROOM]         # what Linux says of this program
+
+text    public version = "2.0.1"       # here and nowhere else
+        this_program = "/proc/self/exe"
+        # (no / before these: self/first.sh finds the folder built in by its own)
+        beside    = "lib/"
+        shared    = "share/jp10/lib/"
+        declared  = "syscalls.j10"     # a folder counts when this is in it
+        stamp     = "# This lib/ is of JP10 "
+        no_stamp  = "2.0.1 or older"
+        nothing   = ""
+
+functions
+    # The folder of JP10's own libraries, with a / at its end; "" before find_lib.
+    public lib_dir()
+        returns rax folder: reads *u8
+        uses    found
+    # Finds it, once.  With none, one of another version, or one that cannot be
+    # read, jp10 ends here.
+    public find_lib()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes found, places, answer
+        asks    readlink
+    look_beside()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes places, answer
+        asks    readlink
+    # FOLDER, MIDDLE and syscalls.j10, in a piece of the heap
+    path_of(rdi folder: reads *u8, rsi middle: reads *u8)
+        returns rax whole: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # What comes after START in a line that begins with it, or 0.
+    after(rdi line: *u8, rsi start: reads *u8)
+        returns rax *u8
+        changes rcx, rsi, rdi
+    # The version a syscalls.j10 says it is of, or "2.0.1 or older".
+    stamp_of(rdi whole: *u8)
+        returns rax name: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    no_memory()
+        returns never
+    other_version(rdi folder: *u8, rsi name: reads *u8)
+        returns never
+    no_lib()
+        returns never
+
+code
+function lib_dir {
+    mov found, folder
+}
+
+function no_memory {
+    call eprint("jp10: error: out of memory\n    Close other programs and try again.\n")
+    call leave(1)
+}
+
+function path_of {
+    regs  rbx kept   : reads *u8
+          r12 start  : reads *u8
+          rdi path   : *StrBuf
+          rax status : i64
+    stack made : StrBuf
+
+    preserve rbx, r12 {
+        mov folder, start
+        mov middle, kept
+        lea made, path
+        mov strbuf_init(path), status
+        if status != 0 { call no_memory() }
+        lea made, path
+        mov strbuf_add(path, start), status
+        if status != 0 { call no_memory() }
+        lea made, path
+        mov strbuf_add(path, kept), status
+        if status != 0 { call no_memory() }
+        lea made, path
+        mov strbuf_add(path, declared), status
+        if status != 0 { call no_memory() }
+        mov made.p, whole
+    }
+}
+
+# The first two places, from the folder this program is in.
+function look_beside {
+    regs  rbx last   : i64             # the last / of a path
+          rax size   : i64
+          rax whole  : *u8
+          rdx text_at : *u8
+
+    preserve rbx {
+        lea answer, text_at
+        mov ask readlink(this_program, text_at, PATH_ROOM), size
+        # No answer, one that may be cut short, or no path from the root
+        if size <= 0 || size >= PATH_ROOM { return }
+        if answer[0] != '/' { return }
+        # Up to the last /, which takes away a " (deleted)" too
+        mov size, last
+        loop {
+            dec last
+            cmp '/', answer[last]
+        } jne
+        mov 0, answer[last + 1]
+        mov path_of(answer, beside), whole
+        mov whole, places[0]
+        # The folder above; that of / is / itself
+        loop {
+            cmp 0, last
+            je break
+            dec last
+            cmp '/', answer[last]
+        } jne
+        mov 0, answer[last + 1]
+        mov path_of(answer, shared), whole
+        mov whole, places[1]
+    }
+}
+
+function after {
+    regs  rcx letter : u8
+
+    loop {
+        mov start[0], letter
+        cmp 0, letter
+        je break
+        if line[0] != letter { return 0 }
+        add 1, line
+        add 1, start
+    }
+    return line
+}
+
+function stamp_of {
+    regs  rbx line   : *u8
+          r12 end    : *u8
+          rax rest   : *u8
+          rcx letter : u8
+
+    preserve rbx, r12 {
+        mov whole, line
+        # The comment at the head of the file, a line at a time
+        loop {
+            cmp '#', line[0]
+            jne break
+            mov line, end
+            loop {
+                mov end[0], letter
+                if letter = 0 || letter = '\n' { break }
+                add 1, end
+            }
+            mov after(line, stamp), rest
+            if rest != 0 {
+                mov 0, end[0]
+                mov rest, name
+                return
+            }
+            cmp 0, end[0]
+            je break
+            mov end, line
+            add 1, line
+        }
+        lea no_stamp, name
+    }
+}
+
+function other_version {
+    regs  rbx kept : *u8
+          r12 said : reads *u8
+          rax size : i64
+
+    mov folder, kept
+    mov name, said
+    mov str_length(kept), size
+    mov 0, kept[size - 1]              # without its / at the end
+    call eprint("jp10: error: this jp10 is ", version, ", and its libraries are of ", said, "\n    The libraries are in ", kept, "\n    Keep bin/ and share/ of one release together, or run make install in the source.\n")
+    call leave(1)
+}
+
+function no_lib {
+    regs  rbx i     : i64
+          r12 place : *u8
+          rax size  : i64
+
+    call eprint("jp10: error: jp10 cannot find its libraries\n    It looked for syscalls.j10 in:\n")
+    mov 0, i
+    loop {
+        mov places[i], place
+        if place != 0 {
+            mov str_length(place), size
+            sub declared.len, size
+            mov 0, place[size - 1]
+            call eprint("        ", place, "\n")
+        }
+        inc i
+        cmp 3, i
+    } jl
+    call eprint("    Keep bin/ and share/ of the release in one folder, or run make install in the source.\n")
+    call leave(1)
+}
+
+function find_lib {
+    regs  rbx i      : i64
+          r12 place  : *u8             # a syscalls.j10, with its folder
+          rax status : i64
+          rax whole  : *u8
+          rax name   : reads *u8
+          rax same   : i64             # 0 when they are
+          rax size   : i64
+          rdi bytes_at : **u8
+          rsi size_at  : *i64
+    stack bytes  : *u8
+          count  : i64
+          said   : reads *u8
+
+    if found[0] != 0 { return }
+    preserve rbx, r12 {
+        call look_beside()
+        mov path_of(built_dir, nothing), whole
+        mov whole, places[2]
+        mov 0, i
+        loop {
+            mov places[i], place
+            if place != 0 {
+                lea bytes, bytes_at
+                lea count, size_at
+                mov file_read_all(place, bytes_at, size_at), status
+                cmp 0, status
+                je break
+                # Only what is not there leads to the next place
+                if status != -ENOENT && status != -ENOTDIR && status != -ENAMETOOLONG {
+                    call eprint("jp10: error: cannot open ", place, "\n    Check the file name and that you can read it.\n")
+                    call leave(1)
+                }
+            }
+            inc i
+            cmp 3, i
+            jl continue
+            call no_lib()
+        }
+        mov str_length(place), size
+        sub declared.len, size
+        mov 0, place[size]
+        mov stamp_of(bytes), name
+        mov name, said
+        mov str_compare(name, version), same
+        if same != 0 { call other_version(place, said) }
+        mov place, found
+        call heap_free(bytes)
+    }
+}

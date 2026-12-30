@@ -11,6 +11,7 @@
 program learnshow
 use drive
 use files
+use findlib
 use guard
 use hash
 use heap
