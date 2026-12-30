@@ -1,0 +1,7 @@
+# jp10 learn names the bits of a test that has none.
+file learn.c
+old
+        char *what = s->op[0].imm != 0 ? bit_test_of(F, setter) : NULL;
+new
+        char *what = bit_test_of(F, setter);
+end

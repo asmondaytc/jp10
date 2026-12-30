@@ -21,6 +21,7 @@
 #   keptnote  gcc's instruction stands beside its line, however many lines there are
 #   ownnote   what is said of a refused function does not turn up in the next one
 #   longtype  two structs that differ only after many letters stay two
+#   bits      the numbers a test of bits is for: none, and up to the last bit
 #   widecast  a number of the other sign goes into a wide multiply with its as
 [ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/learncode.sh JP10 FOLDER PART" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C
@@ -270,6 +271,30 @@ END
     ! grep -q 'before it' "$out/one" || wrong "after has a note of refused: $(grep 'before it' "$out/one")"
 }
 
+# gcc writes such a test for a switch, with numbers of its own: objdump gives others here
+bits() {
+    cp learn/months.c "$out/months.c"
+    mkdir "$out/bin"
+    cat > "$out/bin/objdump" << END
+#!/bin/sh
+[ "\$1" = -d ] || exec $(command -v objdump) "\$@"
+$(command -v objdump) "\$@" | sed -f "$out/change"
+END
+    chmod +x "$out/bin/objdump"
+    PATH=$out/bin:$PATH
+    : > "$out/change"
+    learns months 0
+    # (another gcc may write the switch another way: then there is nothing to change)
+    grep -q 'only when month is 1, 3, 5, 7, 8, 10 or 12: ' "$out/months.j10" || return 0
+    echo 's/\$0x15aa,%eax/$0x0,%eax/' > "$out/change"
+    learns months 0
+    grep -q '^    test 0, v1 ' "$out/months.j10" || wrong "no test of 0 to look at"
+    ! grep -q 'only when month is [^4]' "$out/months.j10" || wrong "a test of 0: $(grep -o 'only when month is [^4].*' "$out/months.j10")"
+    printf '%s\n' 's/\$0x15aa,%eax/$0xffffffff80000001,%rax/' 's/\$0xa50,%eax/$0xa50,%rax/' > "$out/change"
+    learns months 0
+    grep -q 'only when month is 0, 31, 32, .*, 61, 62 or 63: ' "$out/months.j10" || wrong "up to 63: $(grep -o 'only when month is [^4].*' "$out/months.j10")"
+}
+
 widecast() {
     cat > "$out/widecast.c" << 'END'
 unsigned long mixed(long a, long b) { return (unsigned __int128)(unsigned long)a * (unsigned long)b >> 64; }
@@ -282,6 +307,6 @@ END
 }
 
 case $part in
-    inline|clone|nameless|jump|multiply|unnamed|longcall|second|twonames|longtype|keptnote|ownnote|widecast) $part ;;
+    inline|clone|nameless|jump|multiply|unnamed|longcall|second|twonames|longtype|keptnote|ownnote|widecast|bits) $part ;;
     *) echo "learncode.sh: no part $part" >&2; exit 2 ;;
 esac

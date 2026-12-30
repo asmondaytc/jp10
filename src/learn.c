@@ -2846,15 +2846,15 @@ static char *jump_words(LFn *F, int setter, const char *jump)
         return NULL;
     if (strcmp(bm, "test") == 0 && s->op[0].kind == O_IMM && s->op[1].kind == O_REG
         && (!strcmp(jump, "je") || !strcmp(jump, "jne"))) {
-        char *what = bit_test_of(F, setter);
+        char *what = s->op[0].imm != 0 ? bit_test_of(F, setter) : NULL;
 
         if (what != NULL) {
             LBuf l = { 0 };
-            int k, nb = 0, seen = 0;
+            int k, nb = 0, seen = 0, bits = s->op[1].bits;
 
-            for (k = 0; k < 63; k++)
+            for (k = 0; k < bits; k++)
                 nb += (s->op[0].imm >> k) & 1;
-            for (k = 0; k < 63; k++)
+            for (k = 0; k < bits; k++)
                 if ((s->op[0].imm >> k) & 1) {
                     seen++;
                     bput(&l, "%s%d", seen == 1 ? "" : seen == nb ? " or " : ", ", k);

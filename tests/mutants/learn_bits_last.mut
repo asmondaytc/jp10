@@ -1,0 +1,7 @@
+# jp10 learn leaves the highest bit out of the numbers a test is for.
+file learn.c
+old
+            int k, nb = 0, seen = 0, bits = s->op[1].bits;
+new
+            int k, nb = 0, seen = 0, bits = s->op[1].bits - 1;
+end
