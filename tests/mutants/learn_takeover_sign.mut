@@ -1,0 +1,7 @@
+# jp10 learn says nothing about the sign when a new name takes over a register.
+file learn.c
+old
+as_sign(xstrdup(a->name), a->type, b->type),
+new
+xstrdup(a->name),
+end

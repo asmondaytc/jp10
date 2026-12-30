@@ -1,0 +1,13 @@
+# jp10 learn fills the upper half by the sign where movsbl leaves zeros, as in 2.0.
+file learn.c
+old
+            if (in->op[0].kind != O_IMM || in->op[0].imm >= 0)
+                continue;
+        }
+new
+            if (in->op[0].kind != O_IMM || in->op[0].imm >= 0)
+                continue;
+        }
+        if (o->bits == 32)
+            continue;
+end

@@ -1,7 +1,7 @@
 /*
  * cgen.c - random C functions for jp10 learn (part 4)
  *
- *   cgen DIR [COUNT [SEED]]
+ *   cgen DIR [COUNT [SEED [copies]]]
  *
  * Writes COUNT (500 if not given) small random C functions, from a fixed
  * seed, using what the lessons use: whole numbers of each size, signed and
@@ -17,6 +17,13 @@
  *                   overflow, a division by 0, a decimal too large for a
  *                   whole number), a function that calls each with an
  *                   Input, and the table of their arguments
+ *
+ * With "copies", each function copies a variable, changes the variable, and
+ * then uses the copy: to divide it, to call with it, as the index of an item,
+ * or widened with zeros above it.
+ * gcc keeps such a copy in a register of its own, and learn may read the
+ * variable in its place only where it has not changed yet.  The functions
+ * without "copies" hardly ever do this.
  *
  * Every loop ends whatever the numbers are (a count of at most 64, the
  * text's end, the list's end, a number that shrinks), so a function that
@@ -642,6 +649,135 @@ static void stmts(int n)
         stmt();
 }
 
+/* ---- a copy, a change of what was copied, and a use of the copy ---- */
+
+static int copies;              /* the word on the command line */
+
+static Var *new_var(int t)
+{
+    Var *v = &vars[nvars++];
+
+    snprintf(v->name, sizeof v->name, "x%d", ++nlocals);
+    v->ty = t;
+    v->set = 1;
+    return v;
+}
+
+/* v changes, by one step or two that gcc does in place */
+static void change(Var *v)
+{
+    int steps = 1 + pick(2);
+
+    while (steps-- > 0) {
+        static const char *masks[] = { "~255", "~65535", "~240", "255", "65535" };
+        int op = pick(8);
+        E e = e1(dup(konst(v->ty)));
+
+        if (chance(50)) {
+            Var *o = &vars[pick(nvars)];
+
+            if (o->ty == v->ty)
+                e = e1(dup(o->name));
+        }
+        if (op == 0)
+            line(e1(fmt("%d", 1 + pick(5))), fmt("%s >>= ", v->name), ";");
+        else if (op == 1)
+            line(e, fmt("%s ^= ", v->name), ";");
+        else if (op == 2)
+            line(e1(dup(v->name)), fmt("%s = ~", v->name), ";");
+        else if (op == 6)               /* gcc writes only a part of the register */
+            line(e1(dup(masks[pick(5)])), fmt("%s &= ", v->name), ";");
+        else if (op == 7 && !is_signed(v->ty))
+            line(e1(fmt("%d", 1 + pick(24))), fmt("%s <<= ", v->name), ";");
+        else if (!is_signed(v->ty))
+            line(e, fmt("%s %s ", v->name, op == 3 ? "+=" : op == 4 ? "-=" : "*="), ";");
+        else {
+            const char *ck = op == 3 ? "add" : op == 4 ? "sub" : "mul";
+
+            ind();
+            add(&P, "%s %s= %s;\n", v->name, op == 3 ? "+" : op == 4 ? "-" : "*", e.p);
+            add(&K, "%s = ck_%s_%s(%s, %s);\n", v->name, ck, ckname[v->ty], v->name, e.k);
+        }
+    }
+}
+
+static void copied(void)
+{
+    Var *v = assignable(), *copy;
+    const char *was;
+    int t, index;
+    E use;
+
+    if (v == NULL || v->ty == TD || nlocals > 8)
+        return;
+    t = v->ty;
+    index = items != NULL && t == TL && chance(80);
+    if (index)
+        plain(fmt("%s &= 15;", v->name));
+    was = dup(v->name);
+    copy = new_var(t);
+    line(e1(dup(was)), fmt("%s %s = ", cty[t], copy->name), ";");
+    if (index && pick(2)) {             /* read before the change too */
+        Var *x = new_var(TD);
+
+        line(e1(fmt("%s[%s].price", items, copy->name)), fmt("double %s = ", x->name), ";");
+    }
+    change(v);
+    if (index) {
+        const char *field = pick(2) ? "price" : pick(2) ? "count" : "id";
+        int ft = *field == 'p' ? TD : TI;
+
+        use = e1(fmt("%s[%s].%s", items, copy->name, field));
+        t = ft;
+    } else if (t == TI && chance(40)) { /* zeros above a signed number, not its sign */
+        static const char *ops[] = { "^", "&", "|" };
+        E wide = e1(fmt("(long)(unsigned)%s", pick(2) ? copy->name : was));
+
+        t = TL;
+        use = bin(ops[pick(3)], NULL, t, wide, leaf(t));
+        if (chance(30))
+            use = e1(dup(wide.p));
+    } else if (chance(25) && is_signed(t)) {
+        const char *f = t == TL ? "labs" : "abs";
+
+        use = e2(fmt("%s(%s)", f, copy->name), fmt("ck_%s(%s)", f, copy->name));
+    } else {
+        const char *op = pick(2) ? "/" : "%";
+        E by = chance(60) ? leaf(t) : e1(dup(konst(t)));
+
+        use = e2(fmt("(%s %s %s)", copy->name, op, by.p),
+                 fmt("ck_%s_%s(%s, %s)", *op == '/' ? "div" : "mod",
+                     is_signed(t) ? ckname[t] : t == TU ? "u" : "ul", copy->name, by.k));
+    }
+    if (t != TD)                        /* and what it was copied from */
+        use = e2(fmt("%s ^ (%s)%s", use.p, cty[t], was), fmt("%s ^ (%s)%s", use.k, cty[t], was));
+    v = new_var(t);
+    line(use, fmt("%s %s = ", cty[t], v->name), ";");
+}
+
+/* one such copy or two, or one in a loop, whose results leave it by a variable */
+static void copied_some(void)
+{
+    if (chance(30) && assignable() != NULL) {
+        Var *v = assignable();
+        int keep = nvars, l = ++loops;
+
+        plain(fmt("for (int i%d = 0; i%d < %d; i%d++) {", l, l, 1 + pick(6), l));
+        depth++;
+        copied();
+        if (nvars > keep && v->ty != TD && vars[nvars - 1].ty != TD)
+            line(e1(fmt("(%s)%s", cty[v->ty], vars[nvars - 1].name)), fmt("%s ^= ", v->name), ";");
+        depth--;
+        plain("}");
+        nvars = keep;
+        loops--;
+    } else {
+        copied();
+        if (pick(2))
+            copied();
+    }
+}
+
 /* ---- a whole function ---- */
 
 static const char *ckind_c(int kind)
@@ -744,7 +880,10 @@ static void function(int no, FILE *c, Buf *twins, Buf *wraps, Buf *table)
             line(e, fmt("%s %s = ", cty[t], v->name), ";");
         }
     }
-    stmts(1 + pick(2));
+    if (copies)
+        copied_some();
+    if (!copies || chance(30))
+        stmts(1 + pick(2));
     if (retty != NT) {
         /* the answer reads every variable of the function's own */
         E e = expr(retty, 2);
@@ -876,7 +1015,7 @@ int main(int argc, char **argv)
     Buf twins = { 0 }, wraps = { 0 }, table = { 0 };
 
     if (argc < 2) {
-        fprintf(stderr, "usage: cgen DIR [COUNT [SEED]]\n");
+        fprintf(stderr, "usage: cgen DIR [COUNT [SEED [copies]]]\n");
         return 2;
     }
     dir = argv[1];
@@ -884,6 +1023,11 @@ int main(int argc, char **argv)
         count = atoi(argv[2]);
     if (argc > 3)
         seed = strtoull(argv[3], NULL, 0);
+    copies = argc > 4 && strcmp(argv[4], "copies") == 0;
+    if (argc > 4 && !copies) {
+        fprintf(stderr, "cgen: %s is not \"copies\"\n", argv[4]);
+        return 2;
+    }
     if (count < 1 || count > 1999 || seed == 0) {
         fprintf(stderr, "cgen: COUNT from 1 to 1999, and a SEED that is not 0\n");
         return 2;

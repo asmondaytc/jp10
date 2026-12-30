@@ -2620,7 +2620,7 @@ fi
 section_12() {
 
 # jp10 learn (after stage 9), quickly, for the broken copies: what it writes
-# for eight lessons and the C library calls (only with gcc $LEARN_GCC, which
+# for eight lessons, the C library calls and the faults of 2.0 (only with gcc $LEARN_GCC, which
 # made the .expected files), and 300 inputs of each against the C; then the
 # 500 random functions, 100 inputs each
 check_learn() {     # JP10
@@ -2633,12 +2633,14 @@ check_learn() {     # JP10
     mkdir "$ld/tmp"
     TMPDIR=$PWD/$ld/tmp "$lj" learn tests/learn/broken.c > /dev/null 2>&1
     [ $? = 1 ] && [ -z "$(ls -A "$ld/tmp")" ] || { why="jp10 learn leaves its folder behind"; return 1; }
-    for lesson in count pairs bits widen items largest list months clib casts tophalf; do
+    for lesson in count pairs bits widen items largest list months clib casts tophalf faults moved; do
         lsrc=learn/$lesson.c
         [ $lesson = widen ] && lsrc=tests/learn/widen.c
         [ $lesson = clib ] && lsrc=tests/learn/clib.c
         [ $lesson = casts ] && lsrc=tests/learn/casts.c
         [ $lesson = tophalf ] && lsrc=tests/learn/tophalf.c
+        [ $lesson = faults ] && lsrc=tests/learn/faults.c
+        [ $lesson = moved ] && lsrc=tests/learn/moved.c
         "$lj" learn "$lsrc" > "$ld/$lesson.j10" 2> /dev/null
         [ "$GCC_MAJOR" != "$LEARN_GCC" ] || cmp -s "$ld/$lesson.j10" "tests/learn/$lesson.expected" \
             || { why="jp10 learn $lsrc writes something else"; return 1; }
@@ -5536,6 +5538,17 @@ if grep -q '^    mov v1, t25 .*gcc: leaq (%rax,%rax,4), %rax$' "$LE/inplace.j10"
 else
     bad "learn: a lea in place that renames its register" "$(grep -n 'lea\|why' "$LE/inplace.j10")"
 fi
+learn_lesson faults tests/learn 1       # the faults of 2.0: widths and signs
+learn_lesson moved tests/learn 1        # a copy used after what it was copied from has changed
+# what learn cannot say in JP10 is refused by a rule of its own, and never by jp10 check
+if grep -q 'not written in JP10: cut_return low_cleared zeros_above zeros_read$' "$LE/faults.err" \
+   && grep -q 'not written in JP10: item_before item_later$' "$LE/moved.err" \
+   && [ "$(grep -c '^#   why:  gcc: mov[bs].* are read after it: JP10 ' "$LE/faults.j10")" = 2 ] \
+   && ! grep -q "jp10's own check" "$LE/faults.j10" "$LE/moved.j10"; then
+    ok "learn: a register written in part, zeros above a signed number, and an index that changed are refused with their reasons"
+else
+    bad "learn: the faults of 2.0" "$(cat "$LE/faults.err" "$LE/moved.err")" "$(grep -h 'why' "$LE/faults.j10" "$LE/moved.j10")"
+fi
 learn_lesson tophalf tests/learn        # the top half of a multiply, by lib/wide
 # a C file named wide.c cannot use JP10's wide, nor a C function of one of its names
 # (in a folder of its own: a wide.j10 beside the lessons would be a second wide)
@@ -5594,7 +5607,7 @@ else
     bad "learn: the refused parity" "$(cat "$LE/bits.err")"
 fi
 # what jp10 learn writes must build as it is, with nothing to say
-for lesson in count length largest reverse pairs months fib divide bits primes widen inplace items list clib casts tophalf; do
+for lesson in count length largest reverse pairs months fib divide bits primes widen inplace items list clib casts tophalf faults moved; do
     if (cd "$LE" && $JP10_ABS check "$lesson.j10") > "$LE/check.out" 2>&1 && [ ! -s "$LE/check.out" ]; then
         ok "learn: $lesson.j10 checks with no error or warning"
     else
@@ -5709,10 +5722,13 @@ learn_reasons() {
 # inputs (those C has an answer for, as each function's twin says) in the
 # normal, junk and --check builds; each one it does not write is refused
 # with a reason.  The reasons, counted, are in tests/out/learn/random/reasons.
-LR="$LE/random"
+learn_random() {    # FOLDER WHAT MOST KINDS [COUNT SEED copies]: jp10 check may refuse MOST of them
+LR="$LE/$1"
+what=$2 most=$3 kinds=$4
+shift 4
 mkdir -p "$LR"
 rm -f "$LR"/rnd* "$LR"/drive_rnd*
-writes cgen "$LR" 500
+writes cgen "$LR" "$@"
 $JP10_SEED learn "$LR/rnd.c" > "$LR/rnd.j10" 2> "$LR/rnd.err"
 status=$?
 written=$(grep -c '^function r[0-9]* {' "$LR/rnd.j10")
@@ -5722,48 +5738,56 @@ bycheck=$(grep -c "^#   why:  jp10's own check" "$LR/rnd.j10")
 grep -h '^#   why:  ' "$LR/rnd.j10" | learn_reasons > "$LR/reasons"
 if [ $status -le 1 ] && [ $((written + refused)) = 500 ] && [ "$whys" = "$refused" ] \
    && [ "$written" -gt 0 ] && ! grep -q 'This is a bug in jp10 learn' "$LR/rnd.err"; then
-    ok "learn: 500 random C functions: $written written, $refused refused, each with a reason"
+    ok "learn: 500 $what: $written written, $refused refused, each with a reason"
 else
-    bad "learn: 500 random C functions" "status $status, $written written, $refused refused, $whys reasons" \
+    bad "learn: 500 $what" "status $status, $written written, $refused refused, $whys reasons" \
         "$(tail -3 "$LR/rnd.err" | cut -c1-200)"
 fi
 # learn refuses what it cannot write before jp10 check sees it: the check
 # refusing one is a mistake in learn, caught before it was printed
-if [ "$bycheck" = 0 ]; then
-    ok "learn: jp10 check refuses none of what learn writes for the random functions"
+if [ "$bycheck" -le "$most" ]; then
+    ok "learn: jp10 check refuses $bycheck of what learn writes for the $what (at most $most)"
 else
-    bad "learn: jp10 check refused $bycheck random functions learn wrote" \
+    bad "learn: jp10 check refused $bycheck $what learn wrote, and not at most $most" \
         "$(grep "^#   why:  jp10's own check" "$LR/rnd.j10" | head -3 | cut -c1-160)"
 fi
 if (cd "$LR" && $JP10_ABS check rnd.j10) > "$LR/check.out" 2>&1 && [ ! -s "$LR/check.out" ]; then
-    ok "learn: the random functions' JP10 checks with no error or warning"
+    ok "learn: the JP10 of the $what checks with no error or warning"
 else
-    bad "learn: the random functions' JP10 checks" "$(head -5 "$LR/check.out")"
+    bad "learn: the JP10 of the $what checks" "$(head -5 "$LR/check.out")"
 fi
 if ! gcc $FORTIFY -std=c99 -O1 -DLEARN_RANDOM -I"$LR" -o "$LR/randagree" tests/tools/learnagree.c -lm \
         > "$LR/randagree.build" 2>&1 \
    || ! "$LR/randagree" rnd "$LR" $RANDOM_INPUTS > "$LR/rnd.counts" 2>&1; then
-    bad "learnagree on the random functions" "$(head -5 "$LR/randagree.build" "$LR/rnd.counts")"
+    bad "learnagree on the $what" "$(head -5 "$LR/randagree.build" "$LR/rnd.counts")"
 else
-    for kind in normal junk check; do
+    for kind in $kinds; do
         case $kind in
             normal) (cd "$LR" && $JP10_ABS build drive_rnd.j10) > "$LR/rnd.build" 2>&1 ;;
             junk) (cd "$LR" && JP10_TEST_BUILD=1 $JP10_ABS build drive_rnd.j10) > "$LR/rnd.build" 2>&1 ;;
             check) (cd "$LR" && $JP10_ABS build --check drive_rnd.j10) > "$LR/rnd.build" 2>&1 ;;
         esac
         if [ $? != 0 ] || { [ $kind != junk ] && ! only_notes "$LR/rnd.build"; }; then
-            bad "the driver for the random functions builds ($kind)" "$(head -5 "$LR/rnd.build")"
+            bad "the driver for the $what builds ($kind)" "$(head -5 "$LR/rnd.build")"
             continue
         fi
         (cd "$LR" && ./drive_rnd rnd.in) > "$LR/rnd.got" 2>&1
         if cmp -s "$LR/rnd.got" "$LR/rnd.want"; then
-            ok "learn: the $written random functions written agree with their C in the $kind build ($(grep -c ' inputs$' "$LR/rnd.counts") run, $(awk '/ inputs$/ { n += $2 } END { print n }' "$LR/rnd.counts") inputs)"
+            ok "learn: the $written $what written agree with their C in the $kind build ($(grep -c ' inputs$' "$LR/rnd.counts") run, $(awk '/ inputs$/ { n += $2 } END { print n }' "$LR/rnd.counts") inputs)"
         else
-            bad "learn: the random functions against their C ($kind build)" \
+            bad "learn: the $what against their C ($kind build)" \
                 "these disagree: $(diff "$LR/rnd.want" "$LR/rnd.got" | awk '/^[<>]/ { print $2 }' | sort -u | tr '\n' ' ')"
         fi
     done
 fi
+}
+# the second 500 copy a value, change what it was copied from, and use the copy:
+# in 2.0 learn wrote some of those wrong and said nothing.  A few it writes are
+# still refused by jp10 check (docs/papers/learn.md): that number may only go down.
+# Not the --check build: gcc works out x % 7 with 8 * q - q, which may pass the
+# largest number on the way, and --check stops there, saying so.
+learn_random copies "random functions that change what they copied" 2 "normal junk" 500 1 copies
+learn_random random "random C functions" 0 "normal junk check" 500
 
 # jp10 learn on JP10's own source, src/ and tests/tools/: it never crashes or
 # hangs (60 s a file), and every function is written and checked, or refused

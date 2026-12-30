@@ -1,0 +1,7 @@
+# jp10 learn reads an item by the index gcc scaled a copy of, also when the index has changed since: wrong output with nothing said, as in 2.0.
+file learn.c
+old
+                            || copy_outlives(F, m->op[0].reg, r, j + 2, k))
+new
+                            )
+end

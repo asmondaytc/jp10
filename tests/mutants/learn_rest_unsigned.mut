@@ -1,0 +1,7 @@
+# jp10 learn gives what idiv leaves the sign of what it is combined with.
+file learn.c
+old
+                x->sign = bm[0] == 'i';
+new
+                x->sign = bm[0] != 'i';
+end

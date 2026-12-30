@@ -166,6 +166,7 @@ typedef struct {
     int first;                  /* the first instruction that writes or reads it */
     int tclass;                 /* union-find over webs that share a type */
     int maxuse, minuse;         /* the widths it is read at */
+    int whole_at;               /* 1 + the first instruction that reads all 64 bits, but for a mov */
     int maxdef;
     int copy_of_param;
     char *comment;
@@ -1723,10 +1724,19 @@ static void tunite(LFn *F, LWeb *a, LWeb *b)
         F->webs[y].tclass = x;
 }
 
-static void note_use(LWeb *w, int bits)
+static void note_use(LFn *F, int i, LWeb *w, int bits)
 {
+    CInsn *in = &F->in[i];
+    char bm[24];
+
     if (bits <= 0 || bits > 64)
         return;
+    /* a plain mov between registers can say "as u32"; what else reads all 64 cannot */
+    base_mn(in, bm);
+    if (bits == 64 && w->whole_at == 0
+        && !(strcmp(bm, "mov") == 0 && in->nops == 2 && in->op[0].kind == O_REG
+             && in->op[1].kind == O_REG))
+        w->whole_at = i + 1;
     if (bits > w->maxuse)
         w->maxuse = bits;
     if (w->minuse == 0 || bits < w->minuse)
@@ -1841,9 +1851,9 @@ static void make_webs(LFn *F)
                          ? in->op[in->nops - 1].bits : 64;
 
                 if (o->base >= 0 && o->base < NR)
-                    note_use(web_use(F, i, o->base), ab);
+                    note_use(F, i, web_use(F, i, o->base), ab);
                 if (o->index >= 0 && o->index < NR)
-                    note_use(web_use(F, i, o->index), ab);
+                    note_use(F, i, web_use(F, i, o->index), ab);
             }
             if (o->kind != O_REG || o->reg >= NG)
                 continue;
@@ -1853,7 +1863,7 @@ static void make_webs(LFn *F)
                 continue;               /* a count in cl: any whole number */
             if (k < in->nops - 1 || strcmp(bm, "cmp") == 0 || strcmp(bm, "test") == 0
                 || (t & bit(o->reg)))
-                note_use(web_use(F, i, o->reg), o->bits);
+                note_use(F, i, web_use(F, i, o->reg), o->bits);
             if (k == in->nops - 1 && (df & bit(o->reg))) {
                 LWeb *w = web_out(F, i, o->reg);
 
@@ -1861,8 +1871,17 @@ static void make_webs(LFn *F)
                     w->maxdef = o->bits;
             }
         }
+        /* a division, or a multiply with one operand, reads that operand and rax
+           at its own width: movl $10, %eax and then divq reads all 64 bits */
+        if (in->nops == 1 && (strcmp(bm, "div") == 0 || strcmp(bm, "idiv") == 0
+                              || strcmp(bm, "mul") == 0 || strcmp(bm, "imul") == 0)) {
+            if (in->op[0].kind == O_REG && in->op[0].reg < NG)
+                note_use(F, i, web_use(F, i, in->op[0].reg), in->op[0].bits);
+            if (F->at[i][RAX] >= 0)
+                note_use(F, i, web_use(F, i, RAX), in->op[0].bits);
+        }
         if (is_mn(in, "ret") && (u & bit(RAX)))
-            note_use(web_use(F, i, RAX), type_bits(F->result_type));
+            note_use(F, i, web_use(F, i, RAX), type_bits(F->result_type));
         if (is_mn(in, "call")) {
             CallInfo *ci = call_info(F, i);
 
@@ -1870,11 +1889,56 @@ static void make_webs(LFn *F)
                 const char *pt = ci->type[k];
 
                 if (pt[0] != '\0' && pt[0] != 'f' && ci->reg[k] < NG)
-                    note_use(web_use(F, i, ci->reg[k]), type_bits(pt));
+                    note_use(F, i, web_use(F, i, ci->reg[k]), type_bits(pt));
             }
         }
         (void)bits;
     }
+}
+
+/* gcc copied register reg into register copy, and the copy is read at
+ * instruction to.  May that line read reg itself instead?  Not when reg is
+ * written on some way from the copying, which ends before instruction from,
+ * to there: the names do not show that, as a value changed in place keeps its
+ * name.  A way ends where copy gets another value. */
+static int copy_outlives(LFn *F, int reg, int copy, int from, int to)
+{
+    char *seen = xmalloc((size_t)F->nb * 2);
+    int *todo = xmalloc(sizeof(int) * (size_t)F->nb * 2);
+    int ntodo = 0, found = 0, i = from, b = F->block_of[from], written = 0, k;
+
+    memset(seen, 0, (size_t)F->nb * 2);
+    for (;;) {
+        for (; i < F->b[b].end; i++) {
+            if (i == to && written) {
+                found = 1;
+                break;
+            }
+            if (F->dfn[i][copy] >= 0)
+                break;
+            if (F->dfn[i][reg] >= 0)
+                written = 1;
+        }
+        if (found)
+            break;
+        for (k = 0; i == F->b[b].end && k < 2; k++) {
+            int next = succ_of(F, b, k);
+
+            if (next >= 0 && !seen[2 * next + written]) {
+                seen[2 * next + written] = 1;
+                todo[ntodo++] = 2 * next + written;
+            }
+        }
+        if (ntodo == 0)
+            break;
+        ntodo--;
+        b = todo[ntodo] / 2;
+        written = todo[ntodo] % 2;
+        i = F->b[b].start;
+    }
+    free(seen);
+    free(todo);
+    return found;
 }
 
 /* gcc's own scaling of an index into items of 16, 32 ... bytes, which no
@@ -1951,7 +2015,8 @@ static void struct_index_folds(LFn *F)
 
                         if (o->scale != 1 || bw == NULL || !bw->is_ptr
                             || pointee_struct(bw->type) == NULL || pointee_size(bw->type) != sz
-                            || web_use(F, k, m->op[0].reg) != iw)
+                            || web_use(F, k, m->op[0].reg) != iw
+                            || copy_outlives(F, m->op[0].reg, r, j + 2, k))
                             ok = 0;
                         any = 1;
                     }
@@ -1977,6 +2042,48 @@ static int narrow_test(const CInsn *in)
     return strcmp(bm, "test") == 0 && in->nops == 2 && in->op[0].kind == O_IMM
            && in->op[1].kind == O_REG && in->op[1].bits < 64 && in->op[1].bits >= 8
            && in->op[0].imm >= 0 && in->op[0].imm < (1LL << (in->op[1].bits - 1));
+}
+
+/* An instruction of 8 or 16 bits leaves the rest of the register as it was,
+ * and one of 32 bits puts zeros there.  JP10 gives a name a whole new value,
+ * so where more is read later than the instruction wrote, the line would say
+ * something else: refused, unless what learn writes has the same zeros. */
+static void part_written(LFn *F, int i)
+{
+    CInsn *in = &F->in[i];
+    COp *o = in->nops > 0 ? &in->op[in->nops - 1] : NULL;
+    int k, divides, reg;
+    char bm[24];
+
+    base_mn(in, bm);
+    divides = in->nops == 1 && (strcmp(bm, "div") == 0 || strcmp(bm, "idiv") == 0);
+    if (o == NULL || is_mn(in, "call") || (!divides && o->kind != O_REG))
+        return;
+    for (k = 0; k < (divides ? 2 : 1); k++) {
+        LWeb *x;
+        int read;
+
+        reg = !divides ? o->reg : k == 0 ? RAX : RDX;
+        if (reg < 0 || reg >= NG || F->dfn[i][reg] < 0)
+            continue;
+        x = web_out(F, i, reg);
+        /* a 32-bit value read as 64 gets its zeros where it is read, by "as u32" */
+        read = o->bits == 32 || x->bits > x->maxuse ? x->bits : x->maxuse;
+        if (!x->used || x->is_ptr || o->bits <= 0 || read <= o->bits)
+            continue;
+        if (o->bits < 32)
+            refuse(i, "gcc: %s changes only the low %d bits of %s and keeps the rest, and %d bits "
+                   "are read after it: JP10 gives the whole register a new value", in->text,
+                   o->bits, reg_names[reg], read);
+        /* 32 bits: a plain mov or movz, lea (which has a rule of its own), and a new zero */
+        if (strcmp(bm, "mov") == 0 || starts(in, "movz") || strcmp(bm, "lea") == 0
+            || (strcmp(bm, "xor") == 0 && in->op[0].kind == O_REG && in->op[0].reg == reg)) {
+            if (in->op[0].kind != O_IMM || in->op[0].imm >= 0)
+                continue;
+        }
+        refuse(i, "gcc: %s writes the low 32 bits of %s and zeros above them, and %d bits are read "
+               "after it: JP10 would fill them by the sign", in->text, reg_names[reg], read);
+    }
 }
 
 /* The types: from the C's own, then from how the code uses each value */
@@ -2181,6 +2288,28 @@ static void assign_types(LFn *F)
                      || strncmp(in->mn, "cvtsi2ss", 8) == 0 ? "f32" : "f64");
         }
     }
+    /* what a division leaves has the division's sign, whatever the C does with it next */
+    for (i = 0; i < F->ninsns; i++) {
+        static const int left[2] = { RAX, RDX };        /* the quotient, the remainder */
+        CInsn *in = &F->in[i];
+        char bm[24];
+        int k;
+
+        if (F->skip[i] == 2 || in->nops != 1)
+            continue;
+        base_mn(in, bm);
+        if (strcmp(bm, "div") != 0 && strcmp(bm, "idiv") != 0)
+            continue;
+        for (k = 0; k < 2; k++) {
+            LWeb *x = F->dfn[i][left[k]] >= 0 ? web_out(F, i, left[k]) : NULL;
+
+            if (x != NULL && x->used && x->type[0] == '\0') {
+                x->sign = bm[0] == 'i';
+                snprintf(x->type, sizeof x->type, "%c%d", x->sign ? 'i' : 'u',
+                         x->maxuse != 0 ? x->maxuse : in->op[0].bits);
+            }
+        }
+    }
     /* the rest: whole numbers, their width from how they are read */
     for (w = 0; w < F->nwebs; w++) {
         LWeb *x = &F->webs[w];
@@ -2298,6 +2427,19 @@ static void assign_types(LFn *F)
                        "part of a register only through fit, so this is refused (docs/history.md, "
                        "jp10 learn, decision 1)", in->text, in->op[0].bits, x->bits);
         }
+    }
+    /* a value written in part and read whole */
+    for (i = 0; i < F->ninsns; i++)
+        if (F->skip[i] != 2)
+            part_written(F, i);
+    /* a signed 32-bit value read whole: gcc counts on the zeros above it */
+    for (w = 0; w < F->nwebs; w++) {
+        LWeb *x = &F->webs[w];
+
+        if (x->whole_at > 0 && x->bits == 32 && x->type[0] == 'i')
+            refuse(x->whole_at - 1, "gcc: %s reads 64 bits of %s, whose low 32 are a signed value "
+                   "with zeros above it: JP10 would fill them by the sign",
+                   F->in[x->whole_at - 1].text, reg_names[x->reg]);
     }
 }
 
@@ -3956,7 +4098,8 @@ static void takeover(LFn *F, int indent, int i, int reg)
 
     if (a == b)
         return;
-    l = stmt(F, indent, i, fmt("mov %s, %s", a->name, b->name));
+    l = stmt(F, indent, i, fmt("mov %s, %s", as_sign(xstrdup(a->name), a->type, b->type),
+                               b->name));
     add_note(l, "gcc: none; %s takes over %s's register", b->name, a->name);
 }
 
@@ -4151,6 +4294,14 @@ static void emit_insn(LFn *F, int indent, int i)
                     add_note(last, "gcc: %s", m->mn);
                 return;
             }
+            if ((rw->type[0] == 'i' || rw->type[0] == 'u') && !rw->is_ptr
+                && (F->result_type[0] == 'i' || F->result_type[0] == 'u')
+                && type_bits(rw->type) > type_bits(F->result_type))
+                refuse(i, "the function gives the low %d bits of %s, last written as %d bits: C "
+                       "cuts a value to a smaller type without a word here.  JP10 reads a smaller "
+                       "part of a register only through fit, so this is refused (docs/history.md, "
+                       "jp10 learn, decision 1)", type_bits(F->result_type),
+                       reg_names[F->result_reg], type_bits(rw->type));
             if (rw->type[0] != '\0' && strcmp(rw->type, F->result_type) != 0
                 && (rw->type[0] == 'i' || rw->type[0] == 'u')
                 && (F->result_type[0] == 'i' || F->result_type[0] == 'u')
@@ -4231,7 +4382,8 @@ static void emit_insn(LFn *F, int indent, int i)
         char *rem_to = NULL;
         LBuf note = { 0 };
 
-        /* the move into rax before it, in the same block, when nothing else reads it */
+        /* the move into rax before it, in the same block, when nothing else reads it
+           and what it copied is still in its register at the division */
         while (j >= 0 && F->block_of[j] == F->block_of[i]
                && !(F->dfn[j][RAX] >= 0 && web_out(F, j, RAX) == dv))
             j--;
@@ -4239,7 +4391,8 @@ static void emit_insn(LFn *F, int indent, int i)
             && F->in[j].nops == 2 && F->in[j].op[1].kind == O_REG && F->in[j].op[1].reg == RAX
             && F->in[j].op[0].kind == O_REG && F->in[j].op[0].reg < NG
             && F->in[j].op[0].bits == F->in[j].op[1].bits
-            && !read_elsewhere(F, web_out(F, j, RAX), i)) {
+            && !read_elsewhere(F, web_out(F, j, RAX), i)
+            && !copy_outlives(F, F->in[j].op[0].reg, RAX, j + 1, i)) {
             dividend = xstrdup(web_use(F, j, F->in[j].op[0].reg)->name);
             dvt = web_use(F, j, F->in[j].op[0].reg)->type;
             /* take its line back */
@@ -4375,8 +4528,11 @@ static void emit_insn(LFn *F, int indent, int i)
         char *yt = NULL, *xt = NULL;
         char *y = operand(F, i, d, NULL, &yt);
         char *x = operand(F, i, s, yt, &xt);
-        int js = i + 1 < F->ninsns && is_jcc(F->in[i + 1].mn) ? jump_sign(F->in[i + 1].mn) : -1;
+        int js = -1, after;
 
+        /* one compare may have more jumps, je and then jg: the first with a sign decides */
+        for (after = i + 1; js < 0 && after < F->ninsns && is_jcc(F->in[after].mn); after++)
+            js = jump_sign(F->in[after].mn);
         if (i + 1 < F->ninsns && starts(&F->in[i + 1], "set")) {
             /* setbe and the like read the flags as their jump would */
             char *jn = fmt("j%s", F->in[i + 1].mn + 3);
@@ -4521,6 +4677,10 @@ static void emit_insn(LFn *F, int indent, int i)
             char *st = NULL;
 
             src = operand(F, i, s, dt, &st);
+            if (s->kind == O_REG && d->kind == O_REG && s->reg == d->reg) {
+                src = xstrdup(dst);     /* add %rdi, %rdi: it has its new name by now */
+                st = xstrdup(dt);
+            }
             src = as_sign(src, st, dt);
             if (strcmp(bm, "sub") == 0 && st != NULL && dt != NULL
                 && (st[0] == '*' || strncmp(st, "reads", 5) == 0)
@@ -4528,6 +4688,8 @@ static void emit_insn(LFn *F, int indent, int i)
                 refuse(i, "gcc: %s takes one pointer from another, which JP10 refuses for now: "
                        "it keeps a count in a number", in->text);
         }
+        if (s->kind == O_IMM && dt != NULL && strcmp(dt, "u64") == 0 && s->imm < 0)
+            F->uses_r11 = 1;            /* over 32 bits as a u64: JP10 puts it in r11 first */
         l = stmt(F, indent, i, fmt("%s %s, %s", bm, src, dst));
         gcc_setter = jp10_setter = i;
         return;

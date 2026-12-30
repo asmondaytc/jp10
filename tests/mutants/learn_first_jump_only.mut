@@ -1,0 +1,7 @@
+# jp10 learn takes the sign of a compare from the first jump after it only.
+file learn.c
+old
+        for (after = i + 1; js < 0 && after < F->ninsns && is_jcc(F->in[after].mn); after++)
+new
+        for (after = i + 1; js < 0 && after < i + 2 && is_jcc(F->in[after].mn); after++)
+end

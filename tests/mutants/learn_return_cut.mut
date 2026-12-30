@@ -1,0 +1,7 @@
+# jp10 learn leaves a cut at the return to jp10 check, whose message is not decision 1.
+file learn.c
+old
+                && type_bits(rw->type) > type_bits(F->result_type))
+new
+                && type_bits(rw->type) < 0)
+end

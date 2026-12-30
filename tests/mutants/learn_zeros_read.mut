@@ -1,0 +1,7 @@
+# jp10 learn reads all 64 bits of a signed 32-bit value by its sign, where gcc counts on the zeros above it.
+file learn.c
+old
+        if (x->whole_at > 0 && x->bits == 32 && x->type[0] == 'i')
+new
+        if (x->whole_at > 0 && x->bits == 32 && x->type[0] == 'x')
+end

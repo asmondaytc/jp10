@@ -1,0 +1,141 @@
+######################################################################
+##  moved.c, as gcc compiled it, in JP10: for reading
+##  Made by: jp10 learn moved.c, from gcc's -Og code
+######################################################################
+library moved
+use wide
+
+struct  public thing {
+            id:    i32
+            count: i32
+            price: f64
+        }
+
+functions
+    public shifted(rdi number: u32, rsi by: u32)
+        returns rax u32
+        changes rcx, rdx, rdi
+    public added(rdi number: u32, rsi by: u32)
+        returns rax u32
+        changes rcx, rdx, rdi
+    public renamed(rdi number: u32)
+        returns rax u32
+        changes rcx, rdx, rsi
+    public unchanged(rdi number: i64, rsi by: i64)
+        returns rax i64
+        changes rdx, rdi
+    public item_same(rdi things: *thing, rsi place: i64)
+        returns xmm0 f64
+        changes r11
+    public half(rdi number: i64, rsi by: i64)
+        returns rax i64
+        changes rdx
+    public called(rdi number: i64, rsi by: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8
+
+code
+function shifted {
+    regs  rax old    : u32
+          rcx square : u32
+          rax v2     : u32              # no name in the C
+
+    mov number, old                     # unsigned old = number;
+    mov number, square                  # unsigned square = number * number;
+    imul number, square
+    shl 20, number                      # number <<= 20;
+    div by, old -> v2                   # return (old / by) * number + square;    gcc: movl $0, %edx; divl %esi
+    imul number, v2
+    add square, v2
+    return v2
+}
+
+function added {
+    regs  rax old    : u32
+          rcx square : u32
+          rdx v2     : u32              # no name in the C
+          rax v3     : u32              # no name in the C
+
+    mov number, old                     # unsigned old = number;
+    mov number, square                  # unsigned square = number * number;
+    imul number, square
+    add square, number                  # number += square;    gcc: leal (%rdi,%rcx,1), %edi
+    div by, old -> _, v2                # return (old % by) ^ number ^ square;    gcc: movl $0, %edx; divl %esi
+    xor number, v2
+    mov v2, v3
+    xor square, v3
+    return v3
+}
+
+function renamed {
+    regs  rcx square : u32
+          rsi large  : u32
+          rdx v3     : u32              # no name in the C
+          rax v4     : u32              # no name in the C
+
+    mov number, square                  # unsigned square = number * number;
+    imul number, square
+    mov square, large                   # unsigned large = square << 20;
+    shl 20, large
+    div square, number -> _, v3         # return (square - (number % square)) ^ square ^ large;    gcc: movl %edi, %eax; movl $0, %edx; divl %ecx
+    mov square, v4
+    sub v3, v4
+    xor square, v4
+    xor large, v4
+    return v4
+}
+
+function unchanged {
+    regs  rax quotient : i64
+
+    idiv by, number -> quotient         # long quotient = old / by;    gcc: movq %rdi, %rax; cqto; idivq %rsi
+    xor 5, number                       # number ^= 5;
+    xor number, quotient                # return quotient ^ number;
+    return quotient
+}
+
+# item_before: not written in JP10
+#   moved.c:49:  return price + (double)place;
+#   gcc:  addsd 8(%rdi,%rax,1), %xmm0
+#   why:  an index scaled by 1 for items of 16 bytes
+
+# item_later: not written in JP10
+#   moved.c:56:  double price = things[old].price;
+#   gcc:  movsd 8(%rdi,%rax,1), %xmm1
+#   why:  an index scaled by 1 for items of 16 bytes
+
+function item_same {
+    regs  xmm0 v1 : f64                 # no name in the C
+
+    cvtsi2sd place, v1                  # return price + (double)place;    gcc: pxor %xmm0, %xmm0 first
+    addsd things[place].price, v1       # gcc: movq %rsi, %rax; shlq $4, %rax before it
+    return v1
+}
+
+function half {
+    regs  rax v3 : i64                  # no name in the C
+
+    idiv by, number -> v3               # return number / by;    gcc: movq %rdi, %rax; cqto; idivq %rsi
+    return v3
+}
+
+function called {
+    regs  rbx number2 : i64             # number, kept across the call
+          rcx v2      : i64             # no name in the C
+          rdx v5      : i64             # no name in the C
+          rax v6      : i64             # no name in the C
+
+    preserve rbx {                      # gcc: pushq %rbx
+        mov number, number2             # number ^= by;
+        xor by, number2
+        mov half(number, by), v2        # return half(old, by) - number / 3;
+        preserve rcx {
+            mov mul_high_i64(number2, 0x5555555555555556), v5  # gcc: movabsq, imulq %rdx: the top half of a 128-bit multiply
+        }
+        sar 63, number2
+        sub v5, number2
+        mov number2, v6                 # gcc: leaq (%rcx,%rbx,1), %rax
+        add v2, v6
+        return v6
+    }
+}

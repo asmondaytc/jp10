@@ -1,0 +1,7 @@
+# jp10 learn forgets that JP10 puts a constant over 32 bits in r11 first.
+file learn.c
+old
+        if (s->kind == O_IMM && dt != NULL && strcmp(dt, "u64") == 0 && s->imm < 0)
+new
+        if (s->kind == O_IMM && dt != NULL && strcmp(dt, "u64") == 0 && s->imm < 0 && s->imm > 0)
+end

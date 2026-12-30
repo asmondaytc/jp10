@@ -1,0 +1,7 @@
+# jp10 learn reads a register it adds to itself by the name it had before.
+file learn.c
+old
+            if (s->kind == O_REG && d->kind == O_REG && s->reg == d->reg) {
+new
+            if (s->kind == O_REG && d->kind == O_REG && s->reg != s->reg) {
+end

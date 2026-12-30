@@ -1,0 +1,7 @@
+# jp10 learn does not see that a division reads its operand at its own width, so a constant divisor becomes a u32 and JP10 widens it in r11.
+file learn.c
+old
+                note_use(F, i, web_use(F, i, in->op[0].reg), in->op[0].bits);
+new
+                (void)0;
+end

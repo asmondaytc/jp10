@@ -45,6 +45,8 @@
 #include "../learn/clib.c"
 #include "../learn/casts.c"
 #include "../learn/tophalf.c"
+#include "../learn/faults.c"
+#include "../learn/moved.c"
 #include "../../learn/items.c"
 #include "../../learn/largest.c"
 #include "../../learn/list.c"
@@ -79,6 +81,34 @@ typedef struct Input {
 #define specs rand_specs
 #else
 static int cg_ub;
+
+/* faults.c and moved.c: each called with its numbers, or with ck only asked
+ * whether C has an answer for them */
+#define FITS(n) ((n) > -(1L << 60) && (n) < 1L << 60)
+#define DIVIDES(n, by) ((by) != 0 && !((n) == INT64_MIN && (by) == -1))
+#define CALLS(name, defined, result) \
+    static void call_##name(Input *in, int ck, long *r, unsigned long *ur) \
+    { \
+        int64_t *num = in->num; \
+        (void)num, (void)r, (void)ur; \
+        if (ck) \
+            cg_ub = !(defined); \
+        else \
+            result; \
+    }
+CALLS(small_divisor, 1, *ur = small_divisor((unsigned long)num[0], (unsigned long)num[1]))
+CALLS(large_constant, 1, *ur = large_constant((unsigned long)num[0], (unsigned long)num[1]))
+CALLS(signed_rest, num[0] != 0 && num[0] != INT64_MIN, *r = signed_rest(num[0], (unsigned)num[1]))
+CALLS(letter_group, 1, *ur = letter_group((char)num[0]))
+CALLS(doubled, FITS(num[0]), *r = doubled(num[0], num[1]))
+CALLS(other_sign, 1, *ur = other_sign(num[0], (unsigned long)num[1]))
+CALLS(zeros_kept, 1, *r = zeros_kept((int)num[0], num[1]))
+CALLS(shifted, (unsigned)num[1] != 0, *ur = shifted((unsigned)num[0], (unsigned)num[1]))
+CALLS(added, (unsigned)num[1] != 0, *ur = added((unsigned)num[0], (unsigned)num[1]))
+CALLS(renamed, (unsigned)num[0] * (unsigned)num[0] != 0, *ur = renamed((unsigned)num[0]))
+CALLS(unchanged, DIVIDES(num[0], num[1]), *r = unchanged(num[0], num[1]))
+CALLS(half, DIVIDES(num[0], num[1]), *r = half(num[0], num[1]))
+CALLS(called, FITS(num[0]) && num[1] != 0, *r = called(num[0], num[1]))
 
 static const Spec specs[] = {
     { "count", "count_char", R_I64, { A_TEXT, A_U8 }, NULL },
@@ -120,6 +150,19 @@ static const Spec specs[] = {
     { "tophalf", "kept_signed", R_I64, { A_I64, A_I64, A_I64, A_I64 }, NULL },
     { "tophalf", "kept_unsigned", R_U64, { A_U64, A_U64, A_U64, A_U64 }, NULL },
     { "tophalf", "digits_into", R_I64, { A_U64, A_I32, A_OUT }, NULL },
+    { "faults", "small_divisor", R_U64, { A_U64, A_U64 }, call_small_divisor },
+    { "faults", "large_constant", R_U64, { A_U64, A_U64 }, call_large_constant },
+    { "faults", "signed_rest", R_I64, { A_I64, A_U32 }, call_signed_rest },
+    { "faults", "letter_group", R_U32, { A_U8 }, call_letter_group },
+    { "faults", "doubled", R_I64, { A_I64, A_I64 }, call_doubled },
+    { "faults", "other_sign", R_U64, { A_I64, A_U64 }, call_other_sign },
+    { "faults", "zeros_kept", R_I64, { A_I32, A_I64 }, call_zeros_kept },
+    { "moved", "shifted", R_U32, { A_U32, A_U32 }, call_shifted },
+    { "moved", "added", R_U32, { A_U32, A_U32 }, call_added },
+    { "moved", "renamed", R_U32, { A_U32 }, call_renamed },
+    { "moved", "unchanged", R_I64, { A_I64, A_I64 }, call_unchanged },
+    { "moved", "half", R_I64, { A_I64, A_I64 }, call_half },
+    { "moved", "called", R_I64, { A_I64, A_I64 }, call_called },
     { "list", "list_length", R_I64, { A_LIST }, NULL },
     { "list", "list_sum", R_I64, { A_LIST }, NULL },
     { "list", "list_last", R_ITEM, { A_LIST }, NULL },

@@ -1,0 +1,7 @@
+# jp10 learn divides what gcc copied from, also when that has changed since: wrong output with nothing said, as in 2.0.
+file learn.c
+old
+            && !copy_outlives(F, F->in[j].op[0].reg, RAX, j + 1, i)) {
+new
+            ) {
+end

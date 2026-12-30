@@ -1,0 +1,150 @@
+######################################################################
+##  faults.c, as gcc compiled it, in JP10: for reading
+##  Made by: jp10 learn faults.c, from gcc's -Og code
+######################################################################
+library faults
+use cstd
+
+functions
+    public small_divisor(rdi number: u64, rsi other: u64)
+        returns rax u64
+        changes rcx, rdx
+    public large_constant(rdi number: u64, rsi other: u64)
+        returns rax u64
+        changes rsi, rdi, r11
+    public signed_rest(rdi number: i64, rsi other: u32)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    public letter_group(rdi letter: u8)
+        returns rax u32
+    public doubled(rdi number: i64, rsi other: i64)
+        returns rax i64
+        changes rdi
+    public other_sign(rdi number: i64, rsi other: u64)
+        returns rax u64
+        changes rdi
+    public zeros_kept(rdi number: i32, rsi other: i64)
+        returns rax i64
+
+code
+function small_divisor {
+    regs  rax v1 : u64                  # no name in the C
+          rcx v2 : u64                  # no name in the C
+          rax v4 : u64                  # no name in the C
+
+    mov other, v1
+    test number, number                 # return other / (number ? 3UL : 5UL);
+    jne {                               # only when number is 0: skip this if it is not   gcc: je to it
+        mov 5, v2
+        div v2, v1 -> v4                # gcc: movl $0, %edx; divq %rcx
+        return v4
+    }
+    mov 3, v2
+    div v2, v1 -> v4                    # gcc: movl $0, %edx; divq %rcx
+    return v4
+}
+
+function large_constant {
+    regs  rsi even : u64
+          rax v1   : u64                # no name in the C
+
+    add number, other                   # unsigned long even = (number + other) & 0xFFFFFFFFFFFFFFFEUL;
+    mov other, even                     # gcc: none; even takes over other's register
+    and 0xFFFFFFFFFFFFFFFE, even
+    or 0xFFFFFFFFFFFFFFF0, number       # return even ^ (number | 0xFFFFFFFFFFFFFFF0UL);
+    mov number, v1
+    xor even, v1
+    return v1
+}
+
+function signed_rest {
+    regs  r14 sum : u32
+          rax v1  : i64                 # no name in the C
+          rax v3  : i64                 # no name in the C
+          rbx v4  : i64                 # no name in the C
+          rcx v6  : i64                 # no name in the C
+          rdx v9  : i64                 # no name in the C
+          rax v10 : u64                 # no name in the C
+
+    preserve r14, rbx {                 # gcc: pushq %r14, pushq %rbx; and subq $8, %rsp, to line up the stack, which JP10 does itself
+        mov other, sum                  # unsigned sum = other + other;    gcc: leal (%rsi,%rsi,1), %r14d
+        add other, sum
+        mov 100, v1                     # return ((100L / number) % labs(number)) ^ (long)sum;
+        idiv number, v1 -> v3           # gcc: cqto; idivq %rdi
+        mov v3, v4
+        mov labs(number), v6
+        idiv v6, v4 -> _, v9            # gcc: movq %rbx, %rax; cqto; idivq %rcx
+        mov sum, v10
+        xor v9 as u64, v10
+        return v10 as i64               # the same bits, read as C's cast to i64 reads them
+    }
+}
+
+# cut_return: not written in JP10
+#   faults.c:32:  return (int)sum;
+#   gcc:  ret
+#   why:  the function gives the low 32 bits of rax, last written as 64 bits: C cuts a value to a smaller type without a word here.  JP10 reads a smaller part of a register only through fit, so this is refused (docs/history.md, jp10 learn, decision 1)
+
+function letter_group {
+    cmp 83, letter as i8                # return letter == 'E' ? 15 : letter == 'S' ? 240 : letter == 'U' ? 3840 : letter == 'O' ? 12288 : 49152;
+    jne { return 240 }                  # only when letter is 83: skip this if it is not   gcc: je to it
+    jg {                                # only when letter is at most 83: skip this if not
+        if letter = 69 { return 15 }    # gcc: cmpb $69, %dil; je to it
+        if letter != 79 { return 49152 }  # gcc: cmpb $79, %dil; jne to it
+        return 12288
+    } else {
+        if letter != 85 { return 49152 }  # gcc: cmpb $85, %dil; jne to it
+        return 3840
+    }
+}
+
+function doubled {
+    regs  rdi less  : i64
+          rdi twice : i64
+          rax v1    : i64               # no name in the C
+
+    mov number, less                    # long twice = less + less;    gcc: none; less takes over number's register
+    neg less
+    mov less, twice                     # gcc: none; twice takes over less's register
+    add twice, twice
+    mov twice, v1                       # return (twice >> 3) ^ twice ^ other;
+    sar 3, v1
+    xor twice, v1
+    xor other, v1
+    return v1
+}
+
+function other_sign {
+    regs  rdi same : u64
+          rax v1   : u64                # no name in the C
+
+    sar 2, number                       # number >>= 2;
+    mov number as u64, same             # same >>= 3;    gcc: none; same takes over number's register
+    shr 3, same
+    mov same, v1                        # return other ^ same;
+    xor other, v1
+    return v1
+}
+
+# low_cleared: not written in JP10
+#   faults.c:61:  return (number & 0xFFFFFF00u) + other;
+#   gcc:  movb $0, %dil
+#   why:  gcc: movb $0, %dil changes only the low 8 bits of rdi and keeps the rest, and 32 bits are read after it: JP10 gives the whole register a new value
+
+# zeros_above: not written in JP10
+#   faults.c:68:  return (long)wide ^ other;
+#   gcc:  movsbl %dil, %eax
+#   why:  gcc: movsbl %dil, %eax writes the low 32 bits of rax and zeros above them, and 64 bits are read after it: JP10 would fill them by the sign
+
+# zeros_read: not written in JP10
+#   faults.c:75:  return other ^ ((long)(unsigned)number + other);
+#   gcc:  leaq (%rdi,%rsi,1), %rax
+#   why:  gcc: leaq (%rdi,%rsi,1), %rax reads 64 bits of rdi, whose low 32 are a signed value with zeros above it: JP10 would fill them by the sign
+
+function zeros_kept {
+    regs  rax v1 : i64                  # no name in the C
+
+    mov number as u32, v1               # return (long)wide ^ other;
+    xor other, v1
+    return v1
+}

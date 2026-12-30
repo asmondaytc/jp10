@@ -1,0 +1,9 @@
+# jp10 learn writes an instruction of 8 or 16 bits as a whole new value: b & 0xFFFFFF00 loses all of b, as in 2.0.
+file learn.c
+old
+        if (o->bits < 32)
+            refuse(i, "gcc: %s changes only the low %d bits of %s and keeps the rest, and %d bits "
+new
+        if (o->bits < 0)
+            refuse(i, "gcc: %s changes only the low %d bits of %s and keeps the rest, and %d bits "
+end

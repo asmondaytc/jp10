@@ -1,0 +1,7 @@
+# jp10 learn looks at the rest of the block only, and not at the blocks after it, for a change of what was copied.
+file learn.c
+old
+        for (k = 0; i == F->b[b].end && k < 2; k++) {
+new
+        for (k = 0; i == F->b[b].end && k < 0; k++) {
+end
