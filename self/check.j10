@@ -190,6 +190,9 @@ const   REG_NONE = -1
         BY_ASM = 6
         BY_DIV = 7
         BY_CARRY = 8
+        BY_RESULT = 9        # keeping a result in larger memory, which has no via
+        BY_IF = 10           # a test of whole numbers, which has none either
+        BY_IF_DECIMAL = 11   # a test of decimals
         SLOT_N = 96
         SETTLED_N = 4096                # one takes 28 KB, and 18 loops need up to 170
         NKEEP = 15
@@ -577,6 +580,13 @@ struct  Spot {
             n: i64
             room: i64
         }
+        # What of a line borrows r11: "fit", or "imul" and "of two sizes", or
+        # "An index of items of" and 12, for 12 bytes.
+        Why {
+            before: reads *u8            # the instruction, or ""
+            words: reads *u8             # 0: nothing borrows it
+            size: i64                    # bytes, or 0
+        }
         # One register, or one stack number or pointer, at one point.
         RegInfo {
             kind: i64
@@ -588,6 +598,7 @@ struct  Spot {
             callee: *Decl
             original: i64
             changed_line: i64
+            why: Why                     # what of changed_line borrowed r11, when it did
             result_line: i64
             result_of: reads *u8
             result_stamp: i64
@@ -989,6 +1000,11 @@ text    t_dotj = ".j10"
         t_break = "break"
         t_cont = "continue"
         t_thisret = "this return"
+        t_or_cmp = "cmp"
+        t_or_ucomisd = "ucomisd"
+        t_or_jump = "use cmp and a jump, which can name another scratch register with via"
+        t_or_decimal_jump = "use ucomisd and a jump, which can name another scratch register with via"
+        t_or_mov = "put the value in a register first, with mov, which can name another scratch register with via"
         t_carry_put = "An xmm register and a whole-number register read each other here.  Put one of those arguments in another register first."
         t_carry_keep = "An xmm register and a whole-number register read each other here.  Keep "
         t_as_fit = "To read the same bits as another type, use as.  Use fit to check the value."
@@ -1568,9 +1584,11 @@ functions
         returns rax n: i64
         changes rdx, rsi, rdi, r11
         uses    instrs
-    scratch_clash(rdi path: *u8, rsi ln: i64, rdx scratch: i64, rcx pl: *Place, r8 what: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names, word_kinds
+    say_clash(rdi path: *u8, rsi ln: i64, rdx scratch: i64, rcx kind_of_it: reads *u8, r8 held: reads *u8, r9 what: reads *u8, r10 other: reads *u8)
+        returns never
+    # other is what else would help, where the line has no via, or 0.
+    scratch_clash(rdi path: *u8, rsi ln: i64, rdx scratch: i64, rcx pl: *Place, r8 what: reads *u8, r9 other: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r10
     check_lea(rdi p: *Prog, rsi s: *Stmt, rdx a: *Place, rcx b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     check_pointer_op(rdi p: *Prog, rsi s: *Stmt, rdx a: *Place, rcx b: *Place)
@@ -1632,7 +1650,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
         uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
-    check_test_clash(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
+    check_test_clash(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond, r8 other: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
         uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
@@ -2415,6 +2433,34 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
         uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
+    borrow_reg(rdi w: *RegWalk, rsi st: *State, rdx r: i64, rcx line: i64, r8 by: i64, r9 callee: *Decl, r10 why: reads *Why)
+        changes rax, rcx, rdx, rsi, rdi, r8, r10
+    set_why(rdi why: *Why, rsi before: reads *u8, rdx words: reads *u8, rcx size: i64)
+    why_address(rdi pl: *Place, rsi why: *Why)
+        returns rax found: i64
+        changes rcx, rdx, rdi, rsi
+    same_bits(rdi a: *Place, rsi b: *Place)
+        returns rax yes: i64
+        changes rdi, r8
+    why_own_work(rdi s: *Stmt, rsi a: *Place, rdx b: *Place, rcx why: *Why)
+        changes rax, rcx, rdx, rsi, rdi, r8, r11
+        uses    instrs
+    why_division(rdi w: *RegWalk, rsi s: *Stmt, rdx why: *Why)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, working
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
+    answer_place(rdi w: *RegWalk, rsi s: *Stmt, rdx i: i64, rcx out: *Place)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, working
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
+    why_line(rdi w: *RegWalk, rsi s: *Stmt, rdx why: *Why)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, working
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
+    why_test(rdi w: *RegWalk, rsi c: *Cond, rdx why: *Why)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, working
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     lose_scratch(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
@@ -2446,8 +2492,10 @@ functions
         changes hit_lib, hold_buf, noted, nnoted, working
         uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, instrs, jumps
         uses    left_out, foreign_jumps
-    lose_if_scratch(rdi w: *RegWalk, rsi st: *State, rdx bits: i64, rcx line: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r10
+    lose_if_scratch(rdi w: *RegWalk, rsi st: *State, rdx bits: i64, rcx line: i64, r8 c: *Cond)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, working
+        uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     walk_test(rdi w: *RegWalk, rsi st: *State, rdx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf, noted, nnoted, working
@@ -13344,7 +13392,7 @@ function check_return {
                     call leave(1)
                 }
                 lea slot, outp
-                call scratch_clash(path0, line0, R11, outp, t_thisret)
+                call scratch_clash(path0, line0, R11, outp, t_thisret, t_or_mov)
             }
         }
         mov slot.kind, pk
@@ -14906,18 +14954,42 @@ function scratch_needed {
 }
 
 # A scratch register must not be an operand the line still has to read.
+# held is the name of the value, and kind_of_it what stands before it, "the pointer " or nothing.
+function say_clash {
+    regs rbx path0 : *u8
+          r12 line : i64
+          r13 what0 : reads *u8
+          r14 other0 : reads *u8
+          r15 held0 : reads *u8
+          rbp called : reads *u8
+    stack before : reads *u8
+
+    mov path, path0
+    mov ln, line
+    mov what, what0
+    mov other, other0
+    mov held, held0
+    mov kind_of_it, before
+    mov reg_name(scratch), called
+    if held0 = 0 { lea t_empty, held0 }
+    if other0 = 0 {
+        call eprint(path0, ":", line, ": error: ", what0, " needs ", called, " as its scratch register, but ", before, held0, " is in ", called, "\n    Name another scratch register with via, or keep ", held0, " in another register.\n")
+    } else {
+        call eprint(path0, ":", line, ": error: ", what0, " needs ", called, " as its scratch register, but ", before, held0, " is in ", called, "\n    Keep ", held0, " in another register, or ", other0, ".\n")
+    }
+    call leave(1)
+}
+
+# A scratch register must not be an operand the line still has to read.
 function scratch_clash {
     regs rbx path0 : *u8
           r12 line : i64
           r13 scratch0 : i64
           r14 pl0 : *Place
           r15 what0 : reads *u8
-          rbp rnm : reads *u8
-    stack k : i64
-          regn : i64
-          pn : reads *u8
-          idx : *Place
-          ld : *Place
+          rbp other0 : reads *u8
+    stack inner : *Place
+          held : reads *u8
 
     preserve rbx, rbp, r12-r15 {
         mov path, path0
@@ -14925,36 +14997,23 @@ function scratch_clash {
         mov scratch, scratch0
         mov pl, pl0
         mov what, what0
+        mov other, other0
         if scratch0 = REG_NONE { return }
-        mov pl0.kind, k
-        if k = P_MEM {
-            mov pl0.base, k
-            if k = AB_REG {
-                mov pl0.addr_reg, regn
-                if regn = scratch0 {
-                    mov reg_name(scratch0), rnm
-                    mov pl0.reg_name, pn
-                    if pn = 0 { lea t_empty, pn }
-                    call eprint(path0, ":", line, ": error: ", what0, " needs ", rnm, " as its scratch register, but the pointer ", pn, " is in ", rnm, "\n    Name another scratch register with via, or keep ", pn, " in another register.\n")
-                    call leave(1)
-                }
+        if pl0.kind = P_MEM {
+            if pl0.base = AB_REG && pl0.addr_reg = scratch0 {
+                call say_clash(path0, line, scratch0, "the pointer ", pl0.reg_name, what0, other0)
             }
-            mov pl0.index, idx
-            if idx != 0 { call scratch_clash(path0, line, scratch0, idx, what0) }
-            mov pl0.base, k
-            if k = AB_LOAD {
-                mov pl0.load, ld
-                if ld != 0 { call scratch_clash(path0, line, scratch0, ld, what0) }
+            mov pl0.index, inner via rax
+            if inner != 0 { call scratch_clash(path0, line, scratch0, inner, what0, other0) }
+            if pl0.base = AB_LOAD {
+                mov pl0.load, inner via rax
+                if inner != 0 { call scratch_clash(path0, line, scratch0, inner, what0, other0) }
             }
             return
         }
-        if k != P_REG { return }
-        mov pl0.reg, regn
-        if regn != scratch0 { return }
-        mov reg_name(scratch0), rnm
-        mov name_of(pl0), pn
-        call eprint(path0, ":", line, ": error: ", what0, " needs ", rnm, " as its scratch register, but ", pn, " is in ", rnm, "\n    Name another scratch register with via, or keep ", pn, " in another register.\n")
-        call leave(1)
+        if pl0.kind != P_REG || pl0.reg != scratch0 { return }
+        mov name_of(pl0), held
+        call say_clash(path0, line, scratch0, "", held, what0, other0)
     }
 }
 
@@ -16069,13 +16128,13 @@ function check_div {
                 jge break
                 mov a0, cur
                 if i = 1 { mov b0, cur }
-                call scratch_clash(path0, line, R11, cur, "this line")
+                call scratch_clash(path0, line, R11, cur, "this line", 0)
                 mov s0.has_answer[i], y via rax
                 if y != 0 {
                     mov ap0, cur
                     if i = 1 { mov ap1, cur }
                     mov cur.kind, k via rax
-                    if k = P_MEM { call scratch_clash(path0, line, R11, cur, "this line") }
+                    if k = P_MEM { call scratch_clash(path0, line, R11, cur, "this line", 0) }
                 }
                 inc i
             }
@@ -16215,7 +16274,7 @@ function assign_scratch {
                 jge break
                 mov a0, cur
                 if i = 1 { mov b0, cur }
-                call scratch_clash(path0, line, R11, cur, "this line")
+                call scratch_clash(path0, line, R11, cur, "this line", 0)
                 inc i
             }
         }
@@ -17538,12 +17597,14 @@ function check_test_clash {
           ap : *Arg
           pa : Place
           pb : Place
+          other0 : reads *u8
 
     preserve rbx, rbp, r12-r15 {
         mov p, prog
         mov d, d0
         mov f, f0
         mov c, c0
+        mov other, other0
         if c0 = 0 { return }
         mov prog.path, path0
         mov c0.line, line0
@@ -17557,7 +17618,7 @@ function check_test_clash {
                 jge break
                 mov i, tmp
                 mov kids[tmp], kid via rax
-                call check_test_clash(prog, d0, f0, kid)
+                call check_test_clash(prog, d0, f0, kid, other0)
                 inc i
             }
             return
@@ -17571,8 +17632,8 @@ function check_test_clash {
         lea c0.right, ap
         call resolve(prog, d0, f0, ap, line0, 0, pbp)
         call result_clash(path0, c0, pap, pbp, R11)
-        call scratch_clash(path0, line0, R11, pap, t_ifw)
-        call scratch_clash(path0, line0, R11, pbp, t_ifw)
+        call scratch_clash(path0, line0, R11, pap, t_ifw, other0)
+        call scratch_clash(path0, line0, R11, pbp, t_ifw, other0)
     }
 }
 
@@ -17583,6 +17644,7 @@ function check_cond {
           r14 c0 : *Cond
     stack flags : i64
           part : i64
+          instead : reads *u8
 
     preserve rbx, r12-r14 {
         mov p, prog
@@ -17593,7 +17655,13 @@ function check_cond {
         if c0 != 0 { mov check_test(prog, d0, f0, c0), flags }
         mov flags, part
         and 1, part
-        if part != 0 { call check_test_clash(prog, d0, f0, c0) }
+        if part != 0 {
+            mov if_scratch(prog, d0, f0, c0), part
+            lea t_or_jump, instead
+            test 4, part
+            jz { lea t_or_decimal_jump, instead }
+            call check_test_clash(prog, d0, f0, c0, instead)
+        }
         mov flags, part
         and 2, part
         if part != 0 { call check_test_xclash(prog, d0, f0, c0) }
@@ -25192,6 +25260,8 @@ function merge_reg {
           r12 b0 : *RegInfo
           r13 out0 : *RegInfo
           r14 y : i64
+          rax reason : *Why
+          rdi kept_why : *Why
     stack ka : i64
           kb : i64
           na : reads *u8
@@ -25272,6 +25342,11 @@ function merge_reg {
         mov ca, made
         if made = 0 { mov cb, made }
         mov made, out0.changed_line
+        # The reason goes with its line.
+        lea a0.why, reason
+        if ca = 0 { lea b0.why, reason }
+        lea out0.why, kept_why
+        call set_why(kept_why, reason.before, reason.words, reason.size)
         mov 0, kept
         if ra != 0 {
             if rb != 0 {
@@ -25673,6 +25748,16 @@ function read_name {
             call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which the scratch work on line ", oline, " destroys\n    Name another scratch register with via on that line, or keep ", nm0, " in another register.\n")
             call leave(1)
         }
+        if byk = BY_RESULT {
+            call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which the scratch work on line ", oline, " destroys\n    Keep ", nm0, " in another register, or keep the result of ", cnm, " in a register first and then move it: that mov can name another with via.\n")
+            call leave(1)
+        }
+        if byk = BY_IF || byk = BY_IF_DECIMAL {
+            lea t_or_cmp, keep
+            if byk = BY_IF_DECIMAL { lea t_or_ucomisd, keep }
+            call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which the scratch work on line ", oline, " destroys\n    Keep ", nm0, " in another register, or use ", keep, " and a jump on line ", oline, ", which can name another scratch register with via.\n")
+            call leave(1)
+        }
         if byk = BY_CARRY {
             call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which loading the arguments of ", cnm, " on line ", oline, " uses to carry a value\n    An xmm register and a whole-number register read each other there.  Keep ", nm0, " in another register.\n")
             call leave(1)
@@ -25780,7 +25865,7 @@ function lost_reason {
             }
             call buf_add(bp, cname)
         }
-        if byk = BY_SCRATCH { call buf_add(bp, "the scratch work") }
+        if byk = BY_SCRATCH || byk >= BY_RESULT { call buf_add(bp, "the scratch work") }
         if byk = BY_VIA { call buf_add(bp, "via") }
         if byk = BY_SHIFT { call buf_add(bp, "a shift by a variable") }
         if byk = BY_ASM { call buf_add(bp, t_asmblk) }
@@ -28520,7 +28605,14 @@ function check_exit {
                 mov reg_text(i), rnm
                 mov d0.name, nm0
                 if nm0 = 0 { lea t_empty, nm0 }
-                call eprint(path0, ":", changed, ": error: line ", changed, " changes ", rnm, ", which is not in the changes of ", nm0, ", and nothing puts ", rnm, " back before ", what0, " on line ", line0, "\n    List ", rnm, " in changes, or preserve it and restore it before every way out.\n")
+                call eprint(path0, ":", changed, ": error: line ", changed, " changes ", rnm, ", which is not in the changes of ", nm0, ", and nothing puts ", rnm, " back before ", what0, " on line ", line0, "\n    ")
+                if ri.why.words != 0 {
+                    if ri.why.before[0] != 0 { call eprint(ri.why.before, " ") }
+                    call eprint(ri.why.words)
+                    if ri.why.size != 0 { call eprint(" ", ri.why.size, " bytes") }
+                    call eprint(" uses r11 as scratch.  ")
+                }
+                call eprint("List ", rnm, " in changes, or preserve it and restore it before every way out.\n")
                 call leave(1)
             }
             inc i
@@ -29088,6 +29180,389 @@ function fill_scratch {
     }
 }
 
+# A line borrows r as a scratch register, and why says what of it does.  When the
+# call on this line lost it too, the call stays the reason: no other scratch register
+# would save the value.
+function borrow_reg {
+    regs  rbx info   : *RegInfo
+          r12 first  : i64
+          r13 why0   : reads *Why
+          r14 reg0   : i64
+          rax reason : i64
+          rax part   : reads *u8
+
+    preserve rbx, r12-r14 {
+        mov why, why0
+        mov r, reg0
+        lea st.notes, info
+        preserve rdi, rsi { mov reg_at(info, reg0), info }
+        mov info.changed_line, first
+        if info.kind = R_LOST && info.line = line {
+            mov info.by, reason
+            if reason = BY_CALL || reason = BY_ARGS || reason = BY_CARRY {
+                call mark_changed(w, st, r, line, 1)
+                return
+            }
+        }
+        call lose_reg(w, st, r, line, by, callee, 1)
+        if first = 0 && reg0 = R11 && why0 != 0 {
+            mov why0.before, part
+            mov part, info.why.before
+            mov why0.words, part
+            mov part, info.why.words
+            mov why0.size, reason
+            mov reason, info.why.size
+        }
+    }
+}
+
+function set_why {
+
+    mov before, why.before
+    mov words, why.words
+    mov size, why.size
+}
+
+# An address that needs a scratch register
+function why_address {
+    regs  rax index : *Place
+          rcx type  : *Type
+
+    if pl.kind != P_MEM || pl.needs = 0 {
+        mov 0, found
+        return
+    }
+    if pl.base = AB_LOAD {
+        call set_why(why, "", "A pointer read from memory on the way", 0)
+        mov 1, found
+        return
+    }
+    mov pl.index, index
+    if index.kind = P_MEM {
+        call set_why(why, "", "An index in memory", 0)
+        mov 1, found
+        return
+    }
+    mov index.ty, type
+    if type.bits < 64 {
+        call set_why(why, "", "An index below 64 bits", 0)
+        mov 1, found
+        return
+    }
+    call set_why(why, "", "An index of items of", pl.scale)
+    mov 1, found
+}
+
+# The line's own work, by the first of its reasons
+function why_own_work {
+    regs  rbx line0 : *Stmt
+          r12 left  : *Place
+          r13 right : *Place
+          r14 why0  : *Why
+          r15 op    : reads *u8
+          rax row   : reads *Instr
+
+    preserve rbx, r12-r15 {
+        mov s, line0
+        mov a, left
+        mov b, right
+        mov why, why0
+        mov line0.op, op
+        if is_op(line0, I_LEA) != 0 {
+            call set_why(why0, "", "lea into memory", 0)
+            return
+        }
+        if is_op(line0, I_FIT) != 0 {
+            call set_why(why0, "", op, 0)
+            return
+        }
+        mov row_of(line0), row
+        if row != 0 && row.kind = IK_CONVERT && row.from = 0 {
+            if left.kind = P_CONST {
+                call set_why(why0, op, "of a constant", 0)
+            } else if type_letter(left.ty) = 'u' {
+                call set_why(why0, op, "of an unsigned value", 0)
+            } else {
+                call set_why(why0, op, "of a value below 32 bits", 0)
+            }
+            return
+        }
+        if is_op(line0, I_MOV) != 0 {
+            if left.kind = P_CONST {
+                if left.is_decimal != 0 {
+                    call set_why(why0, op, "of a decimal constant into memory", 0)
+                } else {
+                    call set_why(why0, op, "of a constant over 32 bits into memory", 0)
+                }
+            } else if same_bits(left, right) = 0 {
+                call set_why(why0, op, "of a smaller value into larger memory", 0)
+            } else {
+                call set_why(why0, op, "from memory to memory", 0)
+            }
+            return
+        }
+        if is_op(line0, I_IMUL) != 0 {
+            if right.kind = P_MEM {
+                call set_why(why0, op, "with its answer in memory", 0)
+                return
+            }
+            if type_bits(right.ty) = 8 {
+                call set_why(why0, op, "of 8 bits", 0)
+                return
+            }
+        }
+        if left.kind = P_MEM && right.kind = P_MEM {
+            mov row_of(line0), row
+            if row != 0 && row.kind = IK_COMPARE {
+                call set_why(why0, op, "of two places in memory", 0)
+            } else {
+                call set_why(why0, op, "from memory to memory", 0)
+            }
+            return
+        }
+        if left.kind = P_CONST {
+            call set_why(why0, op, "with a constant over 32 bits", 0)
+        } else {
+            call set_why(why0, op, "of two sizes", 0)
+        }
+    }
+}
+
+function same_bits {
+    regs  r8 first : i64
+
+    mov type_bits(a.ty), first
+    if type_bits(b.ty) != first {
+        mov 0, yes
+        return
+    }
+    mov 1, yes
+}
+
+# A division: the divisor, the addresses of the two sides, an answer that is
+# widened, and the addresses of the answers.  div_need counts the same.
+function why_division {
+    regs  rbx walk    : *RegWalk
+          r12 line0   : *Stmt
+          r13 why0    : *Why
+          r14 left    : *Place
+          r15 right   : *Place
+          rbp i       : i64
+          rax bits    : i64
+          rax arg     : *Arg
+    stack from      : Place
+          to        : Place
+          left_bits : i64                # the divisor's
+          size      : i64                # the number's, which is the quotient's
+          work_bits : i64                # what the division works with
+          rest_bits : i64                # the remainder's
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, walk
+        mov s, line0
+        mov why, why0
+        lea from, left
+        lea to, right
+        call clear_place(left)
+        call clear_place(right)
+        call resolve_at(walk, line0, 0, 0, left)
+        call resolve_at(walk, line0, 1, 0, right)
+        if left.kind = P_CONST {
+            call set_why(why0, line0.op, "by a constant", 0)
+            return
+        }
+        mov type_bits(left.ty), left_bits
+        mov left_bits, size
+        if right.kind != P_CONST { mov type_bits(right.ty), size }
+        mov 32, work_bits
+        mov left_bits, bits
+        if bits > work_bits { mov bits, work_bits }
+        mov size, bits
+        if bits > work_bits { mov bits, work_bits }
+        mov bits, rest_bits
+        mov left_bits, bits
+        if bits < rest_bits { mov bits, rest_bits }
+        if bits < work_bits {
+            call set_why(why0, line0.op, "by a value of a smaller size", 0)
+            return
+        }
+        if place_uses_reg(left, RAX) != 0 || place_uses_reg(left, RDX) != 0 {
+            if left.kind = P_REG {
+                call set_why(why0, line0.op, "by a value in rax or rdx", 0)
+            } else {
+                call set_why(why0, line0.op, "by a value reached through rax or rdx", 0)
+            }
+            return
+        }
+        if why_address(left, why0) != 0 { return }
+        if why_address(right, why0) != 0 { return }
+        mov 0, i
+        loop {
+            if line0.has_answer[i] != 0 {
+                call answer_place(walk, line0, i, right)
+                if right.kind = P_MEM {
+                    mov type_bits(right.ty), bits
+                    if (i = 0 && bits != size) || (i = 1 && bits != rest_bits) {
+                        call set_why(why0, line0.op, "with an answer widened into memory", 0)
+                        return
+                    }
+                }
+            }
+            inc i
+            cmp 2, i
+        } jl
+        mov 0, i
+        loop {
+            if line0.has_answer[i] != 0 {
+                call answer_place(walk, line0, i, right)
+                if why_address(right, why0) != 0 { return }
+            }
+            inc i
+            cmp 2, i
+        } jl
+    }
+}
+
+# Where answer i of a division goes: 0 is the quotient, 1 the remainder.
+function answer_place {
+    regs  rbx walk  : *RegWalk
+          r12 line0 : *Stmt
+          r13 out0  : *Place
+          r14 which : i64
+          rax arg   : *Arg
+
+    preserve rbx, r12-r14 {
+        mov w, walk
+        mov s, line0
+        mov out, out0
+        mov i, which
+        call clear_place(out0)
+        mov arg_at(line0.answer, which), arg
+        call resolve(walk.prog, walk.decl, walk.func, arg, line0.line, 0, out0)
+    }
+}
+
+# What of the line s borrows r11
+function why_line {
+    regs  rbx walk  : *RegWalk
+          r12 line0 : *Stmt
+          r13 why0  : *Why
+          r14 left  : *Place
+          r15 right : *Place
+          rax is_lea : i64
+          rcx own_at : *i64
+          r8 xmm_at  : *i64
+    stack from : Place
+          to   : Place
+          own  : i64
+          xmm_own : i64
+          from_lea : i64
+
+    preserve rbx, r12-r15 {
+        mov w, walk
+        mov s, line0
+        mov why, why0
+        mov 0, why0.words
+        if line0.is_div != 0 {
+            call why_division(walk, line0, why0)
+            return
+        }
+        lea from, left
+        lea to, right
+        call clear_place(left)
+        call clear_place(right)
+        mov is_op(line0, I_LEA), is_lea
+        mov is_lea, from_lea
+        call resolve_at(walk, line0, 0, from_lea, left)
+        if line0.nops = 2 { call resolve_at(walk, line0, 1, 0, right) }
+        lea own, own_at
+        lea xmm_own, xmm_at
+        if decimal_own(line0, left, right, own_at, xmm_at) = 0 { mov scratch_needed(line0, left, right), own }
+        if own != 0 {
+            call why_own_work(line0, left, right, why0)
+            return
+        }
+        if why_address(left, why0) != 0 { return }
+        if line0.nops = 2 { call why_address(right, why0) }
+    }
+}
+
+# The first test of an if that borrows r11, and what of it does
+function why_test {
+    regs  rbx walk  : *RegWalk
+          r12 cond  : *Cond
+          r13 why0  : *Why
+          r14 left  : *Place
+          r15 right : *Place
+          rbp i     : i64
+          rax kid   : *Cond
+          rax bits  : i64
+          rcx kids  : **Cond
+          rcx arg   : *Arg
+          r8 number_at : *Place
+          r9 value_at : *Place
+    stack from : Place
+          to   : Place
+          one  : *Cond
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, walk
+        mov c, cond
+        mov why, why0
+        if cond.kind != C_TEST {
+            mov 0, i
+            loop {
+                cmp cond.nkids, i
+                jge break
+                mov cond.kids, kids
+                mov kids[i], kid
+                mov kid, one
+                mov if_scratch(walk.prog, walk.decl, walk.func, one), bits
+                test 1, bits
+                jz {
+                    call why_test(walk, one, why0)
+                    return
+                }
+                inc i
+            }
+            return
+        }
+        lea from, left
+        lea to, right
+        call clear_place(left)
+        call clear_place(right)
+        lea cond.left, arg
+        call resolve(walk.prog, walk.decl, walk.func, arg, cond.line, 0, left)
+        lea cond.right, arg
+        call resolve(walk.prog, walk.decl, walk.func, arg, cond.line, 0, right)
+        if place_is_decimal(left) = 0 && place_is_decimal(right) = 0 {
+            if left.kind = P_CONST || right.kind = P_CONST {
+                mov left, number_at
+                mov right, value_at
+                if left.kind != P_CONST {
+                    mov right, number_at
+                    mov left, value_at
+                }
+                if type_bits(value_at.ty) = 64 && fits_imm32(number_at.negative, number_at.value) = 0 {
+                    call set_why(why0, "", "A test with a constant over 32 bits", 0)
+                    return
+                }
+            } else {
+                if same_bits(left, right) = 0 {
+                    call set_why(why0, "", "A test of two sizes", 0)
+                    return
+                }
+                if left.kind = P_MEM && right.kind = P_MEM {
+                    call set_why(why0, "", "A test of two places in memory", 0)
+                    return
+                }
+            }
+        }
+        if why_address(left, why0) != 0 { return }
+        call why_address(right, why0)
+    }
+}
+
 function lose_scratch {
     regs rbx w0 : *RegWalk
           r12 st0 : *State
@@ -29097,9 +29572,13 @@ function lose_scratch {
           rbp i : i64
           r8 byk : i64
           r9 regn : i64
+          r10 whyp : *Why
+          rax info : *RegInfo
     stack sc : Scratch
           line0 : i64
           regv : i64
+          how : i64
+          why : Why
 
     preserve rbx, rbp, r12-r15 {
         mov w, w0
@@ -29122,7 +29601,13 @@ function lose_scratch {
                 mov regn, regv
                 mov BY_SCRATCH, byk
                 if regn = vr0 { mov BY_VIA, byk }
-                call lose_reg(w0, st0, regv, line0, byk, 0, 1)
+                mov byk, how
+                lea why, whyp
+                mov 0, whyp.words
+                lea st0.notes, info
+                if regv = R11 && info[R11].changed_line = 0 { call why_line(w0, s0, whyp) }
+                lea why, whyp
+                call borrow_reg(w0, st0, regv, line0, how, 0, whyp)
             }
             add 1, i
         }
@@ -29692,16 +30177,32 @@ function lose_if_scratch {
           r12 st0 : *State
           r13 bits0 : i64
           r14 line0 : i64
+          r15 why : i64
+          r10 whyp : *Why
+          rax info : *RegInfo
+    stack reason : Why
+          test_c : *Cond
 
-    preserve rbx, r12-r14 {
+    preserve rbx, r12-r15 {
         mov w, w0
         mov st, st0
         mov bits, bits0
         mov line, line0
+        mov c, test_c
+        mov BY_IF, why
+        test 4, bits0
+        jz { mov BY_IF_DECIMAL, why }
         test 1, bits0
-        jz { call lose_reg(w0, st0, R11, line0, BY_SCRATCH, 0, 1) }
+        jz {
+            lea reason, whyp
+            mov 0, whyp.words
+            lea st0.notes, info
+            if info[R11].changed_line = 0 { call why_test(w0, test_c, whyp) }
+            lea reason, whyp
+            call borrow_reg(w0, st0, R11, line0, why, 0, whyp)
+        }
         test 2, bits0
-        jz { call lose_reg(w0, st0, XMM15, line0, BY_SCRATCH, 0, 1) }
+        jz { call borrow_reg(w0, st0, XMM15, line0, BY_IF_DECIMAL, 0, 0) }
     }
 }
 
@@ -29768,7 +30269,7 @@ function walk_test {
         # A call further on may read what this test took for itself.
         if w0.if_calls != 0 {
             mov if_scratch(w0.prog, w0.decl, w0.func, c0), bits
-            call lose_if_scratch(w0, st0, bits, line0)
+            call lose_if_scratch(w0, st0, bits, line0, c0)
         }
     }
 }
@@ -29809,6 +30310,7 @@ function walk_call {
           rbp vp : *Val
           r8 t0 : i64
           r9 pa : *Param
+          r10 whyp : *Why
     stack line0 : i64
           counts : i64
           dest_reg : i64
@@ -29843,6 +30345,7 @@ function walk_call {
           ri : *RegInfo
           fp : *RegFlags
           dst : Place
+          reason : Why
 
     preserve rbx, rbp, r12-r15 {
         mov w, w0
@@ -29968,7 +30471,10 @@ function walk_call {
         }
         mov needs_carrier(cal, vals), t0
         if t0 != 0 {
-            call lose_reg(w0, st0, R11, line0, BY_CARRY, cal, 1)
+            lea reason, whyp
+            call set_why(whyp, "", "Loading arguments that read each other in a circle", 0)
+            lea reason, whyp
+            call borrow_reg(w0, st0, R11, line0, BY_CARRY, cal, whyp)
         }
         mov 0, i
         loop {
@@ -30066,7 +30572,15 @@ function walk_call {
                 }
                 mov y, t0
                 if t0 = 1 {
-                    call lose_reg(w0, st0, R11, line0, BY_SCRATCH, 0, 1)
+                    lea reason, whyp
+                    mov type_bits(cal.result_type), bits
+                    if type_bits(dp.ty) != bits {
+                        call set_why(whyp, "", "Keeping a result in larger memory", 0)
+                    } else {
+                        call why_address(dp, whyp)
+                    }
+                    lea reason, whyp
+                    call borrow_reg(w0, st0, R11, line0, BY_RESULT, cal, whyp)
                 }
                 mov s0.has_dest, t0
                 if t0 != 0 {
@@ -30228,7 +30742,8 @@ function find_loop {
 }
 
 # Whether an if needs r11, and whether it needs xmm15.  Bit 0 is r11.
-# Bit 1 is xmm15.  The checker's own test prints, so this only counts.
+# Bit 1 is xmm15.  Bit 2: the first test that needs r11 compares decimals.
+# The checker's own test prints, so this only counts.
 function if_scratch {
     regs rbx p0 : *Prog
           r14 d0 : *Decl
@@ -30287,6 +30802,9 @@ function if_scratch {
                 mov i, k
                 mov kids[k], kid via rax
                 mov if_scratch(p0, d0, f0, kid), y
+                # The first test that needs r11 says of what kind it is.
+                test 1, acc
+                jz { and 3, y }
                 or y, acc
                 inc i
             }
@@ -30328,6 +30846,8 @@ function if_scratch {
                 mov pbp.needs, y
                 if y > 0 { or 1, bits }
             }
+            test 1, bits
+            jz { or 4, bits }
             mov bits, n
             return
         }
@@ -30564,7 +31084,7 @@ function walk_if {
         mov y, w0.if_calls
         call walk_test(w0, st0, cond)
         mov if_scratch(w0.prog, w0.decl, w0.func, cond), bits
-        call lose_if_scratch(w0, st0, bits, line0)
+        call lose_if_scratch(w0, st0, bits, line0, cond)
         lea st0.flags, fp
         call no_flags(fp, line0, t_the_if)
         # The other side runs first.  gcc evaluates merge's second
@@ -30601,6 +31121,7 @@ function walk_return {
           r8 vp : *Place
           r9 ps : *Stmt
           r10 t0 : i64
+          r10 whyp : *Why
     stack line0 : i64
           y : i64
           k : i64
@@ -30621,6 +31142,7 @@ function walk_return {
           note : *RegInfo
           blocks : *OpenBlock
           pa : Place
+          reason : Why
 
     preserve rbx, rbp, r12-r15 {
         mov w, w0
@@ -30650,7 +31172,10 @@ function walk_return {
                 if t0 > 0 { mov 1, y }
             }
             if y != 0 {
-                call lose_reg(w0, st0, R11, line0, BY_SCRATCH, 0, 1)
+                lea reason, whyp
+                call why_address(vp, whyp)
+                lea reason, whyp
+                call borrow_reg(w0, st0, R11, line0, BY_SCRATCH, 0, whyp)
             }
             mov d0.result_reg, regn
             call write_reg(w0, st0, regn, t_retv, line0, 1)

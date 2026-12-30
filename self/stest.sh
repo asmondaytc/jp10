@@ -10,7 +10,7 @@
 # program reaches a part.  What they say has to be the same, in the same order, and for
 # the first one what random.awk worked out.  Then a circle of 2,000 functions, and
 # main's programs with a callback and a library, and those that divide into two places,
-# with every pair out of 24 of them.
+# with every pair out of 24 of them.  Before all that, the messages about r11 as scratch.
 # DTEST_FIRST=1 stops at the first
 # failure.
 
@@ -43,6 +43,11 @@ same() {
     fail "$1"
     diff "$t/c.said" "$t/j.said" | head -n 6
 }
+
+# What borrows r11, and what to do for a value that was in it or in xmm15.  First,
+# for the many broken copies these catch.
+for f in tests/errors/check_r11_*.j10 tests/errors/check_lost_*.j10 tests/errors/check_scratch_r11_*.j10 \
+    tests/scratchadvice.j10 tests/lists/r11_*.j10; do same "$f" "$f"; done
 
 for seed in $(seq 1 "${STEST_SEEDS:-60}"); do
     rm -f "$t/less.j10"

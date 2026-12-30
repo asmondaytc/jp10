@@ -1,0 +1,22 @@
+# Only the second place has an index of 32 bits.
+program lists
+
+data    near  : i64 = 1
+        far   : i64 = 2
+        wide  : i64 = 0
+        less  : i32 = 3
+        half  : f64 = 0.5
+buffers items : i64[4]
+        rates : f64[4]
+
+functions
+    work(rdi number: i64, rsi small: i32, xmm0 decimal: f64)
+        changes items
+    start()
+
+code
+function work {
+    mov number, items[small]
+}
+
+function start { call exit(0) }
