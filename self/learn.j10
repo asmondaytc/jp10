@@ -643,8 +643,7 @@ functions
     # An instruction that moves a number: movl $1, %edi
     moves_number(rdi insn: *LearnInsn)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
-        uses    gcc_names
+        changes rcx, rdx
     add_arg(rbx work: *LearnWork, rdi call0: *LearnCall, rsi type: *u8, rdx decimal: i64, rcx i: i64)
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1891,24 +1890,16 @@ function refuse_call {
     }
 }
 
+# (As in the C, every name that begins like gcc's mov: damaged text may have mov+)
 function moves_number {
-    regs  rbx its   : *LearnInsn
-          rax entry : reads *GccName
-          rcx op    : *LearnOp
-          rdi words : reads *u8
+    regs  rcx op    : *LearnOp
+          rdx words : reads *u8
 
-    preserve rbx {
-        mov insn, its
-        mov its.name, words
-        mov gcc_name(words), entry
-        if entry.instr != I_MOV || its.nops = 0 {
-            mov 0, yes
-            return
-        }
-        mov its.ops, op
-        mov 0, yes
-        if op.kind = OP_IMM { mov 1, yes }
-    }
+    mov 0, yes
+    mov insn.name, words
+    if insn.nops = 0 || words[0] != 'm' || words[1] != 'o' || words[2] != 'v' { return }
+    mov insn.ops, op
+    if op.kind = OP_IMM { mov 1, yes }
 }
 
 # What comes after the parameters that are declared, from the format: a text in the file
@@ -6376,20 +6367,34 @@ function types_of_vars {
     regs  r12 var   : *LearnVar
           r13 left  : i64
           r14 title : reads *u8
+          r15 many  : i64
           rax made  : *u8
           rdi first : reads *u8
           rdi type  : *LearnType
+          rdi number : i64
           rsi name  : reads *u8
           rsi why   : *u8
           rcx reason : reads *u8
 
-    preserve r12-r14 {
+    preserve r12-r15 {
         mov vars, var
         mov count, left
+        mov count, many
         mov what, title
         loop {
             cmp 0, left
             jle break
+            if var.name = 0 {          # C23 lets a parameter have none
+                mov many, number
+                sub left, number
+                inc number
+                mov written_number(number), made
+                mov made, name
+                mov joined("parameter ", name, " has no name", "", ""), made
+                mov made, why
+                call refuse(work, -1, why)
+                return 0
+            }
             mov var.type, type
             if type != 0 || var.is_param != 0 {
                 mov type_of(type, 0), made
