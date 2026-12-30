@@ -50,6 +50,8 @@ functions
     show_calls(rbx work: reads *LearnWork)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     # For each copy of a register, which of the lines after it could read the first one
+    show_types(rbx work: *LearnWork)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
     show_copies(rbx work: reads *LearnWork)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     show_work(rbx work: *LearnWork)
@@ -385,6 +387,63 @@ function show_calls {
     }
 }
 
+# The type of each value, and gcc's own steps of an index that were folded
+function show_types {
+    regs  r12 i      : i64
+          r13 web    : *LearnWeb
+          rax all    : *i64
+          rdi words  : reads *u8
+          rsi number : i64
+
+    preserve r12, r13 {
+        mov work.webs, web
+        mov 0, i
+        loop {
+            cmp work.nwebs, i
+            jge break
+            mov i, number
+            call say("  type ", number)
+            mov web.type, words
+            call show_name(words)
+            mov web.bits, number
+            call say(" bits ", number)
+            mov web.sign, number
+            call say(" sign ", number)
+            mov web.pointer, number
+            call say(" pointer ", number)
+            mov 0, number
+            if web.ctype != 0 { mov 1, number }
+            call say(" from C ", number)
+            mov web.scaled_of, number
+            call say(" scales ", number)
+            mov web.scaled_at, number
+            call say(" at ", number)
+            mov web.lea_of, number
+            call say(" address ", number)
+            mov web.note, words
+            call show_name(words)
+            call print_text("\n")
+            add sizeof(LearnWeb), web
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp work.ninsns, i
+            jge break
+            mov work.skip, all
+            if all[i] != 0 && all[i] != 2 {
+                mov i, number
+                call say("  folded ", number)
+                mov work.skip, all
+                mov all[i], number
+                call say(" ", number)
+                call print_text("\n")
+            }
+            inc i
+        }
+    }
+}
+
 function show_copies {
     regs  r12 i      : i64
           r13 j      : i64
@@ -493,6 +552,17 @@ function show_work {
         call show_webs(work)
         call show_calls(work)
         call show_copies(work)
+        mov learn_types(work), yes
+        if yes = 0 {
+            mov work.why_insn, number
+            call say("  no types at ", number)
+            call print_text(": ")
+            mov work.why, words
+            call print_text(words)
+            call print_text("\n")
+            return
+        }
+        call show_types(work)
     }
 }
 
