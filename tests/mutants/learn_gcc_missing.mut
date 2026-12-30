@@ -1,0 +1,7 @@
+# jp10 learn says that gcc could not compile the file when there is no gcc.
+file learn_read.c
+old
+    if (status == 126 || status == 127)     /* sh found none, or none it may run */
+new
+    if (status == 126)
+end

@@ -127,6 +127,7 @@ int learn_main(int argc, char **argv);
 
 /* learn_read.c */
 CFile *learn_read(const char *cpath, const char *tmpdir);
+void learn_not_started(const char *tool);     /* Linux refused the process */
 CType *learn_type(CFile *f, long die);
 CType *learn_strip(CType *t);           /* without typedefs */
 

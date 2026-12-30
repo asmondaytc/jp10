@@ -1,0 +1,9 @@
+# jp10 learn cuts a command at 2,000 bytes, as 2.0.1 did.
+file learn_read.c
+old
+    if (strlen(cmd) > LONGEST_COMMAND)
+new
+    if (strlen(cmd) > 2000)
+        cmd[2000] = '\0';
+    if (strlen(cmd) > LONGEST_COMMAND)
+end
