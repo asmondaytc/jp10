@@ -1,0 +1,162 @@
+######################################################################
+##  flagdrive.j10: draws pictures that show when one is cut in two
+######################################################################
+#   flagdrive FILE SIZE GAP REST SECONDS
+#
+# FILE is made of pictures of SIZE bytes each (tests/jpterm/term.sh writes it), and they
+# go to standard output one after another, from the first again after the last, for
+# SECONDS.  With GAP, a picture goes in two halves, GAP microseconds apart: it is too short
+# to sleep, so it counts them.  REST is how many milliseconds it sleeps after each.
+program flagdrive
+use print
+use heap
+use files
+
+const   MOST = 4194304                 # bytes of FILE
+
+struct  Pollfd { fd: i32, events: i16, revents: i16 }
+
+data    until_us : i64 = 0             # when it ends
+        size     : i64 = 0
+        gap      : i64 = 0
+        rest     : i32 = 0
+
+buffers pictures : u8[MOST]
+        none     : Pollfd[1]
+
+functions
+    number(rdi text_: reads *u8)
+        returns rax value: i64
+        changes rcx, rdi
+    clock_us()
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r11
+        asks    clock_gettime
+    give(rdi from: reads *u8, rsi count: i64)      # all of it, to standard output
+        changes rax, rcx, rdx, rsi, rdi, r11
+        asks    write
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function number {
+    regs  rcx digit : i64
+
+    mov 0, value
+    loop {
+        mov text_[0], digit
+        sub '0', digit
+        if digit < 0 || digit > 9 { return }
+        imul 10, value
+        add digit, value
+        add 1, text_
+    }
+}
+
+function clock_us {
+    stack time : i64[2]
+    regs  rax now  : i64
+          rcx part : i64
+          rsi p    : *i64
+
+    lea time, p
+    mov ask clock_gettime(1, p), _     # it cannot fail: there is such a clock, and such a place
+    mov time[1], now
+    idiv 1000, now -> now, _
+    mov time[0], part
+    imul 1000000, part
+    add part, now
+    return now
+}
+
+function give {
+    regs  rbx next : reads *u8
+          r12 left : i64
+          rax put_ : i64
+
+    preserve rbx, r12 {
+        mov from, next
+        mov count, left
+        loop {
+            cmp 0, left
+            jle break
+            mov ask write(1, next, left), put_
+            if put_ <= 0 { call exit(1) }
+            add put_, next
+            sub put_, left
+        }
+    }
+}
+
+function start {
+    regs  rbx at    : i64              # the picture's first byte in pictures
+          rbp total : i64
+          r12 half  : i64
+          r13 until_gap : i64
+          rax v     : i64
+          rax r     : i32
+          rdi file_ : i32
+          rdi word  : reads *u8
+          rdi from  : *u8
+          rdi place : *Pollfd
+          rsi count : i64
+          rsi into : *u8
+
+    if argc != 6 { call exit(2) }
+    mov argv[2], word
+    mov number(word), v
+    mov v, size
+    mov argv[3], word
+    mov number(word), v
+    mov v, gap
+    mov argv[4], word
+    mov number(word), v
+    fit v, rest
+    je { call exit(2) }
+    mov argv[1], word
+    mov ask open(word, 0), r
+    if r < 0 { call exit(2) }
+    mov r, file_
+    lea pictures, into
+    mov file_read_full(file_, into, MOST), v
+    if v < size || size < 2 { call exit(2) }
+    mov v, total
+    mov argv[5], word
+    mov number(word), v
+    imul 1000000, v
+    mov v, until_us
+    mov clock_us(), v
+    add v, until_us
+    mov size, half
+    sar 1, half
+    mov 0, at
+    loop {
+        lea pictures[at], from
+        if gap = 0 {
+            call give(from, size)
+        } else {
+            call give(from, half)
+            mov clock_us(), until_gap
+            add gap, until_gap
+            loop {
+                mov clock_us(), v
+                cmp until_gap, v
+            } jl
+            lea pictures[at], from
+            add half, from
+            mov size, count
+            sub half, count
+            call give(from, count)
+        }
+        if rest > 0 {
+            lea none, place
+            mov ask poll(place as *u8, 0, rest), _     # only to sleep
+        }
+        add size, at
+        mov at, v
+        add size, v
+        if v > total { mov 0, at }
+        mov clock_us(), v
+        cmp until_us, v
+    } jl
+    call exit(0)
+}

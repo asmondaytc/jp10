@@ -1,0 +1,7 @@
+# Asked for synchronized updates it says nothing.
+file jpscreen.j10
+old
+        if s.mark = '?' && s.middle = '$' && was = 'p' {    # is this mode set?  1 yes, 2 no
+new
+        if s.mark = '?' && s.middle = '%' && was = 'p' {
+end

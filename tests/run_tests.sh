@@ -7583,13 +7583,13 @@ done
 [ -f /usr/include/X11/Xlib.h ] || jt_missing="$jt_missing Xlib's headers"
 jt_build() {        # DIR KIND [MUT]: jpterm, jpshow, and jpterm-heap, which counts its memory
     mkdir -p "$1/heap"
-    cp apps/jpterm/*.j10 $JT/jpshow.j10 tests/tools/fontpaint tests/tools/xfake tests/tools/termscene tests/tools/ptyrun "$JR/xside" "$JR"/many.* "$1/"
+    cp apps/jpterm/*.j10 $JT/jpshow.j10 $JT/flagdrive.j10 tests/tools/fontpaint tests/tools/xfake tests/tools/termscene tests/tools/wholepictures tests/tools/ptyrun "$JR/xside" "$JR"/many.* "$1/"
     mkdir -p "$1/programs"
     cp "$JR"/programs/* "$1/programs/"
     [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
     cp "$1"/*.j10 "$1/heap/"
     tests/tools/mutate $JT/heap.mut "$1/heap" 2> "$1/build.out" || return
-    for p in jpterm jpshow heap/jpterm; do
+    for p in jpterm jpshow flagdrive heap/jpterm; do
         jbuild $2 "$1/$p.j10" > "$1/build.out" 2>&1 || return
     done
     mv "$1/heap/jpterm" "$1/jpterm-heap"
@@ -7606,10 +7606,10 @@ else
     for f in tests/menu tests/term/keys tests/term/fail; do
         jbuild normal $f.j10 > "$JR/gcc.err" 2>&1 && cp $f "$JR/programs/" || bad "$f builds, to run in jpterm" "$(head -4 "$JR/gcc.err")"
     done
-    jt_parts="load paint talk ends bash menu keys big shut"
+    jt_parts="load tear paint talk ends bash menu keys big shut"
     if [ -x /usr/bin/less ]; then jt_parts="$jt_parts less"; else skip "less in jpterm (section 32)" "less (Debian and Ubuntu: apt install less)" 3; fi
     if /usr/bin/vi --version 2> /dev/null | grep -q '^VIM '; then jt_parts="$jt_parts vi"; else skip "vi in jpterm (section 32)" "Vim as vi (Debian and Ubuntu: apt install vim-tiny)" 3; fi
-    jt_script() { case $1 in load|paint|talk|ends) echo $JT/term.sh ;; *) echo $JT/real.sh ;; esac; }     # PART
+    jt_script() { case $1 in load|paint|talk|ends|tear) echo $JT/term.sh ;; *) echo $JT/real.sh ;; esac; }     # PART
     for kind in normal junk check; do
         if ! jt_build "$JR/$kind" $kind; then
             bad "jpterm builds ($kind build)" "$(head -4 "$JR/$kind/build.out")"

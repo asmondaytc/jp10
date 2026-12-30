@@ -1,0 +1,7 @@
+# A picture that is begun again and again and never ended is waited for each time anew.
+file jpterm.j10
+old
+            if s.updating != 0 && begun_at = 0 {
+new
+            if s.updating != 0 {
+end

@@ -37,6 +37,10 @@ const   COLS   = 80                    # at first
         ROWS   = 24
         THEMES = 3
         FRAME  = 16                    # ms from one picture to the next, at least
+        HOLD   = 150                   # ms: a picture the program has begun is waited for so long.
+                                       # (Alacritty's limit; without one it could hold for ever)
+        QUIET  = 2                     # ms without a byte, and what is there is taken for whole
+        LATE   = 4                     # ms: but no picture waits longer than that for it
         AGAIN  = 100                   # ms, when no program has the terminal open
         CHUNK  = 4096                  # bytes read at a time
         CHUNKS = 16                    # and so often before the keys are looked at
@@ -119,6 +123,12 @@ data    themes  : Theme[THEMES] = {    # the first is the one without --palette:
         click_at : u32 = 0             # when
         clicks  : i32 = 0              # how often, in the same place
         dirty   : i32 = 1              # 1: the window may not show what the screen has
+        next_at : i64 = 0              # when the next picture may go out
+        dirty_at : i64 = 0             # when the program first wrote what is in no picture yet
+        said_at : i64 = 0              # when it wrote last; 0 when that is known to be whole
+        begun_at : i64 = 0             # when it said that it begins a picture, or 0
+        unread  : i64 = 0              # so many bytes in came_in are for after the next picture
+        unread_at : i64 = 0            # from here on
         top     : i64 = BOTTOM         # the line in the first row, when that is not the screen's,
         top_x   : i64 = 0              # and the cell of it that is the row's first
         below   : i64 = 0              # how many rows there are from there to the screen
@@ -256,9 +266,13 @@ functions
         uses    keysym_from, keysym_char, x_screen, bracket_on, bracket_off
         asks    clock_gettime, poll, read, sendto
     program_said(rbx s: *Screen)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, nobody, came_in, dirty, typed, typed_n, again, shown, held, typed_at, typed_room, top, drift, top_x, below, counted, counted_y, counted_x
-        uses    wide_from, wide_to, wide_is, part
-        asks    read
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, nobody, came_in, dirty, typed, typed_n, again, shown, held, typed_at, typed_room, top, drift, top_x, below, counted, counted_y, counted_x, dirty_at, said_at, begun_at, unread, unread_at
+        uses    wide_from, wide_to, wide_is, part, next_at
+        asks    clock_gettime, read
+    picture_due(rdi s: *Screen, rsi now: i64)      # when the next picture goes out
+        returns rax due: i64
+        changes rcx, rdx, begun_at
+        uses    next_at, dirty_at, said_at
     top_again(rbx s: *Screen)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, top, dirty, top_x, counted, counted_y, counted_x
     another_size(rbx s: *Screen)
@@ -274,7 +288,7 @@ functions
         changes rcx, rdx
     follow(rdi s_: *Screen)            # until it is over
         returns rax i64                # what to end with, or below 0: win_why says why
-        changes rcx, rdx, rsi, rdi, r8-r11, happened, typed, typed_n, focused, dirty, wide, high, resized, edges, nobody, came_in, cursor, at_x, at_y, ink, paper, style, run_empty, run_ink, run_paper, run_style, chars, waits, clean, typed_at, typed_room, part_x, part_y, again, shown, part, clicks, click_at, by, from_x, from_y, held, top, drift, drift_at, base_was, drawn, arrow, top_x, below, counted, counted_y, counted_x, drawn_x, below_was, row_cells
+        changes rcx, rdx, rsi, rdi, r8-r11, happened, typed, typed_n, focused, dirty, wide, high, resized, edges, nobody, came_in, cursor, at_x, at_y, ink, paper, style, run_empty, run_ink, run_paper, run_style, chars, waits, clean, typed_at, typed_room, part_x, part_y, again, shown, part, clicks, click_at, by, from_x, from_y, held, top, drift, drift_at, base_was, drawn, arrow, top_x, below, counted, counted_y, counted_x, drawn_x, below_was, row_cells, next_at, dirty_at, said_at, begun_at, unread, unread_at
         uses    keysym_from, keysym_char, x_screen, wide_from, wide_to, wide_is, palette, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows, bracket_on, bracket_off
         asks    clock_gettime, ioctl, poll, read, sendto, wait4, write
     start(r14 argc: i64, r15 argv: **u8)
@@ -1637,7 +1651,8 @@ function clip_key {
 
 function program_said {
     regs  r12 left : i64               # times to read before the keys have their turn
-          rax n    : i64
+          r13 n    : i64
+          rax v    : i64
           rdi buf  : *u8
           rdi t    : *Screen
           rsi p    : reads *u8
@@ -1645,22 +1660,36 @@ function program_said {
           rax r    : i32
           rdx ring : reads *Ring
 
-    preserve r12 {
+    preserve r12, r13 {
         mov 0, nobody
+        mov 1, s.stops
         mov CHUNKS, left
         loop {
-            lea came_in, buf
-            mov pty_read(buf, CHUNK), n
-            if n <= 0 {
-                if n != -PTY_LATER && n != -EINTR { mov 1, nobody }
-                break
+            mov unread, n
+            if n = 0 {
+                mov 0, unread_at
+                lea came_in, buf
+                mov pty_read(buf, CHUNK), v
+                if v <= 0 {
+                    if v != -PTY_LATER && v != -EINTR { mov 1, nobody }
+                    break
+                }
+                mov v, n
             }
+            mov clock_ms(), v
+            mov v, said_at
+            if dirty = 0 { mov v, dirty_at }
             mov 1, dirty
             mov s, t
             call screen_watch(t)
             lea came_in, p
+            add unread_at, p
             mov s, t
             call screen_feed(t, p, n)
+            mov s.unfed, v
+            mov v, unread
+            sub v, n
+            add n, unread_at
             call settle(s)
             if shown != 0 {            # its text is another now, or gone
                 mov s, t
@@ -1675,10 +1704,52 @@ function program_said {
                 call type_in(p, s.answers)
                 mov 0, s.answers
             }
+            if s.updated != 0 {        # a whole picture: out with it, if one may go
+                mov 0, s.updated
+                mov 0, begun_at
+                mov said_at, v
+                mov 0, said_at
+                if v >= next_at {
+                    mov x_unsent(), v
+                    if v = 0 { break }
+                }
+            }
+            if s.updating != 0 && begun_at = 0 {
+                mov said_at, v
+                mov v, begun_at
+            }
             dec left
             cmp 0, left
         } jg
     }
+}
+
+# A picture that the program has begun (?2026) is not shown before it ends it, or is late.
+# One that does not say so gets a moment more, when it is still writing.
+function picture_due {
+    regs  rdx late  : i64              # it waits no longer than that
+          rcx quiet : i64              # the program has said nothing for a moment by then
+
+    mov next_at, due
+    if s.updating != 0 {
+        mov begun_at, late
+        add HOLD, late
+        if now < late {
+            if late > due { mov late, due }
+            return
+        }
+        mov 0, s.updating
+        mov 0, begun_at
+        return
+    }
+    if said_at = 0 { return }
+    mov dirty_at, late
+    if due > late { mov due, late }
+    add LATE, late
+    mov said_at, quiet
+    add QUIET, quiet
+    if quiet > late { mov late, quiet }
+    if quiet > due { mov quiet, due }
 }
 
 # After another size: the row of what was the first in view.
@@ -1876,7 +1947,7 @@ function window_said {
 # before poll: an event may have come with it, and would wait there unseen.
 function follow {
     regs  rbx s     : *Screen
-          rbp next  : i64              # when the next picture may go out
+          rbp now   : i64
           r12 wait  : i32
           rax v     : i64
           rax r     : i32
@@ -1886,7 +1957,6 @@ function follow {
 
     preserve rbx, rbp, r12 {
         mov s_, s
-        mov 0, next
         loop {
             mov window_said(s), v
             if v < 0 { return v }
@@ -1911,9 +1981,11 @@ function follow {
                 mov x_unsent(), v      # the last one has not gone yet: poll says when
                 if v = 0 {
                     mov clock_ms(), v
-                    if v >= next {
-                        add FRAME, v
-                        mov v, next
+                    mov v, now
+                    mov picture_due(s, now), v
+                    if now >= v {
+                        add FRAME, now
+                        mov now, next_at
                         mov 0, dirty
                         call draw(s)
                         if s.new_title != 0 {
@@ -1923,10 +1995,9 @@ function follow {
                         }
                         continue
                     }
-                    neg v
-                    add next, v
+                    sub now, v
                     fit v, wait
-                    je { mov FRAME, wait }         # it is at most that: skip
+                    je { mov HOLD, wait }         # it is at most that: skip
                 }
             }
             if drift != 0 {

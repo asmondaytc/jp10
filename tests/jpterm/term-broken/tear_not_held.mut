@@ -1,0 +1,7 @@
+# A picture that the program has begun is shown at once.
+file jpterm.j10
+old
+        add HOLD, late
+new
+        sub HOLD, late
+end

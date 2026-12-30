@@ -1,0 +1,7 @@
+# A program that never pauses is waited for without end.
+file jpterm.j10
+old
+    add LATE, late
+new
+    add 1000000, late
+end
