@@ -1,0 +1,22 @@
+# The value in r11 stands on the right side of the test.
+program lists
+
+data    wide  : i64 = 0
+
+functions
+    work()
+        returns rax i64
+        changes r11
+        uses    wide
+    start()
+
+code
+function work {
+    regs  r11 held : i32
+
+    mov 5, held
+    if wide = held { return 1 }
+    return 2
+}
+
+function start { call exit(0) }

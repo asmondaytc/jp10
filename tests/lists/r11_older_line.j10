@@ -1,0 +1,24 @@
+# Two lines borrow r11, and the first is the one that is told.
+program lists
+
+data    wide  : i64 = 0
+
+functions
+    work(rdi number: i64, rsi small: i32)
+        changes wide, rax
+    give()
+        returns rax i32
+    start()
+
+code
+function work {
+    regs  rax long : i64
+
+    mov 1, long
+    imul small, long
+    mov give(), wide
+}
+
+function give { return 7 }
+
+function start { call exit(0) }

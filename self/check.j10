@@ -587,6 +587,12 @@ struct  Spot {
             words: reads *u8             # 0: nothing borrows it
             size: i64                    # bytes, or 0
         }
+        # A line that borrows r11, and what of it does
+        Borrow {
+            line: i64
+            why: Why
+            older: *Borrow               # the one noted before it, or 0
+        }
         # One register, or one stack number or pointer, at one point.
         RegInfo {
             kind: i64
@@ -598,7 +604,6 @@ struct  Spot {
             callee: *Decl
             original: i64
             changed_line: i64
-            why: Why                     # what of changed_line borrowed r11, when it did
             result_line: i64
             result_of: reads *u8
             result_stamp: i64
@@ -716,6 +721,7 @@ struct  Spot {
             if_calls: i64                # the if at hand has a call in a test
             local_regs: *i64
             nlocals: i64
+            borrows: *Borrow             # the last line that borrowed r11, for a message
         }
 
 data    syscall_file : *u8 = 0
@@ -1650,7 +1656,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
         uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
-    check_test_clash(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond, r8 other: reads *u8)
+    check_test_clash(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond, r8 whole: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
         uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
@@ -2434,7 +2440,12 @@ functions
         changes hit_lib, working
         uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     borrow_reg(rdi w: *RegWalk, rsi st: *State, rdx r: i64, rcx line: i64, r8 by: i64, r9 callee: *Decl, r10 why: reads *Why)
-        changes rax, rcx, rdx, rsi, rdi, r8, r10
+        changes rax, rcx, rdx, rsi, rdi, r8, r10, r11
+    note_borrow(rdi w: *RegWalk, rsi line: i64, rdx why: reads *Why)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    # The borrow noted for this line, or 0.
+    borrow_on(rdi w: *RegWalk, rsi line: i64)
+        returns rax borrow: *Borrow
     set_why(rdi why: *Why, rsi before: reads *u8, rdx words: reads *u8, rcx size: i64)
     why_address(rdi pl: *Place, rsi why: *Why)
         returns rax found: i64
@@ -17597,14 +17608,16 @@ function check_test_clash {
           ap : *Arg
           pa : Place
           pb : Place
-          other0 : reads *u8
+          whole0 : *Cond
+          bits : i64
+          instead : reads *u8
 
     preserve rbx, rbp, r12-r15 {
         mov p, prog
         mov d, d0
         mov f, f0
         mov c, c0
-        mov other, other0
+        mov whole, whole0
         if c0 = 0 { return }
         mov prog.path, path0
         mov c0.line, line0
@@ -17618,7 +17631,7 @@ function check_test_clash {
                 jge break
                 mov i, tmp
                 mov kids[tmp], kid via rax
-                call check_test_clash(prog, d0, f0, kid, other0)
+                call check_test_clash(prog, d0, f0, kid, whole0)
                 inc i
             }
             return
@@ -17632,8 +17645,14 @@ function check_test_clash {
         lea c0.right, ap
         call resolve(prog, d0, f0, ap, line0, 0, pbp)
         call result_clash(path0, c0, pap, pbp, R11)
-        call scratch_clash(path0, line0, R11, pap, t_ifw, other0)
-        call scratch_clash(path0, line0, R11, pbp, t_ifw, other0)
+        if place_uses_reg(pap, R11) = 0 && place_uses_reg(pbp, R11) = 0 { return }
+        # The advice is for the first test of the if that needs r11.
+        mov if_scratch(prog, d0, f0, whole0), bits
+        lea t_or_jump, instead
+        test 4, bits
+        jz { lea t_or_decimal_jump, instead }
+        call scratch_clash(path0, line0, R11, pap, t_ifw, instead)
+        call scratch_clash(path0, line0, R11, pbp, t_ifw, instead)
     }
 }
 
@@ -17644,7 +17663,6 @@ function check_cond {
           r14 c0 : *Cond
     stack flags : i64
           part : i64
-          instead : reads *u8
 
     preserve rbx, r12-r14 {
         mov p, prog
@@ -17656,11 +17674,7 @@ function check_cond {
         mov flags, part
         and 1, part
         if part != 0 {
-            mov if_scratch(prog, d0, f0, c0), part
-            lea t_or_jump, instead
-            test 4, part
-            jz { lea t_or_decimal_jump, instead }
-            call check_test_clash(prog, d0, f0, c0, instead)
+            call check_test_clash(prog, d0, f0, c0, c0)
         }
         mov flags, part
         and 2, part
@@ -25260,8 +25274,6 @@ function merge_reg {
           r12 b0 : *RegInfo
           r13 out0 : *RegInfo
           r14 y : i64
-          rax reason : *Why
-          rdi kept_why : *Why
     stack ka : i64
           kb : i64
           na : reads *u8
@@ -25342,11 +25354,6 @@ function merge_reg {
         mov ca, made
         if made = 0 { mov cb, made }
         mov made, out0.changed_line
-        # The reason goes with its line.
-        lea a0.why, reason
-        if ca = 0 { lea b0.why, reason }
-        lea out0.why, kept_why
-        call set_why(kept_why, reason.before, reason.words, reason.size)
         mov 0, kept
         if ra != 0 {
             if rb != 0 {
@@ -28520,6 +28527,7 @@ function check_exit {
           r14 d0 : *Decl
           r15 ri : *RegInfo
           rbp regn : i64
+          rbp borrow : *Borrow
     stack line0 : i64
           what0 : reads *u8
           path0 : *u8
@@ -28606,10 +28614,12 @@ function check_exit {
                 mov d0.name, nm0
                 if nm0 = 0 { lea t_empty, nm0 }
                 call eprint(path0, ":", changed, ": error: line ", changed, " changes ", rnm, ", which is not in the changes of ", nm0, ", and nothing puts ", rnm, " back before ", what0, " on line ", line0, "\n    ")
-                if ri.why.words != 0 {
-                    if ri.why.before[0] != 0 { call eprint(ri.why.before, " ") }
-                    call eprint(ri.why.words)
-                    if ri.why.size != 0 { call eprint(" ", ri.why.size, " bytes") }
+                mov 0, borrow
+                if i = R11 { mov borrow_on(w0, changed), borrow }
+                if borrow != 0 {
+                    if borrow.why.before[0] != 0 { call eprint(borrow.why.before, " ") }
+                    call eprint(borrow.why.words)
+                    if borrow.why.size != 0 { call eprint(" ", borrow.why.size, " bytes") }
                     call eprint(" uses r11 as scratch.  ")
                 }
                 call eprint("List ", rnm, " in changes, or preserve it and restore it before every way out.\n")
@@ -29185,18 +29195,11 @@ function fill_scratch {
 # would save the value.
 function borrow_reg {
     regs  rbx info   : *RegInfo
-          r12 first  : i64
-          r13 why0   : reads *Why
-          r14 reg0   : i64
           rax reason : i64
-          rax part   : reads *u8
 
-    preserve rbx, r12-r14 {
-        mov why, why0
-        mov r, reg0
+    preserve rbx {
         lea st.notes, info
-        preserve rdi, rsi { mov reg_at(info, reg0), info }
-        mov info.changed_line, first
+        preserve rdi, rsi { mov reg_at(info, r), info }
         if info.kind = R_LOST && info.line = line {
             mov info.by, reason
             if reason = BY_CALL || reason = BY_ARGS || reason = BY_CARRY {
@@ -29204,15 +29207,50 @@ function borrow_reg {
                 return
             }
         }
-        call lose_reg(w, st, r, line, by, callee, 1)
-        if first = 0 && reg0 = R11 && why0 != 0 {
-            mov why0.before, part
-            mov part, info.why.before
-            mov why0.words, part
-            mov part, info.why.words
-            mov why0.size, reason
-            mov reason, info.why.size
+        if r = R11 && why != 0 {
+            preserve rdi, rsi, rdx, rcx, r8, r9 { call note_borrow(w, line, why) }
         }
+        call lose_reg(w, st, r, line, by, callee, 1)
+    }
+}
+
+# What of a line borrows r11 is only read by the message that r11 is not in the changes.
+# So it is noted once here, and not in every state, which is copied at each branch.
+function note_borrow {
+    regs  rbx walk   : *RegWalk
+          r12 line0  : i64
+          r13 why0   : reads *Why
+          rax raw    : *u8
+          rax newest : *Borrow
+          rcx borrow : *Borrow
+          rdx why1   : *Why
+
+    preserve rbx, r12, r13 {
+        mov w, walk
+        mov line, line0
+        mov why, why0
+        if why0.words = 0 { return }
+        mov heap_alloc(sizeof(Borrow)), raw
+        if raw = 0 { call stop() }
+        mov raw as *Borrow, borrow
+        mov line0, borrow.line
+        mov walk.borrows, newest
+        mov newest, borrow.older
+        mov borrow, walk.borrows
+        lea borrow.why, why1
+        call set_why(why1, why0.before, why0.words, why0.size)
+    }
+}
+
+function borrow_on {
+
+    mov w.borrows, borrow
+    loop {
+        cmp 0, borrow
+        je break
+        cmp line, borrow.line
+        je break
+        mov borrow.older, borrow
     }
 }
 
@@ -29349,7 +29387,6 @@ function why_division {
           r15 right   : *Place
           rbp i       : i64
           rax bits    : i64
-          rax arg     : *Arg
     stack from      : Place
           to        : Place
           left_bits : i64                # the divisor's
@@ -31955,6 +31992,8 @@ function regcheck_function {
           r14 rbase : *RegEntry
           r15 i : i64
           rbp ri : *RegInfo
+          rax borrow : *Borrow
+          rcx older : *Borrow
     stack prog0 : *Prog
           f0 : *FuncDef
           d0 : *Decl
@@ -32204,6 +32243,15 @@ function regcheck_function {
         if raw != 0 { call heap_free(raw) }
         mov w0.fit_old as *u8, raw via rax
         if raw != 0 { call heap_free(raw) }
+        loop {
+            mov w0.borrows, borrow
+            cmp 0, borrow
+            je break
+            mov borrow.older, older
+            mov older, w0.borrows
+            mov borrow as *u8, raw
+            call heap_free(raw)
+        }
     }
 }
 
