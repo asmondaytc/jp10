@@ -1,0 +1,16 @@
+program bad
+
+data    wide : i64 = 0
+
+functions
+    work(rdi number: i64, rsi small: i32)
+        changes wide
+    start()
+
+code
+
+function work {
+    if number = 1 && small = number { mov 2, wide }
+}
+
+function start { call exit(0) }

@@ -1,0 +1,24 @@
+program bad
+
+data    near : i64 = 1
+        far  : i64 = 1
+        wide : i64 = 0
+
+functions
+    work()
+        returns rax i64
+        changes r11, wide
+        uses    near, far
+    start()
+
+code
+
+function work {
+    regs  r11 held : i64
+
+    mov 5, held
+    if near = far { mov 1, wide }
+    return held
+}
+
+function start { call exit(0) }

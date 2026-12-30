@@ -1,0 +1,17 @@
+program bad
+
+data    tiny : i8 = 3
+
+functions
+    work(xmm0 decimal: f64)
+        changes xmm0
+        uses    tiny
+    start()
+
+code
+
+function work {
+    cvtsi2sd tiny, decimal
+}
+
+function start { call exit(0) }

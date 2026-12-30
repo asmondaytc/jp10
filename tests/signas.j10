@@ -1,0 +1,37 @@
+program signas
+use print
+
+# An argument of the same size and the other sign goes in with as, as jp10
+# says when it refuses it: the same bits, read as the parameter's type.
+
+struct  Info { size: u32, mode: u32 }
+
+data    modes : u32[2] = { 0x180, 0x1FF }
+buffers info : Info
+
+functions
+    show(rdi mode: i32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+
+    start()
+
+code
+
+function show {
+    call print("mode ", mode, "\n")
+}
+
+function start {
+    regs  rbx count : u32
+          r12 file  : i32         # its number, or an error
+
+    mov 0x1A4, count
+    call show(count as i32)
+    mov 0x1C0, info.mode
+    call show(info.mode as i32)
+    call show(modes[1] as i32)
+    mov ask creat("/dev/null", info.mode as i32), file
+    if file < 0 { call exit(1) }
+    if ask close(file) < 0 { call exit(2) }
+    call exit(0)
+}

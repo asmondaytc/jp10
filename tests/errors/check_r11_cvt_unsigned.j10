@@ -1,0 +1,17 @@
+program bad
+
+data    count : u32 = 3
+
+functions
+    work(xmm0 decimal: f64)
+        changes xmm0
+        uses    count
+    start()
+
+code
+
+function work {
+    cvtsi2sd count, decimal
+}
+
+function start { call exit(0) }

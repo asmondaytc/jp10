@@ -1,0 +1,22 @@
+program bad
+
+data    wide : i64 = 0
+
+functions
+    work()
+        returns rax i64
+        changes rcx, r11, wide
+        asks    getpid
+    start()
+
+code
+
+function work {
+    regs  r11 held : i64
+
+    mov 5, held
+    mov ask getpid(), wide
+    return held
+}
+
+function start { call exit(0) }

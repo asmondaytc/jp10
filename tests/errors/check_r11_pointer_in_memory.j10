@@ -1,0 +1,20 @@
+program bad
+
+buffers place : *i64
+
+functions
+    work()
+        changes rax
+        uses    place
+    start()
+
+code
+
+function work {
+    regs  rax long : i64
+
+    mov 1, long
+    mov place[0], long
+}
+
+function start { call exit(0) }

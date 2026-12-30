@@ -1,0 +1,17 @@
+# addsd writes its second value, which ucomisd only reads: half belongs in the changes of raise.
+program lists
+
+data    half : f64 = 0.5
+
+functions
+    raise()
+        changes half, xmm15
+    start()
+
+code
+function raise { addsd 0.25, half }
+
+function start {
+    call raise()
+    call exit(0)
+}

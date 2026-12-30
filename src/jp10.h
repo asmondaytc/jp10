@@ -856,6 +856,9 @@ int is_reserved_word(const char *word);
 void check_program(Program *prog);
 int check_upgrade(Program *prog);       /* for jp10 upgrade (asks.c) */
 int has_syscall(const Stmt *s);         /* an asm block asks the kernel */
+const char *why_r11(const Stmt *s);     /* what of a line borrows r11 */
+const char *why_test_r11(const Cond *c);
+const Cond *first_borrower(const Cond *c);
 
 /* regcheck.c: follow every path of a function for registers and flags.
  * check.c calls it once for each function, after its own checks. */

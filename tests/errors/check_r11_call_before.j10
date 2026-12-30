@@ -1,0 +1,17 @@
+program bad
+
+data    wide : i64 = 0
+
+functions
+    work()
+        changes rax, rcx, wide
+        asks    getpid
+    start()
+
+code
+
+function work {
+    mov ask getpid(), wide
+}
+
+function start { call exit(0) }

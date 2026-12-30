@@ -1,0 +1,2 @@
+tests/errors/check_r11_mov_decimal_memory.j10:15: error: line 15 changes r11, which is not in the changes of work, and nothing puts r11 back before the closing } on line 16
+    mov from memory to memory uses r11 as scratch.  List r11 in changes, or preserve it and restore it before every way out.

@@ -1,0 +1,2 @@
+tests/errors/check_scratch_r11_return.j10:17: error: this return needs r11 as its scratch register, but index is in r11
+    Keep index in another register, or put the value in a register first, with mov, which can name another scratch register with via.

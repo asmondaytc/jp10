@@ -1,0 +1,16 @@
+program bad
+
+data    price : f64 = 0.5
+
+functions
+    work()
+        changes price
+    start()
+
+code
+
+function work {
+    mov 2.5, price
+}
+
+function start { call exit(0) }

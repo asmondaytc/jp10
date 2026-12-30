@@ -1,0 +1,27 @@
+program bad
+
+data    wide : i64 = 0
+        at   : i64 = 1
+
+buffers prices : f64[8]
+
+functions
+    work()
+        returns rax i64
+        changes r11, xmm1, wide
+        uses    at, prices
+    start()
+
+code
+
+function work {
+    regs  r11  held : i64
+          xmm1 rate : f64
+
+    mov 5, held
+    mov 1.0, rate
+    if rate > prices[at] { mov 1, wide }
+    return held
+}
+
+function start { call exit(0) }

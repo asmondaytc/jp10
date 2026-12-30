@@ -1,0 +1,17 @@
+program bad
+
+functions
+    work(rdi number: i64, xmm0 decimal: f64)
+        changes rdi, xmm0
+    swap(rdi first: i64, xmm0 second: f64)
+    start()
+
+code
+
+function work {
+    call swap(decimal as i64, number as f64)
+}
+
+function swap { }
+
+function start { call exit(0) }

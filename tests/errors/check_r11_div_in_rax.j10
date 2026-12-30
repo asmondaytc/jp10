@@ -1,0 +1,17 @@
+program bad
+
+functions
+    work(rdi number: i64)
+        changes rax, rdx, rdi
+    start()
+
+code
+
+function work {
+    regs  rax long : i64
+
+    mov 1, long
+    idiv long, number -> number, _
+}
+
+function start { call exit(0) }

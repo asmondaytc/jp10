@@ -139,6 +139,9 @@
 /tests/sdl/sdlshow
 /tests/returncall
 /tests/divvia
+/tests/scratchadvice
+/tests/signas
+/tests/ucomisdreads
 /tests/tools/timelimit
 /tests/cnames/cnames
 /tests/tools/mdagree

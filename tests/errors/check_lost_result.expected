@@ -1,0 +1,2 @@
+tests/errors/check_lost_result.j10:20: error: held is in r11, which the scratch work on line 19 destroys
+    Keep held in another register, or keep the result of get in a register first and then move it: that mov can name another with via.

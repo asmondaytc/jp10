@@ -1,0 +1,2 @@
+tests/errors/check_arg_mode_sign.j10:13: error: mode (u32) does not fit in mode, argument 2 of creat, which is i32
+    To read the same bits as another type, write: mode as i32.  Use fit to check the value first.

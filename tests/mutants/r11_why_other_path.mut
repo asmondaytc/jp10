@@ -1,0 +1,7 @@
+# Where two paths meet, the reason r11 is used comes from one and its line from the other.
+file regcheck.c
+old
+    out.why = a.changed_line != 0 ? a.why : b.why;      /* it goes with its line */
+new
+    out.why = b.changed_line != 0 ? b.why : a.why;
+end

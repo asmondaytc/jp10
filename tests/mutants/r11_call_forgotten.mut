@@ -1,0 +1,7 @@
+# A call destroys what is in r11, and the message names the scratch work after it.
+file regcheck.c
+old
+    if (ri->kind == R_LOST && ri->line == line
+new
+    if (ri->kind == R_LOST && ri->line == line && why == NULL
+end

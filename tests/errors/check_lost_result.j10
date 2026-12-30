@@ -1,0 +1,25 @@
+program bad
+
+data    wide : i64 = 0
+
+functions
+    work()
+        returns rax i64
+        changes r11, wide
+    get()
+        returns rax i32
+    start()
+
+code
+
+function work {
+    regs  r11 held : i64
+
+    mov 5, held
+    mov get(), wide
+    return held
+}
+
+function get { return 1 }
+
+function start { call exit(0) }

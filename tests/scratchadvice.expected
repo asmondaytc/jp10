@@ -1,0 +1,5 @@
+cmp 1
+ucomisd 2
+ucomisd, and xmm15 4
+a result 8
+a return 30

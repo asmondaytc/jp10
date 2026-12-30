@@ -61,6 +61,9 @@ typedef enum {
     BY_CALL,        /* a call or system call that changes it */
     BY_ARGS,        /* loading the arguments of a call */
     BY_SCRATCH,     /* the scratch work of r11 */
+    BY_TEST,        /* the same in an if, which has no via */
+    BY_DECIMAL_TEST, /* ... that compares decimals */
+    BY_RESULT,      /* the same for a call's result, kept in memory */
     BY_VIA,         /* the via register */
     BY_SHIFT,       /* a shift by a variable puts its count in cl */
     BY_NAME,        /* a write through another name for the register */
@@ -82,6 +85,7 @@ typedef struct {
     const Decl *callee;     /* BY_CALL and BY_ARGS */
     int original;           /* it holds its starting value */
     int changed_line;       /* where this path first changed it, or 0 */
+    const char *why;        /* what of that line borrowed r11, when it did */
     int result_line;        /* it holds a call's result nothing has read: the
                                line of the call, or 0 */
     const char *result_of;  /* the function that result came from */
@@ -310,8 +314,10 @@ static void mark_changed(Walk *w, State *st, Reg r, int line, int counts)
     RegInfo *ri = &st->r[r];
 
     ri->original = 0;
-    if (ri->changed_line == 0)
+    if (ri->changed_line == 0) {
         ri->changed_line = line;
+        ri->why = NULL;
+    }
     if (counts && (int)r < REG_COUNT)
         w->func->touched[r] = 1;
 }
@@ -349,6 +355,25 @@ static void lose_reg(Walk *w, State *st, Reg r, int line, LostBy by, const Decl 
     ri->asks = NULL;
     ri->stack_addr = 0;
     ri->valued = 0;
+}
+
+/* A line borrows R as a scratch register.  WHY, for r11: what of it does.
+ * When the call on the line destroys R too, the call stays the reason: no
+ * other scratch register would save what R held. */
+static void borrow_reg(Walk *w, State *st, Reg r, int line, LostBy by, const Decl *callee,
+                       const char *why)
+{
+    const RegInfo *ri = &st->r[r];
+    int first = ri->changed_line == 0;
+
+    if (ri->kind == R_LOST && ri->line == line
+        && (ri->by == BY_CALL || ri->by == BY_ARGS || ri->by == BY_CARRY)) {
+        mark_changed(w, st, r, line, 1);
+        return;
+    }
+    lose_reg(w, st, r, line, by, callee, 1);
+    if (first && r == R11)
+        st->r[r].why = why;
 }
 
 /* The registers a destroying call keeps, for the advice in a message. */
@@ -450,6 +475,19 @@ static void read_name(Walk *w, State *st, Reg r, const char *name, int line)
         error_at(w->path, line, "%s is in %s, which the scratch work on line %d destroys\n"
                  "Name another scratch register with via on that line, or keep %s in "
                  "another register.", name, reg, ri->line, name);
+        break;
+    case BY_TEST:
+    case BY_DECIMAL_TEST:
+        error_at(w->path, line, "%s is in %s, which the scratch work on line %d destroys\n"
+                 "Keep %s in another register, or use %s and a jump on line %d, which can name "
+                 "another scratch register with via.", name, reg, ri->line, name,
+                 ri->by == BY_TEST ? "cmp" : "ucomisd", ri->line);
+        break;
+    case BY_RESULT:
+        error_at(w->path, line, "%s is in %s, which the scratch work on line %d destroys\n"
+                 "Keep %s in another register, or keep the result of %s in a register first and "
+                 "then move it: that mov can name another with via.", name, reg, ri->line, name,
+                 ri->callee->name);
         break;
     case BY_CARRY:
         error_at(w->path, line, "%s is in %s, which loading the arguments of %s on line %d "
@@ -613,6 +651,7 @@ static RegInfo merge_reg(RegInfo a, RegInfo b)
     }
     out.original = a.original && b.original;
     out.changed_line = a.changed_line != 0 ? a.changed_line : b.changed_line;
+    out.why = a.changed_line != 0 ? a.why : b.why;      /* it goes with its line */
     /* An unread result counts only when every path has one: a restore is
      * an error only when every path to it would lose a result.  The
      * earliest of the two decides whether it came after a copy. */
@@ -1130,8 +1169,9 @@ static void check_exit(Walk *w, State *st, int line, const char *where)
          * tell: mov n, n, or a copy moved back, does not. */
         error_at(w->path, ri->changed_line, "line %d changes %s, which is not in the "
                  "changes of %s, and nothing puts %s back before %s on line %d\n"
-                 "List %s in changes, or preserve it and restore it before every way out.",
+                 "%s%sList %s in changes, or preserve it and restore it before every way out.",
                  ri->changed_line, reg_names[r], d->name, reg_names[r], where, line,
+                 ri->why != NULL ? ri->why : "", ri->why != NULL ? " uses r11 as scratch.  " : "",
                  reg_names[r]);
     }
 }
@@ -1462,7 +1502,10 @@ static const char *lost_reason(const RegInfo *ri)
     case BY_ARGS:
         snprintf(buf, sizeof buf, "the arguments of %s", ri->callee->name);
         break;
-    case BY_SCRATCH: snprintf(buf, sizeof buf, "the scratch work"); break;
+    case BY_SCRATCH:
+    case BY_TEST:
+    case BY_DECIMAL_TEST:
+    case BY_RESULT:  snprintf(buf, sizeof buf, "the scratch work"); break;
     case BY_VIA:     snprintf(buf, sizeof buf, "via"); break;
     case BY_SHIFT:   snprintf(buf, sizeof buf, "a shift by a variable"); break;
     case BY_ASM:     snprintf(buf, sizeof buf, "the asm block"); break;
@@ -1553,8 +1596,10 @@ static void lose_scratch(Walk *w, State *st, const Stmt *s)
 
     for (i = 0; i < s->nscratch; i++)
         if (s->scratch[i] != REG_NONE)
-            lose_reg(w, st, s->scratch[i], s->line,
-                     s->scratch[i] == s->via ? BY_VIA : BY_SCRATCH, NULL, 1);
+            borrow_reg(w, st, s->scratch[i], s->line,
+                       s->kind == S_CALL ? BY_RESULT : s->scratch[i] == s->via ? BY_VIA
+                       : BY_SCRATCH, s->kind == S_CALL ? s->decl : NULL,
+                       s->scratch[i] == R11 ? why_r11(s) : NULL);
     if (s->xscratch != REG_NONE)        /* xmm15, or via xmm3 (stage 8) */
         lose_reg(w, st, s->xscratch, s->line,
                  s->xscratch == s->via ? BY_VIA : BY_SCRATCH, NULL, 1);
@@ -1769,9 +1814,10 @@ static void walk_test(Walk *w, State *st, Cond *c)
         read_place(w, st, &c->pright, c->line);
     /* A call in a later test may take an argument from them. */
     if (c->takes_r11)
-        lose_reg(w, st, R11, c->line, BY_SCRATCH, NULL, 1);
+        borrow_reg(w, st, R11, c->line, c->is_decimal ? BY_DECIMAL_TEST : BY_TEST, NULL,
+                   why_test_r11(c));
     if (c->takes_xmm15)
-        lose_reg(w, st, XMM15, c->line, BY_SCRATCH, NULL, 1);
+        borrow_reg(w, st, XMM15, c->line, BY_DECIMAL_TEST, NULL, NULL);
 }
 
 static void walk_call(Walk *w, State *st, Stmt *s)
@@ -1794,7 +1840,8 @@ static void walk_call(Walk *w, State *st, Stmt *s)
     /* A circle between an xmm and a whole-number register carries one
      * value through r11. */
     if (s->carry_r11)
-        lose_reg(w, st, R11, line, BY_CARRY, d, 1);
+        borrow_reg(w, st, R11, line, BY_CARRY, d,
+                   "Loading arguments that read each other in a circle");
 
     /* Loading the parameter registers. */
     for (i = 0; i < d->nparams; i++) {
@@ -1913,7 +1960,8 @@ static int equal_reg(const RegInfo *a, const RegInfo *b)
     return a->kind == b->kind && same_text(a->name, b->name) && same_text(a->name2, b->name2)
         && a->line == b->line && a->line2 == b->line2 && a->by == b->by
         && a->callee == b->callee && a->original == b->original
-        && a->changed_line == b->changed_line && a->result_line == b->result_line
+        && a->changed_line == b->changed_line && same_text(a->why, b->why)
+        && a->result_line == b->result_line
         && same_text(a->result_of, b->result_of) && a->stack_addr == b->stack_addr
         && a->valued == b->valued && same_asks(a->asks, b->asks);      /* (the stamps: see start_settled) */
 }
@@ -2147,10 +2195,14 @@ static void walk_stmt(Walk *w, Stmt *s, State *st)
 
     case S_IF:
         walk_test(w, st, s->cond);
-        if (s->nscratch)
-            lose_reg(w, st, R11, s->line, BY_SCRATCH, NULL, 1);
+        if (s->nscratch) {
+            const Cond *test = first_borrower(s->cond);
+
+            borrow_reg(w, st, R11, s->line, test->is_decimal ? BY_DECIMAL_TEST : BY_TEST, NULL,
+                       why_test_r11(test));
+        }
         if (s->xscratch != REG_NONE)
-            lose_reg(w, st, s->xscratch, s->line, BY_SCRATCH, NULL, 1);
+            borrow_reg(w, st, s->xscratch, s->line, BY_DECIMAL_TEST, NULL, NULL);
         st->flags = no_flags(s->line, "the if");
         walk_sides(w, s, st, new_state(st));
         return;

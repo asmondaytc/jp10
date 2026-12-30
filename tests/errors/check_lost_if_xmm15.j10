@@ -1,0 +1,27 @@
+program bad
+
+data    wide  : i64 = 0
+        price : f64 = 0.5
+
+functions
+    work()
+        returns rax i64
+        changes r11, xmm15, wide
+        uses    price
+    start()
+
+code
+
+function work {
+    regs  rax   long : i64
+          xmm15 kept : f64
+
+    mov 1, long
+    mov 5.0, kept
+    if price > 0.25 { mov 1, wide }
+    fit kept, long
+    je { trap }
+    return long
+}
+
+function start { call exit(0) }

@@ -1,0 +1,22 @@
+program bad
+
+data    total : u64 = 9
+
+buffers sizes : u64[4]
+
+functions
+    work()
+        changes rax, rdx, total
+        uses    sizes
+    start()
+
+code
+
+function work {
+    regs  rax long : i64
+
+    mov 1, long
+    div sizes[long], total -> total, _
+}
+
+function start { call exit(0) }

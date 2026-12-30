@@ -1,0 +1,20 @@
+program bad
+
+data    wide : i64 = 0
+
+functions
+    work()
+        changes rax, wide
+    get()
+        returns rax i32
+    start()
+
+code
+
+function work {
+    mov get(), wide
+}
+
+function get { return 1 }
+
+function start { call exit(0) }

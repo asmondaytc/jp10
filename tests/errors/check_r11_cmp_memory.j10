@@ -1,0 +1,17 @@
+program bad
+
+data    near : i64 = 1
+        far  : i64 = 1
+
+functions
+    work()
+        uses    near, far
+    start()
+
+code
+
+function work {
+    cmp near, far
+}
+
+function start { call exit(0) }

@@ -1,2 +1,2 @@
 tests/errors/check_test_call_r11_argument.j10:38: error: z is in r11, which the scratch work on line 38 destroys
-    Name another scratch register with via on that line, or keep z in another register.
+    Keep z in another register, or use cmp and a jump on line 38, which can name another scratch register with via.

@@ -1,0 +1,22 @@
+program bad
+
+struct  Spot { x: i64, y: i64, z: i64 }
+
+buffers spots : Spot[4]
+
+functions
+    work(rdi number: i64)
+        changes rax, rdi
+        uses    spots
+    start()
+
+code
+
+function work {
+    regs  rax long : i64
+
+    mov 1, long
+    mov spots[long].x, number
+}
+
+function start { call exit(0) }

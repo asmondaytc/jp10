@@ -1,0 +1,19 @@
+program bad
+
+struct  Info { size: u32, mode: u32 }
+
+buffers info : Info
+
+functions
+    start()
+
+code
+
+function start {
+    regs  r12 made : i32          # 0, or an error
+
+    mov 0x1C0, info.mode
+    mov ask mkdir("/dev/null", info.mode), made
+    if made < 0 { call exit(1) }
+    call exit(0)
+}

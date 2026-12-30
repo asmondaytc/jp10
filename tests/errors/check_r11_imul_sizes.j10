@@ -1,0 +1,17 @@
+program bad
+
+functions
+    work(rsi small: i32)
+        changes rax
+    start()
+
+code
+
+function work {
+    regs  rax long : i64
+
+    mov 1, long
+    imul small, long
+}
+
+function start { call exit(0) }

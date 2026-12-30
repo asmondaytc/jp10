@@ -1,0 +1,18 @@
+program bad
+
+functions
+    show(rdi number: i32)
+
+    start()
+
+code
+
+function show { }
+
+function start {
+    regs  rbx count : i32
+
+    mov 5, count
+    call show(count as u32)
+    call exit(0)
+}

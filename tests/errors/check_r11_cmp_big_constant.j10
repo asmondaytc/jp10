@@ -1,0 +1,13 @@
+program bad
+
+functions
+    work(rdi number: i64)
+    start()
+
+code
+
+function work {
+    cmp 5000000000, number
+}
+
+function start { call exit(0) }

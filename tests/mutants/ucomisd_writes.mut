@@ -1,0 +1,7 @@
+# A ucomisd with its second value in memory counts as writing it.
+file check.c
+old
+!is_op(s, "test") && strncmp(s->op, "ucomi", 5) != 0)
+new
+!is_op(s, "test"))
+end

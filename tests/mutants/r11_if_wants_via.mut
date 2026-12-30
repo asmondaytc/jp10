@@ -1,0 +1,7 @@
+# An if that needs r11 advises via, which an if cannot have.
+file check.c
+old
+    if (instead == NULL)
+new
+    if (instead == NULL || instead[0] == 'u')
+end

@@ -1,0 +1,22 @@
+program bad
+
+buffers items : i64[8]
+
+functions
+    work()
+        changes rax, rdx
+        uses    items
+    start()
+
+code
+
+function work {
+    regs  rax long  : i64
+          rdx short : i32
+
+    mov 1, long
+    mov 1, short
+    mov items[short], long
+}
+
+function start { call exit(0) }

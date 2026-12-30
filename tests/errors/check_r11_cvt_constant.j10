@@ -1,0 +1,14 @@
+program bad
+
+functions
+    work(xmm0 decimal: f64)
+        changes xmm0
+    start()
+
+code
+
+function work {
+    cvtsi2sd 3, decimal
+}
+
+function start { call exit(0) }

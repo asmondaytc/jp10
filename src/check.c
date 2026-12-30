@@ -2574,11 +2574,149 @@ static int scratch_needed(const Stmt *s)
     return a->kind == P_MEM && b->kind == P_MEM;
 }
 
+/* ---- why a line takes r11, for the message that it is not in changes ---- */
+
+/* The words here and their order are the same in self/check. */
+
+/* An address that needs a scratch register; NULL when it needs none. */
+static const char *why_address(const Place *p)
+{
+    const Place *index;
+
+    if (p->kind != P_MEM || p->addr.needs == 0)
+        return NULL;
+    if (p->addr.base == AB_LOAD)
+        return "A pointer read from memory on the way";
+    index = p->addr.index;
+    if (index->kind == P_MEM)
+        return "An index in memory";
+    if (index->type->bits < 64)
+        return "An index below 64 bits";
+    return textf("An index of items of %lld bytes", p->addr.scale);
+}
+
+/* The line's own work, by the first of its reasons */
+static const char *why_own_work(const Stmt *s)
+{
+    const Place *a = &s->places[0], *b = &s->places[1];
+    int in_memory = a->kind == P_MEM && b->kind == P_MEM;
+
+    if (is_op(s, "lea"))
+        return "lea into memory";
+    if (is_op(s, "fit"))
+        return "fit";
+    if (is_op(s, "cvtsi2sd") || is_op(s, "cvtsi2ss"))
+        return textf("%s of %s", s->op, a->kind == P_CONST ? "a constant"
+                     : a->type->letter == 'u' ? "an unsigned value" : "a value below 32 bits");
+    if (is_op(s, "mov")) {
+        if (a->kind == P_CONST)
+            return a->is_decimal ? "mov of a decimal constant into memory"
+                                 : "mov of a constant over 32 bits into memory";
+        return a->type->bits != b->type->bits ? "mov of a smaller value into larger memory"
+                                              : "mov from memory to memory";
+    }
+    if (is_op(s, "imul") && b->kind == P_MEM)
+        return "imul with its answer in memory";
+    if (is_op(s, "imul") && b->type->bits == 8)
+        return "imul of 8 bits";
+    if (in_memory)
+        return textf(is_op(s, "cmp") || is_op(s, "test") ? "%s of two places in memory"
+                                                         : "%s from memory to memory", s->op);
+    return textf(a->kind == P_CONST ? "%s with a constant over 32 bits" : "%s of two sizes", s->op);
+}
+
+static const char *why_division(const Stmt *s)
+{
+    const Place *divisor = &s->places[0];
+    const char *why;
+    int i;
+
+    if (s->divisor_scratch)
+        return textf("%s by %s", s->op, divisor->kind == P_CONST ? "a constant"
+                     : divisor->type->bits < s->div_bits ? "a value of a smaller size"
+                     : divisor->kind == P_REG ? "a value in rax or rdx"
+                     : "a value reached through rax or rdx");
+    for (i = 0; i < 2; i++)
+        if ((why = why_address(&s->places[i])) != NULL)
+            return why;
+    for (i = 0; i < 2; i++)
+        if (s->has_answer[i] && s->answers[i].kind == P_MEM
+            && s->answers[i].type->bits != s->answer_type[i]->bits)
+            return textf("%s with an answer widened into memory", s->op);
+    for (i = 0; i < 2; i++)
+        if (s->has_answer[i] && (why = why_address(&s->answers[i])) != NULL)
+            return why;
+    return NULL;
+}
+
+/* What of the line S borrows r11: "fit", or "An index in memory" */
+const char *why_r11(const Stmt *s)
+{
+    const char *why = NULL;
+    int i;
+
+    if (s->kind == S_CALL)
+        return s->nown ? "Keeping a result in larger memory" : why_address(&s->dest_place);
+    if (s->kind == S_RETURN)
+        return why_address(&s->dest_place);
+    if (s->is_div)
+        return why_division(s);
+    if (s->nown)
+        return why_own_work(s);
+    for (i = 0; i < s->nops && why == NULL; i++)
+        why = why_address(&s->places[i]);
+    return why;
+}
+
+/* The same for one test of an if */
+const char *why_test_r11(const Cond *c)
+{
+    const Place *l = &c->pleft, *r = &c->pright;
+    const Place *k = l->kind == P_CONST ? l : r->kind == P_CONST ? r : NULL;
+    const char *why;
+
+    if (!c->is_decimal) {
+        if (k != NULL && (k == l ? r : l)->type->bits == 64 && !fits_imm32(k->negative, k->value))
+            return "A test with a constant over 32 bits";
+        if (k == NULL && l->type->bits != r->type->bits)
+            return "A test of two sizes";
+        if (k == NULL && l->kind == P_MEM && r->kind == P_MEM)
+            return "A test of two places in memory";
+    }
+    why = why_address(l);
+    return why != NULL ? why : why_address(r);
+}
+
+/* The first test of an if that borrows r11, or NULL */
+const Cond *first_borrower(const Cond *c)
+{
+    const Cond *found = NULL;
+    int i;
+
+    if (c->kind == C_TEST)
+        return c->takes_r11 ? c : NULL;
+    for (i = 0; i < c->nkids && found == NULL; i++)
+        found = first_borrower(c->kids[i]);
+    return found;
+}
+
+/* What to do about NAME, which is in the scratch register.  INSTEAD: what to
+ * write where there is no via, or NULL where the line can have one. */
+static const char *keep_elsewhere(const char *name, const char *instead)
+{
+    if (instead == NULL)
+        return textf("Name another scratch register with via, or keep %s in another register.",
+                     name);
+    return textf("Keep %s in another register, or %s, which can name another scratch register "
+                 "with via.", name, instead);
+}
+
 /*
  * A scratch register must be one the line does not use as an operand:
  * the scratch work would destroy the operand before it is read.
  */
-static void scratch_clash(Ctx *ctx, int line, Reg scratch, const Place *p, const char *what)
+static void scratch_clash(Ctx *ctx, int line, Reg scratch, const Place *p, const char *what,
+                          const char *instead)
 {
     if (scratch == REG_NONE)
         return;
@@ -2586,21 +2724,20 @@ static void scratch_clash(Ctx *ctx, int line, Reg scratch, const Place *p, const
         /* The registers an address reads: its pointer and its index. */
         if (p->addr.base == AB_REG && p->addr.reg == scratch)
             error_at(ctx->path, line, "%s needs %s as its scratch register, but the pointer "
-                     "%s is in %s\n"
-                     "Name another scratch register with via, or keep %s in another register.",
+                     "%s is in %s\n%s",
                      what, reg_names[scratch], p->addr.reg_name, reg_names[scratch],
-                     p->addr.reg_name);
+                     keep_elsewhere(p->addr.reg_name, instead));
         if (p->addr.index != NULL)
-            scratch_clash(ctx, line, scratch, p->addr.index, what);
+            scratch_clash(ctx, line, scratch, p->addr.index, what, instead);
         if (p->addr.base == AB_LOAD)
-            scratch_clash(ctx, line, scratch, p->addr.load, what);
+            scratch_clash(ctx, line, scratch, p->addr.load, what, instead);
         return;
     }
     if (p->kind != P_REG || p->reg != scratch)
         return;
-    error_at(ctx->path, line, "%s needs %s as its scratch register, but %s is in %s\n"
-             "Name another scratch register with via, or keep %s in another register.",
-             what, reg_names[scratch], p->name, reg_names[scratch], p->name);
+    error_at(ctx->path, line, "%s needs %s as its scratch register, but %s is in %s\n%s",
+             what, reg_names[scratch], p->name, reg_names[scratch],
+             keep_elsewhere(p->name, instead));
 }
 
 /* Does any register this place reads equal r? */
@@ -3038,9 +3175,9 @@ static void check_div(Ctx *ctx, Stmt *s)
     }
     for (i = 0; i < 2; i++) {
         if (s->scratch[0] == R11 || s->scratch[1] == R11) {
-            scratch_clash(ctx, line, R11, &s->places[i], "this line");
+            scratch_clash(ctx, line, R11, &s->places[i], "this line", NULL);
             if (s->has_answer[i] && s->answers[i].kind == P_MEM)
-                scratch_clash(ctx, line, R11, &s->answers[i], "this line");
+                scratch_clash(ctx, line, R11, &s->answers[i], "this line", NULL);
         }
     }
 }
@@ -3137,7 +3274,7 @@ static void assign_scratch(Ctx *ctx, Stmt *s, int own)
     /* r11 cannot be an operand of a line that uses it as scratch. */
     for (i = 0; i < s->nops; i++)
         if (s->scratch[0] == R11 || s->scratch[1] == R11)
-            scratch_clash(ctx, s->line, R11, &s->places[i], "this line");
+            scratch_clash(ctx, s->line, R11, &s->places[i], "this line", NULL);
 
     /* Shifting a value in rcx by a count elsewhere: loading cl would
      * destroy the value first. */
@@ -3767,19 +3904,20 @@ static void check_test_xclash(Ctx *ctx, Cond *c)
                  "Keep the value in another register, or compare with ucomisd and a jump.");
 }
 
-/* No test of an if that uses r11 as scratch may read a value in r11. */
-static void check_test_clash(Ctx *ctx, Cond *c)
+/* No test of an if that uses r11 as scratch may read a value in r11.
+ * INSTEAD: what to write in place of the test that uses it. */
+static void check_test_clash(Ctx *ctx, Cond *c, const char *instead)
 {
     int i;
 
     if (c->kind != C_TEST) {
         for (i = 0; i < c->nkids; i++)
-            check_test_clash(ctx, c->kids[i]);
+            check_test_clash(ctx, c->kids[i], instead);
         return;
     }
     result_clash(ctx, c, R11);
-    scratch_clash(ctx, c->line, R11, &c->pleft, "this if");
-    scratch_clash(ctx, c->line, R11, &c->pright, "this if");
+    scratch_clash(ctx, c->line, R11, &c->pleft, "this if", instead);
+    scratch_clash(ctx, c->line, R11, &c->pright, "this if", instead);
 }
 
 /* ------------------------------------------------------------------ */
@@ -4029,9 +4167,10 @@ static void check_value(Ctx *ctx, Stmt *s, Arg *a, int argno, int i)
                      type_name(v->place.type), param_text(s->decl, i), type_name(pa->type));
         if (v->place.type->bits == pa->type->bits)
             error_at(path, s->line, "%s (%s) does not fit in %s, which is %s\n"
-                     "To read the same bits as another type, use as.  "
+                     "To read the same bits as another type, write: %s as %s.  "
                      "Use fit to check the value first.", v->place.name,
-                     type_name(v->place.type), param_text(s->decl, i), type_name(pa->type));
+                     type_name(v->place.type), param_text(s->decl, i), type_name(pa->type),
+                     v->place.name, type_name(pa->type));
         error_at(path, s->line, "%s (%s) does not fit in %s, which is %s\n"
                  "Use fit to put it into a variable of type %s first.", v->place.name,
                  type_name(v->place.type), param_text(s->decl, i), type_name(pa->type),
@@ -4869,7 +5008,8 @@ static void check_return(Ctx *ctx, Stmt *s)
         if (v->addr.needs > 1)
             error_at(ctx->path, s->line, "returning this place needs two scratch registers\n"
                      "Put the value in a register first, then return it.");
-        scratch_clash(ctx, s->line, R11, v, "this return");
+        scratch_clash(ctx, s->line, R11, v, "this return",
+                      "put the value in a register first, with mov");
         s->nscratch = 1;
         s->scratch[0] = R11;
     }
@@ -5249,7 +5389,8 @@ static void check_stmt(Ctx *ctx, Stmt *s)
         check_test(ctx, s->cond, &scratch, &xs);
         s->nscratch = scratch;
         if (scratch)
-            check_test_clash(ctx, s->cond);
+            check_test_clash(ctx, s->cond, first_borrower(s->cond)->is_decimal
+                             ? "use ucomisd and a jump" : "use cmp and a jump");
         if (xs) {
             s->xscratch = XMM15;
             check_test_xclash(ctx, s->cond);
@@ -5471,7 +5612,7 @@ static void var_block(VarWalk *vw, const Block *b)
                 var_read_place(vw, &s->places[0], s->line);
                 if (!is_op(s, "mov") && !is_op(s, "fit"))
                     var_read_place(vw, &s->places[1], s->line);
-                if (!is_op(s, "cmp") && !is_op(s, "test"))
+                if (!is_op(s, "cmp") && !is_op(s, "test") && strncmp(s->op, "ucomi", 5) != 0)
                     var_write_place(vw, &s->places[1], s->line);
             }
             break;

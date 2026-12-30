@@ -1,0 +1,2 @@
+tests/errors/check_scratch_r11_if_pointer.j10:19: error: this if needs r11 as its scratch register, but the pointer where is in r11
+    Keep where in another register, or use cmp and a jump, which can name another scratch register with via.

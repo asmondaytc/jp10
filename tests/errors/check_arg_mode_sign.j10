@@ -1,0 +1,16 @@
+program bad
+
+functions
+    start()
+
+code
+
+function start {
+    regs  rbx mode : u32
+          r12 file : i32          # its number, or an error
+
+    mov 0x180, mode
+    mov ask creat("/dev/null", mode), file
+    if file < 0 { call exit(1) }
+    call exit(0)
+}

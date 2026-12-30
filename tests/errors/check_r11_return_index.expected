@@ -1,0 +1,2 @@
+tests/errors/check_r11_return_index.j10:16: error: line 16 changes r11, which is not in the changes of work, and nothing puts r11 back before the return on line 16
+    An index in memory uses r11 as scratch.  List r11 in changes, or preserve it and restore it before every way out.

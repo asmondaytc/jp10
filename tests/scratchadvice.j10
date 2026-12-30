@@ -1,0 +1,112 @@
+program scratchadvice
+use print
+
+# A value kept in r11 or xmm15 past a line that borrows it, each done as jp10
+# says when it refuses the line: another scratch register, named with via.
+
+data    near : i64 = 7
+        far  : i64 = 7
+        wide : i64 = 0
+        half : f64 = 0.5
+        at   : i64 = 1
+        items  : i64[4] = { 10, 20, 30, 40 }
+        prices : f64[4] = { 1.5, 2.5, 3.5, 4.5 }
+
+functions
+    after_cmp()
+        returns rax i64
+        changes rcx, r11
+        uses    near, far
+    after_ucomisd()
+        returns rax i64
+        changes rcx, r11, xmm0
+        uses    at, prices
+    after_ucomisd_xmm15()
+        returns rax i64
+        changes rcx, xmm14, xmm15
+        uses    half
+    after_result()
+        returns rax i64
+        changes rcx, rdx, r11, wide
+    returned()
+        returns rax i64
+        changes rcx, rdx, r11
+        uses    items
+    three()
+        returns rax i32
+
+    start()
+
+code
+
+function after_cmp {
+    regs  r11 held : i64
+
+    mov 1, held
+    cmp near, far via rcx
+    je { return 0 }             # the same: the block is skipped
+    return held
+}
+
+function after_ucomisd {
+    regs  r11  held : i64
+          xmm0 rate : f64
+
+    mov 2, held
+    mov 3.0, rate
+    ucomisd prices[at], rate via rcx
+    ja { return 0 }             # above: the block is skipped
+    return held
+}
+
+function after_ucomisd_xmm15 {
+    regs  xmm15 kept  : f64
+          rax   whole : i64
+
+    mov 4.0, kept
+    ucomisd 0.25, half via xmm14
+    ja { return 0 }             # above: the block is skipped
+    fit kept, whole via rcx
+    je { trap }
+    return whole
+}
+
+function after_result {
+    regs  r11 held : i64
+          rcx got  : i32
+
+    mov 5, held
+    mov three(), got
+    mov got, wide via rdx
+    add wide, held
+    return held
+}
+
+function returned {
+    regs  r11 index : i32
+          rcx value : i64
+
+    mov 2, index
+    mov items[index], value via rdx
+    return value
+}
+
+function three {
+    return 3
+}
+
+function start {
+    regs  rbx answer : i64
+
+    mov after_cmp(), answer
+    call print("cmp ", answer, "\n")
+    mov after_ucomisd(), answer
+    call print("ucomisd ", answer, "\n")
+    mov after_ucomisd_xmm15(), answer
+    call print("ucomisd, and xmm15 ", answer, "\n")
+    mov after_result(), answer
+    call print("a result ", answer, "\n")
+    mov returned(), answer
+    call print("a return ", answer, "\n")
+    call exit(0)
+}
