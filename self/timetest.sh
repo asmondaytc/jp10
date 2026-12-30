@@ -386,7 +386,12 @@ fi
 # ---- known truths ----
 time_it k.j10
 is "k: its status" 0 "$(cat status)"
+# (one line, and two times above 0: with nothing run, jp10 time could still end with 0)
+ran=$(awk 'NF == 2 && $1 + 0 > 0 && $2 + 0 > 0 { good++ } END { print (good == 1 && NR == 1 ? "yes" : "no") }' out)
+is "k: it ran, and gave its two times" yes "$ran"
 read -r one slow < out
+# Without them the shares below are compared with a half each, and the script goes on.
+[ "$ran" = yes ] || { one=1; slow=1; }
 want=$((1000 * one / (one + slow)))
 near "k, the function one" "$(share '    one')" $want 50
 near "k, the loop of one" "$(share '      loop one_loop1')" $want 50
