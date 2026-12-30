@@ -103,6 +103,8 @@ CALLS(letter_group, 1, *ur = letter_group((char)num[0]))
 CALLS(doubled, FITS(num[0]), *r = doubled(num[0], num[1]))
 CALLS(other_sign, 1, *ur = other_sign(num[0], (unsigned long)num[1]))
 CALLS(zeros_kept, 1, *r = zeros_kept((int)num[0], num[1]))
+CALLS(zeros_divided, (unsigned)num[1] != 0,
+      *ur = zeros_divided((unsigned)num[0], (unsigned)num[1], (unsigned long)num[2]))
 CALLS(shifted, (unsigned)num[1] != 0, *ur = shifted((unsigned)num[0], (unsigned)num[1]))
 CALLS(added, (unsigned)num[1] != 0, *ur = added((unsigned)num[0], (unsigned)num[1]))
 CALLS(renamed, (unsigned)num[0] * (unsigned)num[0] != 0, *ur = renamed((unsigned)num[0]))
@@ -157,6 +159,7 @@ static const Spec specs[] = {
     { "faults", "doubled", R_I64, { A_I64, A_I64 }, call_doubled },
     { "faults", "other_sign", R_U64, { A_I64, A_U64 }, call_other_sign },
     { "faults", "zeros_kept", R_I64, { A_I32, A_I64 }, call_zeros_kept },
+    { "faults", "zeros_divided", R_U64, { A_U32, A_U32, A_U64 }, call_zeros_divided },
     { "moved", "shifted", R_U32, { A_U32, A_U32 }, call_shifted },
     { "moved", "added", R_U32, { A_U32, A_U32 }, call_added },
     { "moved", "renamed", R_U32, { A_U32 }, call_renamed },

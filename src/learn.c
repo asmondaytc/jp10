@@ -2075,7 +2075,10 @@ static void part_written(LFn *F, int i)
             refuse(i, "gcc: %s changes only the low %d bits of %s and keeps the rest, and %d bits "
                    "are read after it: JP10 gives the whole register a new value", in->text,
                    o->bits, reg_names[reg], read);
-        /* 32 bits: a plain mov or movz, lea (which has a rule of its own), and a new zero */
+        /* 32 bits: div leaves unsigned numbers, which JP10 widens with zeros */
+        if (strcmp(bm, "div") == 0)
+            continue;
+        /* a plain mov or movz, lea (which has a rule of its own), and a new zero */
         if (strcmp(bm, "mov") == 0 || starts(in, "movz") || strcmp(bm, "lea") == 0
             || (strcmp(bm, "xor") == 0 && in->op[0].kind == O_REG && in->op[0].reg == reg)) {
             if (in->op[0].kind != O_IMM || in->op[0].imm >= 0)

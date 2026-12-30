@@ -75,6 +75,12 @@ long zeros_read(int number, long other)
     return other ^ ((long)(unsigned)number + other);
 }
 
+/* an unsigned division leaves zeros above its 32 bits, and so does JP10's: right */
+unsigned long zeros_divided(unsigned number, unsigned by, unsigned long other)
+{
+    return (unsigned long)(number / by) + other;
+}
+
 /* and what is right, with "as u32" */
 long zeros_kept(int number, long other)
 {

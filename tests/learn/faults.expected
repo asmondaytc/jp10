@@ -23,6 +23,9 @@ functions
     public other_sign(rdi number: i64, rsi other: u64)
         returns rax u64
         changes rdi
+    public zeros_divided(rdi number: u32, rsi by: u32, rdx other: u64)
+        returns rax u64
+        changes rcx, rdx
     public zeros_kept(rdi number: i32, rsi other: i64)
         returns rax i64
 
@@ -140,6 +143,16 @@ function other_sign {
 #   faults.c:75:  return other ^ ((long)(unsigned)number + other);
 #   gcc:  leaq (%rdi,%rsi,1), %rax
 #   why:  gcc: leaq (%rdi,%rsi,1), %rax reads 64 bits of rdi, whose low 32 are a signed value with zeros above it: JP10 would fill them by the sign
+
+function zeros_divided {
+    regs  rcx other2 : u64              # other, out of rdx, which div uses
+          rax v3     : u64              # no name in the C
+
+    mov other, other2
+    div by, number -> v3                # return (unsigned long)(number / by) + other;    gcc: movl %edi, %eax; movl $0, %edx; divl %esi
+    add other2, v3
+    return v3
+}
 
 function zeros_kept {
     regs  rax v1 : i64                  # no name in the C
