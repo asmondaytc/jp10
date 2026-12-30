@@ -10,6 +10,7 @@
 #   talk    keys, answers, titles, sizes; what goes to the server, and when
 #   load    too much of everything, and a server that takes nothing
 #   ends    how it ends, and what it leaves
+#   tear    is a picture ever shown that the program has written only half of?
 # Nothing runs on the screen in use, and no shell of yours: the programs are
 # sh with these lines, in a home folder made for it.  Prints "pass WHAT", or
 # "FAIL WHAT" and the details.
@@ -276,6 +277,86 @@ else
 fi
 exec 9>&-
 quit
+
+fi
+
+# ----------------------------------------------------------------------
+if [ "$PART" = tear ]; then
+real=$DISPLAY
+# Pictures of 80 by 24, each with one background, another each time (letters, as rows of
+# spaces are drawn in another way), and all of SIZE
+# bytes: more than the 4,096 that a terminal gives at once.  MARKED says so to jpterm.
+flags() {       # FILE [MARKED]
+    awk -v marked="$2" 'BEGIN {
+        for (n = 0; n < 200; n++) {
+            if (marked) printf "\033[?2026h"
+            for (y = 1; y <= 24; y++) {
+                printf "\033[%02d;01H", y
+                for (k = 0; k < 16; k++) printf "\033[48;2;%03d;%03d;060mnnnnn", 20 + n, 220 - n
+            }
+            if (marked) printf "\033[?2026l"
+        }
+    }' > "$1"
+    size=$(($(wc -c < "$1") / 200))
+}
+# What jpterm sends while flagdrive plays FILE: "$pictures" of them, "$mixed" with parts of two
+plays() {       # FILE GAP REST
+    fake raw "$W/raw" "$number"
+    DISPLAY=":$fake"
+    env --default-signal=HUP,TERM "$D/jpterm" "$D/flagdrive" "$1" "$size" "$2" "$3" 2 2> "$W/err" &
+    show=$!
+    DISPLAY=$real
+    ended 0 || tell "it ends with $status: $(cat "$W/err")."
+    "$D/wholepictures" "$W/raw" 24 > "$W/whole" 2>&1
+    read -r pictures _ mixed _ < "$W/whole"
+    case $pictures$mixed in ''|*[!0-9]*) tell "$(cat "$W/whole")."; pictures=0 mixed=0 ;; esac
+}
+flags "$W/marked" yes
+wrong=
+plays "$W/marked" 0 0
+[ $pictures -ge 10 ] && [ $mixed = 0 ] || tell "without a pause: $mixed of $pictures pictures mixed."
+plays "$W/marked" 20000 20
+[ $pictures -ge 10 ] && [ $mixed = 0 ] || tell "with 20 ms in the middle: $mixed of $pictures pictures mixed."
+if [ -z "$wrong" ]; then
+    pass "a program that marks its pictures (?2026): none is shown half done, however fast or slow it writes"
+else
+    fail "a program that marks its pictures (?2026)" "$wrong"
+fi
+
+# Without marks each of these would be shown twice, first the half of it: of what was
+# sent, 31 to 38% was mixed so in 20 runs, and 0 to 4.5% now, on a busy computer, where
+# the pause can be longer than jpterm waits.
+flags "$W/unmarked"
+wrong=
+plays "$W/unmarked" 600 30
+[ $pictures -ge 10 ] && [ $((mixed * 6)) -le $pictures ] || tell "$mixed of $pictures pictures mixed."
+if [ -z "$wrong" ]; then
+    pass "a program that does not, and stops for 0.6 ms in each: they wait for the rest of it"
+else
+    fail "a program that stops for 0.6 ms in each picture" "$wrong"
+fi
+
+# One that begins pictures and ends none is shown all the same
+printf 'Late' > "$W/late"
+term sh -c 'while :; do printf "\033[?2026h\033[HLate"; sleep 0.02; done'
+if shows "$W/late" outline 720 432 80 24; then
+    pass "a picture that is begun again and again and never ended does not stop the window"
+else
+    fail "a picture that is never ended" "$(cat "$W/seen" "$W/err")"
+fi
+over
+
+# Programs ask first whether it can do that
+rm -f "$W/told"
+term sh -c 'stty raw -echo; printf "\033[?2026\$p\033[?2026h\033[?2026\$p\033[?2026l\033[?7777\$p"; timeout --foreground 5 dd bs=1 count=22 > "$1.part" 2> /dev/null; mv "$1.part" "$1"; sleep 30' sh "$W/told"
+await test -e "$W/told"
+printf '\033[?2026;2$y\033[?2026;1$y' > "$W/want"
+if cmp -s "$W/want" "$W/told"; then
+    pass "asked for it (CSI ? 2026 \$ p) it says that it can, and whether a picture is begun"
+else
+    fail "asked for the mode 2026" "$(od -An -c "$W/told" 2>&1 | head -3)"
+fi
+over
 
 fi
 

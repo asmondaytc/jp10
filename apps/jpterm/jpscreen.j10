@@ -116,7 +116,7 @@ struct  public Saved {                 # what ESC 7 saves
             wheel    : i32             # 1: on the other screen the wheel sends arrows, ?1007
             mouse    : i32             # 1: the program asked to be told about the mouse
             paste    : i32             # a paste comes in brackets, ESC [ 200 ~ and 201 ~
-            _pad     : i32
+            updating : i32             # 1: the program is half way with a picture, ?2026
             other    : i32             # 1: the other screen, which full-screen programs use
             shift    : i32             # which of the two sets is in use
             sets     : u8[2]           # each 'B', or '0': line drawing
@@ -133,6 +133,9 @@ struct  public Saved {                 # what ESC 7 saves
             params   : u32[PARAMS]
             title    : u8[TITLE_SIZE]
             new_title : i32
+            stops    : i32             # 1: screen_feed is to stop behind the end of one,
+            updated  : i32             # and did: whoever sees it takes it away
+            unfed    : i64             # bytes that screen_feed got and has not looked at
             told     : i64             # bytes of the OSC so far
             osc      : u8[TITLE_SIZE]
             answers  : i64
@@ -190,6 +193,8 @@ functions
     public screen_size(rdi s: *Screen, rsi cols: i64, rdx rows: i64)
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11
+    # With s.stops it stops behind the end of a synchronized update.  Then s.updated is 1,
+    # and the last s.unfed bytes are to be given to it again.
     public screen_feed(rdi s: *Screen, rsi p: reads *u8, rdx n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    drawing, styles, wide_from, wide_to, wide_is
@@ -1580,6 +1585,7 @@ function reset {
     mov 0, s.paste
     mov 1, s.wheel
     mov 0, s.mouse
+    mov 0, s.updating
     mov 0, s.state
     mov 0, s.need
     mov 0, s.last
@@ -1926,6 +1932,10 @@ function mode {
     if m = 25 { mov on, s.visible }
     if m = 2004 { mov on, s.paste }
     if m = 1007 { mov on, s.wheel }
+    if m = 2026 {
+        if on = 0 && s.updating != 0 && s.stops != 0 { mov 1, s.updated }
+        mov on, s.updating
+    }
     if m = 9 || (m >= 1000 && m <= 1003) { mov on, s.mouse }
     if m = 47 || m = 1047 || m = 1049 {
         call use_other(s, m, on)
@@ -2050,6 +2060,11 @@ function csi {
                 call mode(s, s.params[n], on)
                 inc n
             }
+            return
+        }
+        if s.mark = '?' && s.middle = '$' && was = 'p' {    # is this mode set?  1 yes, 2 no
+            if s.params[0] != 2026 || s.answers > ANSWER_SIZE - 32 { return }
+            if s.updating != 0 { call tell(s, "[?2026;1$y", 1) } else { call tell(s, "[?2026;2$y", 1) }
             return
         }
         if s.mark = 0 && s.middle = '!' && was = 'p' {
@@ -2492,7 +2507,9 @@ function screen_feed {
             call byte_in(t, c)
             add 1, at
             dec left
+            if t.updated != 0 { break }
         }
+        mov left, t.unfed
     }
 }
 
@@ -3430,6 +3447,9 @@ function screen_start {
         mov 0, t.told
         mov 0, t.title[0]
         mov 0, t.new_title
+        mov 0, t.stops
+        mov 0, t.updated
+        mov 0, t.unfed
         lea t.mains, lines
         mov lines, t.lines
         mov -1, t.spots[2].y

@@ -19,6 +19,7 @@
  *   log FILE REAL        the real one; what is asked of it, a line each into
  *                        FILE: the request's number, and for a filled part
  *                        (70) or a picture (72) x, y, width, height, bytes
+ *   raw FILE REAL        the real one; what is asked of it, byte for byte, into FILE
  *   freeze FILE REAL     the real one; while FILE is there it reads nothing */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -112,7 +113,7 @@ int main(int argc, char **argv)
     const char *how = argc > 1 ? argv[1] : "";
     long most = sizeof buf, stop = -1, stall = -1, at = -1, n_other = 0, down = 0, up = 0;
     struct sockaddr_un a;
-    FILE *log = NULL;
+    FILE *log = NULL, *raw = NULL;
     int s, n, fd, real, i;
     if (argc < 2) return 2;
     signal(SIGALRM, gone); signal(SIGTERM, gone); signal(SIGHUP, gone); signal(SIGINT, gone);
@@ -137,7 +138,7 @@ int main(int argc, char **argv)
         else answer(fd, how[0] == 'r' ? 0 : 2, argv[2]);
     }
     if (strcmp(how, "change") && strcmp(how, "pieces") && strcmp(how, "cut") && strcmp(how, "stall")
-        && strcmp(how, "log") && strcmp(how, "freeze")) {
+        && strcmp(how, "log") && strcmp(how, "raw") && strcmp(how, "freeze")) {
         while (read(fd, buf, sizeof buf) > 0) ;
         bye(0);
     }
@@ -147,6 +148,7 @@ int main(int argc, char **argv)
     if (!strcmp(how, "cut")) stop = atol(argv[2]);
     if (!strcmp(how, "stall")) stall = atol(argv[2]);
     if (!strcmp(how, "log") && !(log = fopen(argv[2], "w"))) bye(2);
+    if (!strcmp(how, "raw") && !(raw = fopen(argv[2], "w"))) bye(2);
     path(&a, atoi(argv[argc - 1]));
     real = socket(AF_UNIX, SOCK_STREAM, 0);
     if (connect(real, (struct sockaddr *) &a, sizeof a)) { perror("xfake: connect"); bye(2); }
@@ -159,6 +161,7 @@ int main(int argc, char **argv)
             long k = read(fd, buf, (size_t) most);
             if (k <= 0 || all(real, buf, k)) bye(0);
             if (log) note(log, buf, k);
+            if (raw) { fwrite(buf, 1, (size_t) k, raw); fflush(raw); }
             up += k;
             if (stall >= 0 && up >= stall) { usleep(500000); bye(0); }
         }

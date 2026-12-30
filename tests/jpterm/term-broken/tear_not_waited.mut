@@ -1,0 +1,7 @@
+# A picture without marks is shown while the program is still writing.
+file jpterm.j10
+old
+    add QUIET, quiet
+new
+    sub QUIET, quiet
+end

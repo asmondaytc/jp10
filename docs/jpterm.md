@@ -28,6 +28,8 @@ It starts with 80 columns and 24 rows, and the program is told of each new size.
 
 **What it knows.** `TERM` is `xterm-256color`: colours, 256 and exact ones; bold, dim, underlined, reversed, hidden and struck out (an italic is underlined); the other screen that full-screen programs use; the title. bash, less, vi and the programs with `use term` are tested in it, key by key.
 
+**Whole pictures.** A program can mark each picture it draws, with `CSI ? 2026 h` before and `CSI ? 2026 l` behind it (a synchronized update). `jpterm` then shows it only when it is whole, but waits at most 150 ms, so one that never ends does not stop the window. Asked with `CSI ? 2026 $ p`, it says that it can. For a program without marks it waits until nothing has come for 2 ms, and at most 4 ms.
+
 **Palettes.** `--palette green` and `--palette amber` draw everything in shades of one colour, as on an old phosphor screen: a colour shows as how bright it is, and bright white is the brightest. Only a clear red stays as it is, so that an error stands out: the two reds of the 16 basic colours, and any other colour, out of the 256 or exact, for which all three of these hold:
 
 - its red is at least 128 of 255;

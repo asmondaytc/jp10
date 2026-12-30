@@ -2,8 +2,10 @@
 file jpterm.j10
 old
         mov 0, nobody
+        mov 1, s.stops
         mov CHUNKS, left
 new
         if nobody != 0 { return }
+        mov 1, s.stops
         mov CHUNKS, left
 end
