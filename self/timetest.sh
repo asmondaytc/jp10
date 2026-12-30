@@ -573,6 +573,11 @@ continue
 END
         JP10_NO_GUARD=1 gdb -nx -batch -x count.gdb --args "$J" time k.j10 > said 2>&1
         is "no memory to count a sample" "1 1 0" "$(grep -c '^gives -12$' said) $(grep -c '^jp10: error: out of memory$' said) $(grep -c '^k ran for' said)"
+        # Whether the report needs a new block depends on what the heap was used for before, so
+        # the loop above may pass it by.  (self/reptest.sh has it write nothing without memory.)
+        sed 's/^break add_sample$/break write_report/' count.gdb > report.gdb
+        JP10_NO_GUARD=1 gdb -nx -batch -x report.gdb --args "$J" time good.j10 > said 2>&1
+        is "no memory for the report" "1 1 1" "$(grep -c '^gives -12$' said) $(grep -c '^jp10: error: out of memory$' said) $(grep -c 'exited with code 01' said)"
         # The list of the program's words ends, whatever was in its memory.
         cat > words.gdb << 'END'
 set pagination off
