@@ -188,6 +188,8 @@ Running a function or system call also destroys the flags. So does any line that
 - a small value is extended to meet a larger one, except by a mov into a register
 - `lea` or `imul` stores into memory
 - a constant too large for 32 bits with its sign goes to memory, or meets a 64-bit value in `add`, `sub`, `and`, `or`, `xor`, `cmp`, `test` or `imul`
+- a decimal constant goes to an `f64` in memory
+- `cvtsi2sd` or `cvtsi2ss` turns a constant, a `u32`, or a value smaller than 32 bits
 - an index is smaller than 64 bits, is not in a register, or the item has an odd size
 - a pointer is read from memory to reach what it points to
 - `fit` checks a value, and a division takes a constant divisor
