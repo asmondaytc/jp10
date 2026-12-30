@@ -63,7 +63,7 @@ jp10: error: this jp10 is 2.1, and its libraries are of 2.2
     Keep bin/ and share/ of one release together, or run make install in the source.
 ```
 
-Without a stamp the first line ends in `of 2.0 or older`, as 2.0 has none. The status is 1.
+Without a stamp the first line ends in `of 2.0.1 or older`, as 2.0.1 and all before it have none. The status is 1.
 
 `JP10_SYSCALLS` does not change this: the stamp is read in the `lib/` that was found, never in the file it names.
 
