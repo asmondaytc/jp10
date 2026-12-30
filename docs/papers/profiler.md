@@ -60,9 +60,9 @@ The code is a library, `self/time.j10`, with `self/samples.j10` for the part tha
 
 ## What is measured
 
-**Work, not waiting.** A sample is taken each time the program has used 1,000,000 cycles of the processor. A program that waits for a key or the disk uses none, and gets none. The first line has both: how long it ran, and how long it worked.
+**Work, not waiting.** A sample is taken each time the program has used 1,000,000 cycles of the processor. A program that waits for a key or the disk uses none, and gets none. The first line has both: how long it ran, and how long it worked. The time of the programs it started comes after that, by itself.
 
-**The program's own first thread.** Programs it starts are not counted: `as` and `ld` are not in the time of `self/check build`. JP10 has no threads; those that GTK or SDL start are not counted either.
+**The program's own first thread.** Programs it starts are not counted: `as` and `ld` are not in the samples of `self/check build`, nor in the time it worked; the first line gives their time by itself. JP10 has no threads; those that GTK or SDL start are not counted either.
 
 **So for `self/check build`, `run`, `header` and `users` it is the guardian that is measured,** which only waits (`drop-c.md`). With `JP10_NO_GUARD=1` in the environment there is one process, and that is the one that works. `check` and `asm` have no guardian.
 
@@ -92,9 +92,11 @@ All of it, in this order. A share is of all samples.
 
 ```
 NAME ran for S seconds and worked for S: N samples, one for each 1000000 cycles.
+NAME ran for S seconds and worked for S, and the programs it started for S: N samples, one for each 1000000 cycles.
 ```
 
-- `NAME` is the program without its folder. `S` has two decimals, rounded. The first is from `clock_gettime`, from just before the program may start until it has ended. The second is what `wait4` says, the program's own time and Linux's for it.
+- `NAME` is the program without its folder. `S` has two decimals, rounded. The first is from `clock_gettime`, from just before the program may start until it has ended. The second is the program's own time and Linux's for it, from the program's own processor clock (`clock_gettime`), read when it has ended and before `wait4` collects it. All its threads are in it; the samples have only the first.
+- The third is the time of the programs it started and waited for: `wait4` gives one sum for all of them, and the program's own time is taken off. It is there from 0.005 seconds on. A program that it did not wait for is not in it.
 - With the clock in place of the cycles, it ends `one for each 0.25 ms.`
 
 **2. What to know of the numbers,** each on a line of its own, only when it is so:

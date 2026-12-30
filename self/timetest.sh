@@ -182,6 +182,127 @@ function start {
     call exit(0)
 }
 END
+# starts works for 0.4 s, and its child for 1.5 s, as the clock of each says; the child prints first.
+cat > starts.j10 << 'END'
+program starts
+use print
+
+data    zeros : reads *u8 = "/dev/zero"
+
+buffers
+    room : u8[262144]
+
+functions
+    start()
+    worked()
+        returns rax ns: i64
+        changes rcx, rsi, rdi, r11
+        asks    clock_gettime
+    copies()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, room
+        uses    zeros
+        asks    open, read, clock_gettime
+    counts()
+        changes rax, rcx, rsi, rdi, r11
+        asks    clock_gettime
+
+code
+function worked {
+    regs  rsi t : *i64
+    stack time : i64[2]
+
+    lea time, t
+    mov ask clock_gettime(2, t), _
+    mov time[0], ns
+    imul 1000000000, ns
+    add time[1], ns
+}
+
+function copies {
+    regs  rbx fd   : i32
+          rdi file : i32
+          rax got  : i64
+
+    preserve rbx {
+        mov ask open(zeros, 0), fd
+        loop {
+            mov fd, file
+            mov ask read(file, room, 262144), got
+            if got != 262144 { call exit(2) }
+            mov worked(), got
+            if got >= 1500000000 { break }
+        }
+    }
+}
+
+function counts {
+    regs  rcx left : i64
+          rax ns   : i64
+
+    loop {
+        mov 1000000, left
+        loop {
+            dec left
+        } jne
+        mov worked(), ns
+        if ns >= 400000000 { break }
+    }
+}
+
+function start {
+    regs  rax child : i32
+          rax ns    : i64
+
+    mov ask fork(), child
+    if child < 0 { call exit(1) }
+    if child = 0 {
+        call copies()
+        mov worked(), ns
+        call print(ns, "\n")
+        call exit(0)
+    }
+    mov ask wait4(child, 0, 0, 0), _
+    call counts()
+    mov worked(), ns
+    call print(ns, "\n")
+    call exit(0)
+}
+END
+# The child of orphan has worked when it closes the pipe, and no one waits for it.
+cat > orphan.j10 << 'END'
+program orphan
+
+buffers
+    ends : i32[2]
+    byte : u8[8]
+
+functions
+    start()
+
+code
+function start {
+    regs  rax child : i32
+          rdi file  : i32
+          rcx left  : i64
+
+    mov ask pipe2(ends, 0), child
+    if child < 0 { call exit(1) }
+    mov ask fork(), child
+    if child < 0 { call exit(1) }
+    if child = 0 {
+        mov 300000000, left
+        loop {
+            dec left
+        } jne
+        call exit(0)
+    }
+    mov ends[1], file
+    mov ask close(file), _
+    mov ends[0], file
+    mov ask read(file, byte, 1), _     # 0, when the child is at its end
+    call exit(0)
+}
+END
 mkdir part
 cat > part/busy.j10 << 'END'
 library busy
@@ -421,6 +542,18 @@ time_it sleeps.j10
 is "sleeps: it ran for half a second and worked for none" "sleeps ran for 0.5 worked for 0.0" "$(sed -n '1s/^\(sleeps ran for 0.5\)[0-9] seconds and \(worked for 0.0\).*/\1 \2/p' err)"
 is "sleeps: nearly no samples" 1 "$(grep -c '^Only [0-9]* samples\{0,1\}: too few' err)"
 
+# Its own time and that of a program it started: 0.4 s and 1.5 s, nearly all of it Linux's.
+time_it starts.j10
+is "starts: its status" 0 "$(cat status)"
+{ read -r theirs; read -r own; } < out
+is "starts: it gave both times" yes "$([ "${own:-0}" -gt 300000000 ] && [ "${theirs:-0}" -gt 1400000000 ] && echo yes)"
+is "starts: its own time and the other's, each by itself" yes "$(awk -v own="${own:-0}" -v theirs="${theirs:-0}" '
+    function near(said, ns) { return said >= 0.95 * ns / 1e9 - 0.02 && said <= 1.05 * ns / 1e9 + 0.05 }
+    /^starts ran for .* worked for .*, and the programs it started for / { if (near($9 + 0, own) && near($16 + 0, theirs)) print "yes" }' err)"
+# One that it does not wait for is not in the sum, and nothing is said.
+time_it orphan.j10
+is "orphan: nothing of a program it did not wait for" "0 1 0" "$(cat status) $(grep -c "^orphan ran for" err) $(grep -c "programs it started" err)"
+
 time_it uses.j10
 is "uses: the library's loop" yes "$([ "$(share '      loop turn_loop1')" -ge 950 ] && [ "$(share '  busy.j10')" -ge 950 ] && echo yes)"
 
@@ -484,7 +617,9 @@ if has strace "what would wait for ever"; then
         END { for (i = 1; i <= n; i++) if (id[i] == who && line[i] ~ (" close\\(" w "[ )]")) k++; print k + 0 }' trace)"
     # (without the guardian, which has a poll of its own)
     JP10_NO_GUARD=1 strace -o trace -e trace=poll,wait4 -e inject=poll:retval=0:when=1 "$J" time good.j10 > out 2> err
-    is "after a poll with nothing it looks by itself" yes "$(awk '/^poll.*INJECTED/ { on = 1 } on && /^wait4\(.*WNOHANG/ { print "yes"; exit }' trace)"
+    is "after a poll with nothing it looks by itself" yes "$(awk 'on && /^(poll|wait4)\(/ { if (/^wait4\(.*WNOHANG/) print "yes"; exit } /^poll.*INJECTED/ { on = 1 }' trace)"
+    JP10_NO_GUARD=1 strace -o trace -e trace=wait4 -e inject=wait4:retval=0:when=3..5 "$J" time k.j10 > out 2> err
+    is "it has not ended at three looks: a fourth, and its own time" "0 3 yes" "$? $(grep -c 'WNOHANG.*INJECTED' trace) $(awk '/^k ran/ && $9 + 0 > 0.1 && !/it started/ { print "yes" }' err)"
 fi
 # with INJECT ARGS...: jp10 itself (its child, as and ld are not looked at) is refused that
 with() {
