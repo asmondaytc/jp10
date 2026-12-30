@@ -39,9 +39,12 @@ static void first_half(LFn *F)
     }
     if (F->c->nparams > 6)
         refuse(-1, "more than six parameters");
-    for (k = 0; k < F->c->nparams; k++)
+    for (k = 0; k < F->c->nparams; k++) {
+        if (F->c->params[k].name == NULL)
+            refuse(-1, "parameter %d has no name", k + 1);
         if (jp10_type(F->c->params[k].type, &why) == NULL)
             refuse(-1, "the parameter %s is %s", F->c->params[k].name, why);
+    }
     for (k = 0; k < F->c->nvars; k++)
         if (F->c->vars[k].type != NULL && jp10_type(F->c->vars[k].type, &why) == NULL)
             refuse(-1, "the variable %s is %s", F->c->vars[k].name, why);

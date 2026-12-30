@@ -1,0 +1,71 @@
+
+t.o:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000000000 <sum>:
+   0:	mov    $0x0,%edx
+   5:	mov    $0x0,%ecx
+   a:	jmp    3a <sum+0x3a>
+   c:	nopw   0x0(%rax,%rax,1)
+  15:	data16 cs nopw 0x0(%rax,%rax,1)
+  20:	mov    %rdx,%rax
+  23:	shl    $0x5,%rax
+  27:	mov    0x8(%rdi,%rax,1),%eax
+  2b:	lea    (%rax,%rax,2),%eax
+  2e:	cltq
+  30:	add    (%rdi),%rax
+  33:	add    %rax,%rcx
+  36:	add    $0x1,%rdx
+  3a:	cmp    %rsi,%rdx
+  3d:	jl     20 <sum+0x20>
+  3f:	mov    %rcx,%rax
+  42:	ret
+
+0000000000000043 <say>:
+  43:	push   %rbp
+  44:	push   %rbx
+  45:	sub    $0x8,%rsp
+  49:	mov    %rdi,%rbp
+  4c:	mov    %esi,%ebx
+  4e:	cmp    $0x3,%esi
+  51:	jg     65 <say+0x22>
+  53:	movslq %ebx,%rbx
+  56:	movzbl 0x0(%rbp,%rbx,1),%eax
+  5b:	and    $0x7f,%eax
+  5e:	add    $0x8,%rsp
+  62:	pop    %rbx
+  63:	pop    %rbp
+  64:	ret
+  65:	mov    $0x0,%edi	66: R_X86_64_32	.rodata.str1.1
+  6a:	mov    $0x0,%eax
+  6f:	call   74 <say+0x31>	70: R_X86_64_PLT32	printf-0x4
+  74:	mov    %rbp,%rdi
+  77:	call   7c <say+0x39>	78: R_X86_64_PLT32	strlen-0x4
+  7c:	add    %rax,0x0(%rip)        # 83 <say+0x40>	7f: R_X86_64_PC32	counter-0x4
+  83:	jmp    53 <say+0x10>
+
+0000000000000085 <pick>:
+  85:	mov    %edi,%eax
+  87:	and    $0x3,%eax
+  8a:	mulsd  0x0(,%rax,8),%xmm0	8f: R_X86_64_32S	.rodata
+  93:	mov    %edi,%eax
+  95:	imul   $0x24924925,%rax,%rax
+  9c:	shr    $0x20,%rax
+  a0:	sub    %eax,%edi
+  a2:	shr    $1,%edi
+  a4:	add    %edi,%eax
+  a6:	shr    $0x2,%eax
+  a9:	mov    %eax,%eax
+  ab:	pxor   %xmm1,%xmm1
+  af:	cvtsi2sd %rax,%xmm1
+  b4:	addsd  %xmm1,%xmm0
+  b8:	ret
+
+00000000000000b9 <hash>:
+  b9:	mov    %dl,0x3(%rdi)
+  bc:	mov    $0x0,%sil
+  bf:	mov    %rsi,%rax
+  c2:	xor    $0xfffffffffffffffb,%rax
+  c6:	ret

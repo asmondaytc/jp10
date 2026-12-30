@@ -1,0 +1,7 @@
+# jp10 learn goes on with a parameter that has no name.
+file learn.c
+old
+        if (F->c->params[k].name == NULL)
+new
+        if (F->c->params[k].name == NULL && k > 6)
+end

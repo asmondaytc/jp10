@@ -135,10 +135,12 @@ fi
 # who runs this.  And a script that uses a tool which not every computer has asks for it:
 # one that does not would fail there, or test nothing.
 # own_way FILE...: the lines that ask in another way, and the tools nobody asked for
-# (which is also a register's name in self/*.j10, so a row of broken.sh may say "if which = ")
+# (which is also a register's name in self/*.j10, so a row of broken.sh may say "if which = ".
+# Only that is let through: a line of broken.sh that is a row from its start to its end)
+quoted="('[^']*'|\"[^\"]*\")+"
 own_way() {
     grep -nE 'command -v [^)]*> */dev/null|id -u' /dev/null "$@"
-    grep -nE 'if (which|type) ' /dev/null "$@" | grep -vE '^[^:]*:[0-9]+: *row '
+    grep -nE 'if (which|type) ' /dev/null "$@" | grep -vE "^([^:]*/)?broken\.sh:[0-9]+: *row [^ ]+ [^ ]+ $quoted $quoted\$"
     for f; do
         for tool in strace gdb objcopy objdump readelf nm; do
             grep -vE '^ *(#|row )|has '"$tool"' ' "$f" | grep -qE '(^|[ (|;&`"])'"$tool"'([ )]|$)' || continue
@@ -153,7 +155,7 @@ if own_way $(ls self/*.sh | grep -vx 'self/skip\.sh\|self/ftest\.sh') > "$work/s
 fi
 # What it has to find, and what it has to let through
 printf '%s\n' 'bare "$(command -v strace)" -f -o calls true' 'objcopy -O binary a b' 'command -v gdb > /dev/null || exit' 'if which perf; then perf; fi' "row a b '\$(id -u)' ''" > "$work/bad.sh"
-printf '%s\n' '# strace shows it' 'if has strace "a trace"; then strace true; fi' 'has objcopy "the text" || :' 'objcopy a b' "    row learn f 'if which = 1 {' ''" > "$work/good.sh"
+printf '%s\n' '# strace shows it' 'if has strace "a trace"; then strace true; fi' 'has objcopy "the text" || :' 'objcopy a b' > "$work/good.sh"
 got=$(own_way "$work/bad.sh" "$work/good.sh" | sed "s|$work/||")
 if [ "$got" != "bad.sh:3:command -v gdb > /dev/null || exit
 bad.sh:5:row a b '\$(id -u)' ''
@@ -162,6 +164,30 @@ bad.sh uses strace, and does not ask for it
 bad.sh uses gdb, and does not ask for it
 bad.sh uses objcopy, and does not ask for it" ]; then
     echo "FAIL what is found of tools nobody asked for: $got"
+    fail=1
+fi
+# In broken.sh itself its rows are let through, and its script is searched: before the rows,
+# among them, behind one on its line, and after them.  In another script no row is let through
+mkdir "$work/own"
+{
+    echo 'if which one; then :; fi'
+    sed -n '/^rows() {$/q;p' self/broken.sh
+    echo 'rows() {'
+    echo "    row learn f 'if which = 1 {' ''"
+    echo "    row learn f 'if which = '\"'\"'a'\"'\"' {' 'if which = 2 {'"
+    echo '    if which two; then :; fi'
+    echo "    row learn f 'a' 'b'; if which three; then :; fi"
+    sed '1,/^rows() {$/d' self/broken.sh
+    echo '    if type four; then :; fi'
+} > "$work/own/broken.sh"
+echo "    row learn f 'if which = 1 {' ''" > "$work/own/other.sh"
+got=$(own_way "$work/own/broken.sh" "$work/own/other.sh" | sed "s|^$work/own/||; s/:[0-9]*:/:/")
+if [ "$got" != "broken.sh:if which one; then :; fi
+broken.sh:    if which two; then :; fi
+broken.sh:    row learn f 'a' 'b'; if which three; then :; fi
+broken.sh:    if type four; then :; fi
+other.sh:    row learn f 'if which = 1 {' ''" ]; then
+    echo "FAIL what is found in broken.sh beside its rows: $got"
     fail=1
 fi
 got=$(PATH=/nowhere; . self/skip.sh; failed=0; JP10_NO_SKIP=; has gdb a; echo "$? $skipped $failed"; JP10_NO_SKIP=1; has gdb b; echo "$? $skipped $failed")
