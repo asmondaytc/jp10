@@ -744,10 +744,12 @@ rows() {
     row notes note_after 'sub b.line, d' 'mov 0, d'
     row notes note_after 'sub b.nth, d' 'mov 0, d'
     row notes take_notes 'if y = 0 { continue }' ''
-    # the notes: sorted, a different one is not dropped as the same, and none is compared with all before it
+    # the notes: sorted, none compared with all before it, and two the same end jp10 with an internal error
+    row notes warn_regs 'N_CHANGES, i, rnm, d0' 'N_CHANGES, 0, rnm, d0'
+    row notes warn_vars 'add REG_N, y' ''
     row notes take_notes 'mov sort_records(sorted as *u8, kept, sizeof(Note), keys, 4), y' 'mov 0, y'
     row notes take_notes 'mov sort_records(sorted as *u8, kept, sizeof(Note), keys, 4), y' 'mov sort_records(sorted as *u8, kept, sizeof(Note), keys, 2), y'
-    row notes take_notes 'if apart = 0 { continue }' 'if apart != 0 { continue }'
+    row notes take_notes 'if apart = 0 {' 'if apart != 0 {'
     row notes take_notes 'inc kept' 'mov kept, j ~~ loop { ~~ dec j ~~ jl break ~~ mov sorted, prev ~~ lea prev[j], prev ~~ mov note_after(one, prev), apart ~~ if apart = 0 { break } ~~ } ~~ inc kept'
     row notes note_warn 'if hold_on = HOLD_NONE { return }' ''
     row notes place_funcs 'if hold_on != HOLD_NONE { mov hold0, hold_on }' 'mov hold0, hold_on'

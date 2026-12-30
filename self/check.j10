@@ -40605,30 +40605,32 @@ function take_notes {
             call copy_bytes(prev as *u8, one as *u8, sizeof(Note))
             inc kept
         }
-        # Sorted once.  Equal notes are side by side then, and the first of them stays.
+        # Sorted once.  Two that are the same would be a mistake in what makes them
         lea note_order, keys
         mov sort_records(sorted as *u8, kept, sizeof(Note), keys, 4), y
         if y != 0 { call stop() }
         mov 0, i
-        mov 0, j
         loop {
             cmp kept, i
             jge break
             mov sorted, one
             lea one[i], one
-            inc i
-            if j > 0 {
-                mov note_list, list
-                mov list[j - 1] as *Note, prev
+            if i > 0 {
+                mov one, prev
+                sub sizeof(Note), prev
                 mov note_after(one, prev), apart
-                if apart = 0 { continue }
+                if apart = 0 {
+                    mov one.file, pf
+                    call eprint("jp10: error: internal error: two notes in one place, on line ", one.line, " of ", pf.path, ": ", prev.name, " and ", one.name, "\n    This is a bug in jp10.\n")
+                    call leave(1)
+                }
             }
             mov note_list, list
             mov one as *u8, raw
-            mov raw, list[j]
-            inc j
+            mov raw, list[i]
+            inc i
         }
-        mov j, nnotes
+        mov kept, nnotes
     }
 }
 
