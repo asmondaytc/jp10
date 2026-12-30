@@ -89,7 +89,11 @@ static void pieces(Window w, Atom p, struct got *g, const char *wait)
         unsigned long n;
         XEvent e = next(w, PropertyNotify);
         if (e.xproperty.atom != p || e.xproperty.state != PropertyNewValue) continue;
-        if (g->pieces == 1 && wait) while (access(wait, F_OK)) usleep(20000);
+        if (g->pieces == 1 && wait && access(wait, F_OK)) {
+            puts("half");       /* the text is on its way, and waits for us */
+            fflush(stdout);
+            while (access(wait, F_OK)) usleep(20000);
+        }
         n = take(w, p, &g->type, &g->format, &q);
         if (g->type == None) continue;      /* news of what was taken before */
         if (n == 0) return;

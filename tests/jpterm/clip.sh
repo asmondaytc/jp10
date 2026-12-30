@@ -39,7 +39,6 @@ drag() {        # X Y X Y, in cells
     xdotool mouseup 1
 }
 clicks() {      # HOW MANY X Y
-    sleep 0.3                          # not one more of the last ones
     mouse $2 $3
     xdotool click --repeat $1 --delay 40 1
 }
@@ -55,10 +54,10 @@ wide_text() {
 }
 fills() {       # COLS ROWS: jpterm with a window of that size, showing $W/large
     rm -f "$W/there"
-    term sh -c 'stty raw -echo; until [ "$(stty size)" = "$3" ]; do sleep 0.05; done; cat "$1"; : > "$2"; exec cat > /dev/null' sh "$W/large" "$W/there" "$2 $1"
+    # (jpterm answers ESC [ 5 n when it has read all that came before)
+    term sh -c 'stty raw -echo; until [ "$(stty size)" = "$3" ]; do sleep 0.05; done; cat "$1"; printf "\033[5n"; head -c 4 > /dev/null; : > "$2"; exec cat > /dev/null' sh "$W/large" "$W/there" "$2 $1"
     xdotool windowsize "$id" $(($1 * 9)) $(($2 * 18))
     await test -e "$W/there"
-    sleep 0.3
 }
 
 # ----------------------------------------------------------------------
@@ -175,11 +174,13 @@ drag 2 11 8 11
 END
 selected() {    # WHO: does all the steps; what is selected after each, in $W/WHO.N
     k=0
+    clicked
     while read -r what; do
         k=$((k + 1))
         own "$W/words" whole "other.$1"   # so that what follows is new
-        sleep 0.3                      # not one more click of the last ones
+        apart                          # not one more click of the last ones
         $what
+        clicked
         # (a broken copy that takes nothing: that will do)
         await grep -q lost "$W/other.$1" || [ "$1$JP10_BROKEN" != jpterm1 ] || { kill $other; break; }
         "$D/clipside" ask PRIMARY UTF8_STRING "$W/$1.$k" > /dev/null
@@ -601,6 +602,7 @@ PROGRAM=jpterm-heap
 wide_text 399 100
 fills 400 100
 drag 0 0 399 99
+clicked
 await has PRIMARY && all=yes || all="no: $(cmp "$W/has" "$W/want")"
 "$D/clipside" ask PRIMARY UTF8_STRING "$W/has" > "$W/how"
 if [ "$all" = yes ] && grep -qx "INCR UTF8_STRING $(wc -c < "$W/want") 2" "$W/how"; then
@@ -619,8 +621,10 @@ cp "$W/want" "$W/old"
 rm -f "$W/go"
 "$D/clipside" ask PRIMARY UTF8_STRING "$W/slow" "$W/go" > "$W/how" &
 asker=$!
-sleep 0.3
+await grep -q half "$W/how"
+apart
 drag 0 0 5 0
+clicked
 head -c 13 "$W/old" > "$W/want"
 await has PRIMARY && new=yes || new=no
 : > "$W/go"
@@ -630,7 +634,7 @@ if [ $new = yes ] && cmp -s "$W/slow" "$W/old"; then
 else
     fail "a new selection while a text is on its way" "the new one is there: $new" "$(cmp "$W/slow" "$W/old")"
 fi
-sleep 0.3
+apart
 drag 0 0 399 99
 cp "$W/old" "$W/want"
 await has PRIMARY
