@@ -586,6 +586,8 @@ END
 mine && both "the types of what is written by hand" 0 typed.c
 if mine; then
     both "the types of the values" 0 types.c
+    # (a multiply with three operands only writes its last)
+    ! grep -q 'no types.*imull \$[0-9]*, %[a-z]*, %eax reads the low 32 bits of rax' "$t/j.out" || bad "a multiply counts what it writes as read"
     while read -r line; do
         grep -qF "$line" "$t/j.out" || bad "no value or refusal with: $line"
     done << 'END'
@@ -595,7 +597,6 @@ changes only the low 8 bits of rax and keeps the rest, and 64 bits are read afte
 writes the low 32 bits of rax and zeros above them, and 64 bits are read after it
 reads the low 32 bits of rdi, last written as 64 bits
 reads the low 8 bits of rax, last written as 64 bits
-imull $100, %edx, %eax reads the low 32 bits of rax
   folded
 scales 5 at 0
 widened to 64 bits
@@ -657,9 +658,31 @@ cp t.c noend
 mkdir sub
 cp t.c sub/t.c
 mine && both "an option" 0 t.c -DMORE=3
-printf '%s\n' 'inline __attribute__((always_inline)) long forced(long a) { return a + 5; }' \
-    'extern long forced(long a);' 'long uses(long a) { return forced(a) * 3; }' > inline.c
-mine && both "an inline function, whose own entry has no name" any inline.c
+# An inline function with code of its own: that entry has no name, but points to the one that
+# has it.  The variables of a function put into it are not its own
+cat > inline.c << 'END'
+#define INLINE inline __attribute__((always_inline))
+extern long steep(long start);
+extern long outer(long first, char *text);
+INLINE long steep(long start) { long high = start * 3; if (start > 4) { long more = high + start; high = more * more; } return high; }
+INLINE long outer(long first, char *text) { long sum = steep(first) + first; { long inner = sum * 5; sum += inner; } return sum + text[first]; }
+long third(long at, char *t) { return outer(at, t) * 2; }
+int times(int c) { return c * 100; }
+END
+if mine; then
+    both "an inline function, whose own entry has no name" 0 inline.c
+    [ "$(grep -c '^function .*"\(steep\|outer\|third\)"' "$t/j.out")" -ge 3 ] || bad "an inline function without its name: $(grep '^function' "$t/j.out" | tr '\n' ' ')"
+fi
+# gcc's clone of a function has its name, and another address
+cat > clone.c << 'END'
+static __attribute__((noinline)) long walk(long *p, long n) { if (p == 0) return 0; long s = 0; for (long i = 0; i < n; i++) { s += p[i] * i; if (s > 1000) s = s / 3; if (s == 77) s = p[0] / (n + 1); } return s; }
+long five(long *p) { return walk(p, 5) + 1; }
+long any(long *p, long n) { return walk(p, n) * 2; }
+END
+mine && both "a function and gcc's clone of it" 0 clone.c -fipa-cp -fipa-cp-clone
+# (C23 allows it; learnwork.c crashes there, as jp10-seed learn does: changeover.md)
+echo 'long second(long, long b) { long c = b * 3; return c + b; }' > unnamed.c
+mine && both "a parameter without a name" any unnamed.c -std=gnu23
 mine && both "an option learn has too: its own wins" 0 t.c -O2
 mine && both "an option gcc does not know" 1 t.c --no-such-option
 mine && both "a file in a folder" 0 sub/t.c
@@ -870,7 +893,78 @@ odd info << 'END'
     <902>   DW_AT_low_pc      : 0x200
     <903>   DW_AT_high_pc     : 0x10
 END
-mine && both "two functions of one name: the last has the code" 0 t.c
+mine && both "two functions of one name: the address says which has the code" 0 t.c
+low=$(sed -n 's/^\([0-9a-f]*\) <pick>:$/\1/p' "$t/real/code")
+[ -n "$low" ] || bad "objdump does not say where pick begins"
+odd info << END
+ <1><900>: Abbrev Number: 1 (DW_TAG_subprogram)
+    <901>   DW_AT_name        : pick
+    <902>   DW_AT_low_pc      : 0x$low
+    <903>   DW_AT_high_pc     : 0x10
+END
+mine && both "two functions of one name and one address: the last has the code" 0 t.c
+# An entry that points to the one with its name.  0xa00 has what 0xa30 lacks; what lies in the
+# code of another function stays as it is, also in one inside another
+odd info << 'END'
+ <1><a00>: Abbrev Number: 1 (DW_TAG_subprogram)
+    <a01>   DW_AT_external    : 1
+    <a02>   DW_AT_name        : first_entry
+    <a03>   DW_AT_decl_line   : 7
+    <a04>   DW_AT_type        : <0x75>
+ <2><a10>: Abbrev Number: 1 (DW_TAG_formal_parameter)
+    <a11>   DW_AT_name        : given
+    <a12>   DW_AT_decl_line   : 8
+    <a13>   DW_AT_type        : <0x75>
+ <2><a18>: Abbrev Number: 1 (DW_TAG_variable)
+    <a19>   DW_AT_name        : inside
+    <a1a>   DW_AT_decl_line   : 9
+    <a1b>   DW_AT_type        : <0x75>
+ <1><a30>: Abbrev Number: 1 (DW_TAG_subprogram)
+    <a31>   DW_AT_abstract_origin: <0xa00>
+    <a32>   DW_AT_low_pc      : 0x200
+    <a33>   DW_AT_high_pc     : 0x10
+ <2><a34>: Abbrev Number: 1 (DW_TAG_formal_parameter)
+    <a35>   DW_AT_abstract_origin: <0xa10>
+ <2><a36>: Abbrev Number: 1 (DW_TAG_variable)
+    <a37>   DW_AT_abstract_origin: <0xa18>
+ <2><a38>: Abbrev Number: 1 (DW_TAG_variable)
+    <a39>   DW_AT_name        : stays
+    <a3a>   DW_AT_abstract_origin: <0xfff>
+ <2><a40>: Abbrev Number: 1 (DW_TAG_inlined_subroutine)
+    <a41>   DW_AT_abstract_origin: <0xa00>
+ <3><a42>: Abbrev Number: 1 (DW_TAG_variable)
+    <a43>   DW_AT_abstract_origin: <0xa18>
+ <3><a44>: Abbrev Number: 1 (DW_TAG_inlined_subroutine)
+    <a45>   DW_AT_abstract_origin: <0xa00>
+ <4><a46>: Abbrev Number: 1 (DW_TAG_variable)
+    <a47>   DW_AT_abstract_origin: <0xa18>
+ <3><a48>: Abbrev Number: 1 (DW_TAG_variable)
+    <a49>   DW_AT_abstract_origin: <0xa18>
+ <2><a4a>: Abbrev Number: 1 (DW_TAG_variable)
+    <a4b>   DW_AT_abstract_origin: <0xa18>
+ <1><a50>: Abbrev Number: 1 (DW_TAG_subprogram)
+    <a51>   DW_AT_name        : no_origin
+ <2><a52>: Abbrev Number: 1 (DW_TAG_variable)
+    <a53>   DW_AT_abstract_origin: <0xa18>
+ <1><a60>: Abbrev Number: 1 (DW_TAG_subprogram)
+    <a61>   DW_AT_low_pc      : 0x300
+    <a62>   DW_AT_declaration : 1
+END
+if mine; then
+    both "entries that point to another for their name" 0 t.c
+    # (learnwork has only the one with code)
+    need=2
+    [ $pair != learnwork ] || need=1
+    [ "$(grep -c first_entry "$t/j.out")" -ge $need ] || bad "a function did not get its name from where its entry points"
+fi
+odd info << 'END'
+ <1><a60>: Abbrev Number: 1 (DW_TAG_subprogram)
+    <a61>   DW_AT_low_pc      : 0x300
+END
+if mine; then
+    both "a function that gets a name from nowhere" 1 t.c
+    grep -q 'a function without a name$' "$t/j.err" || bad "a function without a name: $(head -n 2 "$t/j.err")"
+fi
 odd data << 'END'
 Contents  of section	.rodata.more:
  0000 6e20697320 2564 25640a00 11223344 55667788  n is %d.........

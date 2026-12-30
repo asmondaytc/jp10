@@ -56,21 +56,23 @@ const   public LT_VOID = 0             # kinds of types: as in src/learn.h
         TAG_FUNCTION = 12
         TAG_PARAM   = 13
         TAG_VAR     = 14
-        NTAGS       = 15               # and for every other tag
+        TAG_INLINED = 15               # the code of another function, put in here
+        NTAGS       = 16               # and for every other tag
 
         AT_NAME     = 0                # places in attributes, in the order they are tried
         AT_TYPE     = 1
-        AT_SIZE     = 2
-        AT_ENCODING = 3
-        AT_LOW      = 4
-        AT_HIGH     = 5
-        AT_EXTERNAL = 6
-        AT_DECLARED = 7
-        AT_LOCATION = 8
-        AT_MEMBER   = 9
-        AT_LINE     = 10
-        AT_UPPER    = 11
-        NATTRS      = 12
+        AT_ORIGIN   = 2
+        AT_SIZE     = 3
+        AT_ENCODING = 4
+        AT_LOW      = 5
+        AT_HIGH     = 6
+        AT_EXTERNAL = 7
+        AT_DECLARED = 8
+        AT_LOCATION = 9
+        AT_MEMBER   = 10
+        AT_LINE     = 11
+        AT_UPPER    = 12
+        NATTRS      = 13
 
         FOR_TAG     = 0                # which letters word_length counts
         FOR_REG     = 1
@@ -190,6 +192,7 @@ struct  public LearnMember {
             tag:     i64               # TAG_
             name:    *u8
             type_at: i64
+            origin:  i64               # where the entry that has its name stands, 0 for none
             size:    i64
             encoding: i64              # DW_ATE
             has_low: i64
@@ -229,9 +232,10 @@ data    number_end : reads *u8 = 0     # where the last number stopped
             "DW_TAG_base_type", "DW_TAG_pointer_type", "DW_TAG_const_type", "DW_TAG_volatile_type",
             "DW_TAG_structure_type", "DW_TAG_array_type", "DW_TAG_typedef", "DW_TAG_union_type",
             "DW_TAG_enumeration_type", "DW_TAG_subroutine_type", "DW_TAG_member",
-            "DW_TAG_subrange_type", "DW_TAG_subprogram", "DW_TAG_formal_parameter", "DW_TAG_variable" }
+            "DW_TAG_subrange_type", "DW_TAG_subprogram", "DW_TAG_formal_parameter", "DW_TAG_variable",
+            "DW_TAG_inlined_subroutine" }
         attributes : reads *u8[NATTRS] = {
-            "DW_AT_name ", "DW_AT_type ", "DW_AT_byte_size ", "DW_AT_encoding ", "DW_AT_low_pc ",
+            "DW_AT_name ", "DW_AT_type ", "DW_AT_abstract_origin", "DW_AT_byte_size ", "DW_AT_encoding ", "DW_AT_low_pc ",
             "DW_AT_high_pc ", "DW_AT_external ", "DW_AT_declaration ", "DW_AT_location ",
             "DW_AT_data_member_location", "DW_AT_decl_line ", "DW_AT_upper_bound " }
         heading : reads *u8[3] = { "Contents", "of", "section" }
@@ -370,6 +374,12 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes number_end, number_minus, too_big
         uses    lists, nlists, by_dwarf
+    # The code of an inline function that is also a function of its own has an entry without
+    # a name or a type.  It points to the entry that has them, and so do its parameters and
+    # variables
+    take_origin(rdi entry: *Entry)
+        changes rax, rcx, rdx, rsi
+        uses    entries, nentries
     build_function(rdi file0: *LearnFile, rsi place: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes number_end, number_minus, too_big
@@ -1049,15 +1059,16 @@ function fill_entry {
         if which = AT_NAME {
             mov attribute_name(value), name
             mov name, to.name
-        } else if which = AT_TYPE {
-            mov 0, to.type_at
+        } else if which = AT_TYPE || which = AT_ORIGIN {
             mov find_words(value, "<0x"), its
             if its != 0 {
                 add 3, its
                 mov its, value
                 mov signed_number(value, 16), number
-                mov number, to.type_at
+            } else {
+                mov 0, number
             }
+            if which = AT_TYPE { mov number, to.type_at } else { mov number, to.origin }
         } else if which = AT_SIZE {
             mov signed_number(value, 0), number
             mov number, to.size
@@ -1540,6 +1551,36 @@ function fill_var {
     }
 }
 
+function take_origin {
+    regs  rsi other : reads *Entry
+          rcx left  : i64
+          rdx place : i64
+          rax value : i64
+          rax name  : *u8
+
+    mov entry.origin, place
+    if place = 0 { return }
+    mov entries, other
+    mov nentries, left
+    loop {
+        cmp 0, left
+        jle break
+        if other.at = place {
+            mov other.name, name
+            mov name, entry.name
+            mov other.type_at, value
+            mov value, entry.type_at
+            mov other.external, value
+            mov value, entry.external
+            mov other.line, value
+            mov value, entry.line
+            return
+        }
+        add sizeof(Entry), other
+        dec left
+    }
+}
+
 function build_function {
     regs  rbx file1  : *LearnFile
           r12 i      : i64
@@ -1556,6 +1597,9 @@ function build_function {
           rsi count  : i64
           rax var    : *LearnVar
           rdi to     : *LearnVar
+          rdi one    : *Entry
+    stack has_origin : i64
+          inlined : i64                # how deep the code of another function starts, or 0
 
     preserve rbx, r12, r13, r14, r15 {
         mov file0, file1
@@ -1563,6 +1607,12 @@ function build_function {
         mov entries, entry
         lea entry[i], entry
         mov entry.depth, depth
+        mov 0, inlined
+        mov entry.origin, value
+        mov value, has_origin
+        mov entry, one
+        call take_origin(one)
+        if entry.name = 0 && entry.has_low = 1 && entry.declared = 0 { call bad_objdump("the debugging information", "a function without a name") }
         mov file1.funcs as *u8, items
         mov file1.nfuncs, count
         mov one_more(items, count, sizeof(LearnFunc)), grown
@@ -1595,6 +1645,13 @@ function build_function {
             jge break
             add sizeof(Entry), entry
             if entry.depth <= depth { break }
+            mov entry.depth, value
+            if value <= inlined { mov 0, inlined }
+            if inlined = 0 && entry.tag = TAG_INLINED { mov value, inlined }
+            if inlined = 0 && has_origin != 0 {
+                mov entry, one
+                call take_origin(one)
+            }
             mov entry.depth, value
             dec value
             if entry.tag = TAG_PARAM && value = depth {
@@ -2222,16 +2279,18 @@ function function_line {
           rax size  : i64
           rax made  : *u8
           rax same  : i64
+          rbp begins_at : u64
           rdi start : reads *u8
           rsi length : i64
           rsi its   : reads *u8
 
-    preserve rbx, r12, r13, r14, r15 {
+    preserve rbx, rbp, r12, r13, r14, r15 {
         mov file0, file1
         mov which, to
         mov line, here
         mov scanned_number(here, ANY_WIDTH), value
         if number_end = here { return 0 }
+        mov value, begins_at
         mov number_end, start
         mov skip_blanks(start), rest
         if rest[0] != '<' { return 0 }
@@ -2248,7 +2307,8 @@ function function_line {
         loop {
             cmp file1.nfuncs, i
             jge break
-            if func.defined = 1 {
+            # The address too: a clone of gcc's has the name of its function
+            if func.defined = 1 && func.low = begins_at {
                 mov func.name, its
                 mov eq(name, its), same
                 if same = 1 { mov func, to[0] }

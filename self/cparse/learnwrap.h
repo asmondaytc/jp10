@@ -21,10 +21,10 @@ void *__wrap_realloc(void *p, size_t size)
 }
 
 /*
- * learn_read.c compares the name of a function also when it has none, and
- * crashes.  gcc writes such functions: the one it makes of an inline function
- * points to another entry for its name.  Status 3 says that the C has no answer
- * here, and the line why; self/learntest.sh counts and prints it.
+ * learn.c compares the name of a parameter also when it has none, and crashes.
+ * C23 lets a function leave the name out: long second(long, long b) { ... }.
+ * Status 3 says that the C has no answer here, and the line why;
+ * self/learntest.sh counts and prints it.
  */
 int __real_strcmp(const char *a, const char *b);
 int __wrap_strcmp(const char *a, const char *b);
@@ -33,7 +33,7 @@ int __wrap_strcmp(const char *a, const char *b)
 {
     if (a == NULL || b == NULL) {
         fflush(NULL);
-        fprintf(stderr, "no answer in C: it crashes on a function or a variable that has no name\n");
+        fprintf(stderr, "no answer in C: it crashes on a parameter or a variable that has no name\n");
         exit(3);
     }
     return __real_strcmp(a, b);

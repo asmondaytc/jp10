@@ -45,14 +45,6 @@ static void first_half(LFn *F)
     for (k = 0; k < F->c->nvars; k++)
         if (F->c->vars[k].type != NULL && jp10_type(F->c->vars[k].type, &why) == NULL)
             refuse(-1, "the variable %s is %s", F->c->vars[k].name, why);
-    /* A jump whose target is not known, as goto *p makes, is one out of the
-     * function.  make_blocks() reads block_of[-1] for it instead
-     * (changeover.md), so it gets an address here that no instruction has. */
-    for (i = 0; i < F->ninsns; i++)
-        if (F->in[i].mn[0] == 'j' && !F->in[i].has_target) {
-            F->in[i].has_target = 1;
-            F->in[i].target = ~0UL;
-        }
     prologue(F);
     make_blocks(F);
     dominators(F);

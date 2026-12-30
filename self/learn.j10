@@ -5766,12 +5766,10 @@ function cut_reads {
           rax insn   : *LearnInsn
           rax web    : *LearnWeb
           rcx bits   : i64
-          rcx op     : *LearnOp
           rcx was    : i64
           rdi insn1  : *LearnInsn
           rsi reg    : i64
           rdx many   : i64
-    stack last : *LearnOp
 
     preserve r12-r15, rbp {
         mov i, where
@@ -5810,27 +5808,6 @@ function cut_reads {
                 }
             }
             add sizeof(LearnWidth), width
-        }
-        # As the C has it: a multiply with three operands counts what it only writes as
-        # read, and refuses more than it has to
-        if of = W_OPERAND && entry.instr = I_IMUL {
-            mov insn_of(work, where), insn
-            mov insn.ops, op
-            if insn.nops = 3 && op[2].kind = OP_REG && op[2].reg < GENERAL {
-                mov op, last
-                mov where, i
-                mov op[2].reg, reg
-                mov web_read(work, i, reg), web
-                mov last, op
-                mov op[2].bits, many
-                if web != 0 && web.pointer = 0 && web.bits > many {
-                    mov op[2].reg, reg
-                    mov web.bits, was
-                    mov where, i
-                    call refuse_cut(work, i, reg, many, was)
-                    return 0
-                }
-            }
         }
         return 1
     }
