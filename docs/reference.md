@@ -1,6 +1,6 @@
 # JP10 reference
 
-This covers JP10 2.0.1 for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
+This covers JP10 2.0.2 for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
 
 **Code you have written keeps building, and keeps doing the same.** `jp10 --version` says which version you have. A change that affects existing code is rare, and then:
 
@@ -1030,7 +1030,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 asks [--check] FILE` | All a program may ask the kernel for (below). FILE may be a library |
 | `jp10 instructions` | What JP10 knows of its words, for programs to read (below) |
 | `jp10 learn FILE.c [NAME] [-- OPTIONS]` | Each C function as gcc compiled it, in JP10, with its C beside it: for reading. OPTIONS go to gcc. See [learn.md](learn.md). Not in 2.0: it comes in 2.1, and until then `jp10-seed learn` does it |
-| `jp10 --version` | Prints the version, such as `JP10 2.0.1` |
+| `jp10 --version` | Prints the version, such as `JP10 2.0.2` |
 
 `--check` also works with `run`, `time`, `asm` and `asks`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift and rotate counts, and division, and it puts the heap in guard mode.
 

@@ -3133,10 +3133,10 @@ fi
 
 for each in jp10 jp10-seed; do
     [ $each = jp10 ] && said=$($JP10 --version 2>&1) || said=$($JP10_SEED --version 2>&1)
-    if [ "$said" = "JP10 2.0.1" ]; then
-        ok "$each --version prints JP10 2.0.1"
+    if [ "$said" = "JP10 2.0.2" ]; then
+        ok "$each --version prints JP10 2.0.2"
     else
-        bad "$each --version prints JP10 2.0.1" "$said"
+        bad "$each --version prints JP10 2.0.2" "$said"
     fi
 done
 

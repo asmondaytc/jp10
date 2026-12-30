@@ -41920,7 +41920,7 @@ function start {
     mov argv[1], cmd
     mov eq(cmd, "--version"), y
     if y != 0 && argc = 2 {
-        call print("JP10 2.0.1\n")
+        call print("JP10 2.0.2\n")
         call leave(0)
     }
     mov eq(cmd, "learn"), y
