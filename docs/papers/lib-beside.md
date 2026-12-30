@@ -1,17 +1,17 @@
 # jp10 finds its lib/ beside itself
 
-A design paper for 2.1, of December 29, 2026. Approved by Ted that day, with the version of `lib/` added. The last section has what he decided. Nothing is built yet.
+A design paper for 2.1, of December 29, 2026. Approved by Ted that day, with the version of `lib/` added. The last section has what he decided. It is built, for 2.1.
 
 Decided already: `jp10` looks beside itself first, and then in the path built into it. So the tarball of the program works from any folder.
 
-Today only the built-in path counts. The tarball of 2.0, unpacked in another folder:
+Before 2.1 only the built-in path counted. The tarball of 2.0, unpacked in another folder:
 
 ```
 jp10: error: cannot open /usr/local/share/jp10/lib/syscalls.j10
     Check the file name and that you can read it.
 ```
 
-`jp10 users read .` is worse there: it says that no library declares `read`, as if it had looked.
+`jp10 users read .` was worse there: it said that no library declares `read`, as if it had looked.
 
 ## How jp10 finds itself
 
@@ -126,7 +126,7 @@ In the project both use the same `lib/`, so the gate sees no difference. Still, 
 
 ## How it is tested
 
-In `self/itest.sh`, a part of the gate, in a `/usr/local` that only the test sees. Each place gets a library that says which one it is, so a test sees which was used, not only that something was.
+In `self/findtest.sh`, a part of the gate, and what needs an installation in `self/itest.sh`, in a `/usr/local` that only the test sees. Each place gets a library that says which one it is, so a test sees which was used, not only that something was.
 
 | Case | What has to happen |
 |---|---|

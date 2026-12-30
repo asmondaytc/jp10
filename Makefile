@@ -131,10 +131,12 @@ clean:
 
 # make install: jp10 and jp10-seed go in /usr/local/bin, and lib/, the editor
 # plugin and the source of jp10 in /usr/local/share/jp10.  With DIR=FOLDER
-# everything goes in FOLDER.  Both programs have the whole path of their lib/
-# built in, so they are built again here, for the folder it goes in.  A DIR
-# that make and the shell do not read as the same folder is refused, as jp10
-# would look for its lib/ in another one.  (jp10 is built in that folder, as
+# everything goes in FOLDER.  jp10 looks for its lib/ beside itself, then in
+# ../share/jp10/lib, and then in the path built into it (docs/papers/lib-beside.md);
+# jp10-seed has only that path.  So both are built again here, for the folder it
+# goes in.  A DIR that make and the shell do not read as the same folder is
+# refused, as jp10-seed would look for its lib/ in another one; and so is an old
+# lib/ beside where jp10 goes, which jp10 would take before the new one.  (jp10 is built in that folder, as
 # self/first.sh does it, so the two are the same to the byte.)
 SHARE = $(if $(DIR),$(DIR),/usr/local/share/jp10)
 BIN = $(if $(DIR),$(DIR),/usr/local/bin)
@@ -143,10 +145,15 @@ install: $(SOURCES) src/jp10.h src/learn.h $(SELF)
 	@case '$(DIR)' in "~"*) goes='a folder named ~ here: the shell left the ~ as it is' ;; \
 	    *) goes=$$(realpath -ms -- '$(SHARE)')/lib ;; esac; \
 	if [ "$$goes" != '$(BUILT_IN)' ]; then \
-	    echo 'make install: jp10 would not find its libraries, so nothing is installed'; \
+	    echo 'make install: jp10-seed would not find its libraries, so nothing is installed'; \
 	    echo "    They would go in:   $$goes"; \
-	    echo '    jp10 would look in: $(BUILT_IN)'; \
-	    echo '    That path is built into jp10.  Give the whole path of a folder, with no spaces in it.'; \
+	    echo '    It would look in:   $(BUILT_IN)'; \
+	    echo '    That path is built into it.  Give the whole path of a folder, with no spaces in it.'; \
+	    exit 2; \
+	fi
+	@if [ -z '$(DIR)' ] && [ -e "$(BIN)/lib/syscalls.j10" ]; then \
+	    echo 'make install: jp10 would take the old libraries in $(BIN)/lib, so nothing is installed'; \
+	    echo '    An installation with DIR=$(BIN) put them there.  Look at them, and move that folder away.'; \
 	    exit 2; \
 	fi
 	mkdir -p "$(BIN)" "$(SHARE)/lib" "$(SHARE)/editor/lite-xl/jp10" "$(SHARE)/self"
@@ -162,7 +169,7 @@ install: $(SOURCES) src/jp10.h src/learn.h $(SELF)
 	mv -f "$(BIN)/jp10.new" "$(BIN)/jp10"
 	@for f in jp10 jp10-seed; do \
 	    "$(BIN)/$$f" check "$(SHARE)/self/check.j10" > /dev/null || { \
-	        echo "make install: $(BIN)/$$f does not work: it looks for its libraries in $(BUILT_IN)"; exit 2; }; \
+	        echo "make install: $(BIN)/$$f does not work with the libraries in $(BUILT_IN)"; exit 2; }; \
 	done
 	@echo "Installed: $(abspath $(BIN))/jp10, with its libraries in $(BUILT_IN)."
 	@case ":$$PATH:" in *":$(abspath $(BIN)):"*) ;; \

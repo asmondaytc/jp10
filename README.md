@@ -209,9 +209,11 @@ make install DIR=$HOME/jp10 # or all of it in a folder of your own
 export PATH="$HOME/jp10:$PATH"
 ```
 
-The path of `lib/` is built into `jp10`, so do not move it: install it again
-for the other folder. In the project's folder `./jp10` is `self/check`, which
-`jp10-seed` builds from `self/check.j10`.
+`jp10` looks for `lib/` beside itself, then in `../share/jp10/lib`, and then in
+the path built into it. So the folder of `make install DIR=FOLDER` can be moved,
+and the program from a release works in any folder. It takes only a `lib/` of its
+own version. `jp10-seed` knows only the built-in path. In the project's folder
+`./jp10` is `self/check`, which `jp10-seed` builds from `self/check.j10`.
 
 Both use every core (`nproc`) where tests can run side by side, but no more
 than one for each 2 GB of memory that is available, and say how many at the
