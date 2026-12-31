@@ -1,0 +1,7 @@
+# jp10 learn names a factor beside a wide multiply that a later instruction has written over.
+file learn.c
+old
+            factor_seen |= F->dfn[j][mreg] >= 0;
+new
+            factor_seen |= have;
+end

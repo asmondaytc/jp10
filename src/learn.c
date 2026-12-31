@@ -3881,6 +3881,7 @@ static void emit_mul128(LFn *F, int indent, int i)
         int j, mreg = o->reg, shift = -1, sh_at = -1;
         unsigned long long m = 0;
         int have = 0;
+        int factor_seen = 0, rax_seen = 0;  /* the last write before the multiply was met */
         char *x = NULL;
 
         for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i]; j--) {
@@ -3888,13 +3889,15 @@ static void emit_mul128(LFn *F, int indent, int i)
 
             if ((starts(p, "movabs") || starts(p, "mov")) && p->nops == 2
                 && p->op[1].kind == O_REG && p->op[1].reg == mreg && p->op[0].kind == O_IMM
-                && !have) {
+                && !factor_seen) {
                 m = (unsigned long long)p->op[0].imm;
                 have = 1;
             }
             if (starts(p, "mov") && p->nops == 2 && p->op[1].kind == O_REG && p->op[1].reg == RAX
-                && p->op[0].kind == O_REG && x == NULL)
+                && p->op[0].kind == O_REG && !rax_seen)
                 x = xstrdup(web_use(F, j, p->op[0].reg)->name);
+            factor_seen |= F->dfn[j][mreg] >= 0;
+            rax_seen |= F->dfn[j][RAX] >= 0;
         }
         if (i + 1 < F->ninsns) {
             CInsn *n = &F->in[i + 1];

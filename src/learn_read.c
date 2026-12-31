@@ -43,6 +43,11 @@ static char *read_file(const char *path)
 
     if (f == NULL)
         return NULL;
+    /* Linux opens a folder too, but reads nothing from it */
+    if (fgetc(f) == EOF && ferror(f)) {
+        fclose(f);
+        return NULL;
+    }
     fseek(f, 0, SEEK_END);
     n = ftell(f);
     fseek(f, 0, SEEK_SET);

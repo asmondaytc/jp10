@@ -1,0 +1,7 @@
+# jp10 learn names what is divided beside a wide multiply, though rax was changed since.
+file learn.c
+old
+            rax_seen |= F->dfn[j][RAX] >= 0;
+new
+            rax_seen |= x != NULL;
+end

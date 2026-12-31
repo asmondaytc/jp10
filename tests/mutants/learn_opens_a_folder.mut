@@ -1,0 +1,7 @@
+# jp10 learn takes a folder with the name of a C file for a file.
+file learn_read.c
+old
+    if (fgetc(f) == EOF && ferror(f)) {
+new
+    if (0) {
+end

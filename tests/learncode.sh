@@ -23,6 +23,9 @@
 #   longtype  two structs that differ only after many letters stay two
 #   bits      the numbers a test of bits is for: none, and up to the last bit
 #   widecast  a number of the other sign goes into a wide multiply with its as
+#   divisor   what a wide multiply divides by, and what, is said only when both numbers
+#             are still those of the last write before it
+#   folder    a folder with the name of a C file cannot be opened
 [ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/learncode.sh JP10 FOLDER PART" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C
 jp10=$1 part=$3
@@ -333,7 +336,47 @@ END
     code widecast same | grep -qE 'mul_high_u64\((a, b|b, a)\), ' || wrong "same: $(code widecast same | grep mul_high)"
 }
 
+# asm NAME LINE...: a function of two numbers, a in rdi and b in rsi, whose code is these
+# lines, in divisor.c
+asm() {
+    printf 'unsigned long %s(unsigned long a, unsigned long b)\n{\n    unsigned long r;\n    __asm__(' "$1"
+    shift
+    for line in "$@"; do printf '"%s\\n" ' "$(printf '%s' "$line" | sed 's/%/%%/g')"; done
+    printf ': "=a"(r), "+D"(a), "+S"(b) : : "rcx", "rdx", "cc");\n    return r;\n}\n'
+}
+
+divisor() {
+    third='movabs $0xaaaaaaaaaaaaaaab, %rcx'
+    number='mov %rdi, %rax'
+    {
+        for each in right factor_moved factor_added number_added; do
+            case $each in
+                right)        set -- "$third" "$number" ;;
+                factor_moved) set -- "$third" 'mov %rsi, %rcx' "$number" ;;
+                factor_added) set -- "$third" 'add %rsi, %rcx' "$number" ;;
+                number_added) set -- "$number" 'add %rsi, %rax' "$third" ;;
+            esac
+            asm $each "$@" 'mul %rcx' 'shr %rdx' 'mov %rdx, %rax'
+        done
+    } > "$out/divisor.c"
+    learns divisor 0
+    for each in right factor_moved factor_added number_added; do
+        awk -v name="$each" '$0 == "function " name " {" { on = 1 } on { print } /^}/ { on = 0 }' "$out/divisor.j10" > "$out/one"
+        grep -q 'mul_high_u64(' "$out/one" || wrong "$each: no wide multiply: $(cat "$out/one")"
+        said=$(grep -c 'shifted right 1: a / 3' "$out/one")
+        want=0
+        [ $each != right ] || want=1
+        [ "$said" = $want ] || wrong "$each: said $said times that it divides by 3: $(grep 'top half of' "$out/one")"
+    done
+}
+
+folder() {
+    mkdir "$out/folder.c"
+    learns folder 1
+    [ "$(head -1 "$out/folder.err")" = "jp10: error: cannot open $out/folder.c" ] || wrong "$(cat "$out/folder.err")"
+}
+
 case $part in
-    inline|clone|nameless|jump|multiply|unnamed|longcall|second|twonames|longtype|keptnote|ownnote|widecast|bits) $part ;;
+    inline|clone|nameless|jump|multiply|unnamed|longcall|second|twonames|longtype|keptnote|ownnote|widecast|divisor|folder|bits) $part ;;
     *) echo "learncode.sh: no part $part" >&2; exit 2 ;;
 esac
