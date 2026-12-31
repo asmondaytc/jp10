@@ -82,11 +82,11 @@ Read [docs/ai-start.md](docs/ai-start.md) before you write or change any JP10 (`
 
   | Label | `make test` sections, with seconds |
   |---|---|
-  | Heavy | 12: 628, 25: 192, 19: 178, 31: 80 |
+  | Heavy | 25: 192, 12: 191, 19: 178, 31: 80 |
   | Quiet | 29: 294, 33: 236, 32: 196, 34: 187, 26: 123 (heavy too), 28: 96, 30: 72, 20: 50, 27: 29 |
   | Light | 5: 71, 24: 66, 23: 61, 21: 44, 6: 36, 13: 27, 16: 25, 22: 25, 9: 20, 37: 17, 36: 15, 35: 8, 11: 7, 7: 5, 18: 5, 8: 5, 10: 5, 39: 4, 2: 2, 1: 2, 38: 1; 3, 4, 14 and 17: under 1 |
 
-  The whole gate (4 min 40 s), all of `broken.sh` (25 min 37 s) and a full `make test` (46 min 53 s) are heavy. The gate's scripts, with the seconds of their parts added up, each beside three others:
+  Heavy too: the whole gate (5 min 57 s alone, 8 min 34 s in a round), all of `broken.sh` (42 min 57 s in a round), a full `make test` (40 min 16 s in a round), and `make sabotage` (1 h 53 min 38 s alone: 221 cases, four at once, 2.0 cores). These four and section 12 were measured on e441ec0, December 31, 2026; in a round, `make test` runs beside the gate and then `broken.sh`. `make sabotage` is not part of a round: it is for when the test scripts change. The gate's scripts, with the seconds of their parts added up, each beside three others:
 
   | Label | Gate scripts, with seconds |
   |---|---|
