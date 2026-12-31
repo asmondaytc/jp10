@@ -1,0 +1,24 @@
+# ... of a call in a test.
+program check
+
+data    list : i64[3] = { 5, 6, 7 }
+
+functions
+    same(rdi number: i64)
+        returns rax i64
+    start()
+
+code
+function same {
+    return number
+}
+
+function start {
+    regs  rbx i : i64
+          r12 got : i64
+
+    mov 3, i
+    mov 0, got
+    if same(list[i]) = 9 { inc got }
+    call exit(0)
+}

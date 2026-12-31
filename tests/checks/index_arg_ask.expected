@@ -1,0 +1,1 @@
+tests/checks/index_arg_ask.j10:14: check: index -1 is outside list, which has 3 items

@@ -2060,11 +2060,28 @@ static char *fail_label(Lower *L)
     return xstrdup(buf);
 }
 
+/* The index of each argument is tested before any argument is stored or
+ * loaded.  It is in a register of 64 bits: check.c refuses an argument that
+ * needs a scratch register. */
+static void check_arguments(Lower *L, const Stmt *s)
+{
+    int i;
+
+    for (i = 0; i < s->decl->nparams; i++) {
+        const Value *v = &s->values[i];
+
+        if ((v->kind == V_ADDRESS || (v->kind == V_PLACE && v->place.kind == P_MEM))
+            && v->place.addr.index != NULL)
+            check_index(L, s->line, &v->place, v->place.addr.index->reg);
+    }
+}
+
 static void lower_call(Lower *L, const Stmt *s)
 {
     const Decl *d = s->decl;
     int i;
 
+    check_arguments(L, s);
     if (d->is_c)
         store_stack_arguments(L, s);
     load_arguments(L, s);

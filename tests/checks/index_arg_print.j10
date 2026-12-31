@@ -1,0 +1,18 @@
+# ... of print.
+program check
+
+use print
+
+data    list : i64[3] = { 5, 6, 7 }
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx i : i64
+
+    mov 3, i
+    call print(1, list[i], "\n")
+    call exit(0)
+}

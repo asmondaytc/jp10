@@ -1,0 +1,22 @@
+# --check tests an index in the argument of a call.
+program check
+
+data    list : i64[3] = { 5, 6, 7 }
+
+functions
+    same(rdi number: i64)
+        returns rax i64
+    start()
+
+code
+function same {
+    return number
+}
+
+function start {
+    regs  rbx i : i64
+
+    mov 3, i
+    call same(list[i])
+    call exit(0)
+}

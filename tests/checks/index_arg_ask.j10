@@ -1,0 +1,16 @@
+# ... of a system call: the first of its arguments, whose index is below 0.
+program check
+
+data    list : i32[3] = { 5, 6, 7 }
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx i : i64
+
+    mov -1, i
+    mov ask close(list[i]), _
+    call exit(0)
+}

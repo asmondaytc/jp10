@@ -1,0 +1,23 @@
+# ... of a call whose result is kept.
+program check
+
+data    list : i64[3] = { 5, 6, 7 }
+
+functions
+    same(rdi number: i64)
+        returns rax i64
+    start()
+
+code
+function same {
+    return number
+}
+
+function start {
+    regs  rbx i : i64
+          r12 got : i64
+
+    mov 3, i
+    mov same(list[i]), got
+    call exit(0)
+}

@@ -1,0 +1,13 @@
+# --check tests the index of an argument when its register may hold another argument.
+file lower.c
+old
+    check_arguments(L, s);
+    if (d->is_c)
+        store_stack_arguments(L, s);
+    load_arguments(L, s);
+new
+    if (d->is_c)
+        store_stack_arguments(L, s);
+    load_arguments(L, s);
+    check_arguments(L, s);
+end

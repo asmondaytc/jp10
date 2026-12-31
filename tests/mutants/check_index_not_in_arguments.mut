@@ -1,0 +1,8 @@
+# --check does not test an index in the arguments of a call.
+file lower.c
+old
+    check_arguments(L, s);
+new
+    if (0)
+        check_arguments(L, s);
+end

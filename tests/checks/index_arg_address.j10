@@ -1,0 +1,26 @@
+# ... whose address is the argument: an array in item 3 of 3.
+program check
+
+struct  Pair {
+            both: i32[2]
+        }
+buffers pairs : Pair[3]
+
+functions
+    first(rdi both: reads *i32)
+        returns rax i32
+    start()
+
+code
+function first {
+    return both[0]
+}
+
+function start {
+    regs  rbx i : i64
+          r12 got : i32
+
+    mov 3, i
+    mov first(pairs[i].both), got
+    call exit(0)
+}

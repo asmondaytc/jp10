@@ -1,0 +1,60 @@
+# The index of an argument is tested before the first argument is loaded, which
+# may go into its register, and the flags and the values stay as they are.
+program check
+
+use cstd
+
+struct  Pair {
+            both: i32[2]
+        }
+data    list  : i64[3] = { 5, 6, 7 }
+        pairs : Pair[2] = { { both = { 1, 2 } }, { both = { 3, 4 } } }
+buffers room : u8[64]
+text    form = "%d%d%d%d%ld"
+
+functions
+    take(rdi low: i64, rsi high: i64, rdx last: i64)
+        returns rax i64
+    first(rdi both: reads *i32)
+        returns rax i32
+
+    start()
+
+code
+function take {
+    regs  rax sum : i64
+
+    mov low, sum
+    imul 100, sum
+    add high, sum
+    imul 100, sum
+    add last, sum
+    return sum
+}
+
+function first {
+    return both[0]
+}
+
+function start {
+    regs  rdi i      : i64
+          rsi j      : i64
+          rdx k      : i64
+          rbx number : i64
+          rax got    : i64
+          rax small  : i32
+
+    mov 2, i
+    mov 0, j
+    mov 1, k
+    mov take(list[k], list[i], list[j]), got    # in a circle: each index is where another goes
+    if got != 60705 { trap }
+    mov 1, i
+    mov first(pairs[i].both), small
+    if small != 3 { trap }
+    mov 2, number
+    mov snprintf(room, 64, form, 1, 2, 3, 4, list[number]), small
+    if small != 5 { trap }
+    if room[4] != 55 { trap }
+    call exit(0)
+}
