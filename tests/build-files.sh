@@ -9,7 +9,8 @@
 # that works, after each way it can fail and after each signal that stops
 # it; there must be no line map (NAME.jplmap) then, and no program without
 # one; and its own temporary folder must be gone, as must that of jp10 learn,
-# header and users when a signal stops them.  Prints "pass WHAT", or "FAIL WHAT" and the details.
+# header and users when a signal stops them.  Prints "pass WHAT", or "FAIL WHAT" and the details,
+# and "none WHAT" for a check of a command that this jp10 does not have.
 [ -n "$1" ] && [ -n "$2" ] || { echo "usage: sh tests/build-files.sh JP10 DIR" >&2; exit 2; }
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 case $1 in /*) JP10=$1 ;; *) JP10=$PWD/$1 ;; esac
@@ -398,6 +399,8 @@ if "$JP10" 2>&1 | grep -q '^ *jp10 time FILE'; then
     else
         fail "jp10 time with CHLD ignored builds and measures the program" "status $status" "$(head -3 "$D/said")"
     fi
+else
+    echo "none jp10 time with CHLD ignored"
 fi
 rm -rf "$D/heard" "$D/said.unheard"
 # jp10 upgrade checks the new text in a process of its own, and when that fails the file

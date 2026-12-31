@@ -470,6 +470,33 @@ skip() {    # WHAT NEEDS [CHECKS]: how many checks it stands for, 1 if not said
       it needs $2"
 }
 
+# The checks that jp10-seed cannot run, and why: SECTION CHECK: REASON.  Any other check that
+# is missing with it fails its section, as with jp10.
+SEED_LACKS="13 an unknown command: jp10-seed refuses it too, but with a usage text of its own
+13 build jp10 time with CHLD ignored: jp10-seed has no command time"
+seed_lacked="
+"                               # those met so far, one a line
+
+# seed_lacks CHECK: stands for a check of that list, once, and only with jp10-seed.  It is
+# no skip, as there is nothing to install that could run it.
+seed_lacks() {
+    why_not=$(printf '%s\n' "$SEED_LACKS" | awk -v start="$section_now $1: " 'index($0, start) == 1 { print substr($0, length(start) + 1) }')
+    if [ $IS_SEED = no ]; then
+        bad "$1: jp10 runs this check"
+    elif [ -z "$why_not" ]; then
+        bad "$1: this check is not on the list of those that jp10-seed cannot run"
+    elif case $seed_lacked in *"
+$section_now $1
+"*) true ;; *) false ;; esac; then
+        bad "$1: jp10-seed lacks this check once, and not twice"
+    else
+        seed_lacked="$seed_lacked$section_now $1
+"
+        stands=$((stands + 1))
+        echo "note  not run, $1: $why_not"
+    fi
+}
+
 # gdb_shows TEXT DESCRIPTION: the gdb session printed this line.
 gdb_shows() {
     if grep -qF -- "$1" "$OUT/gdb.out"; then
@@ -3130,6 +3157,7 @@ while IFS= read -r line; do
         "pass "*) ok "build: ${line#pass }" ;;
         "skip strace "*) skip "build: ${line#skip strace }" "strace (Debian and Ubuntu: apt install strace)" 8 ;;
         "skip "*) skip "build: ${line#skip 2 }" "$NEED_USER" 2 ;;
+        "none "*) seed_lacks "build ${line#none }" ;;
         "FAIL "*) bad "build: ${line#FAIL }" "$(sed -n '/^FAIL /,$p' "$OUT/build-files.out" | head -20)" ;;
     esac
 done < "$OUT/build-files.out"
@@ -3198,6 +3226,8 @@ command_error "an unknown command" 2 \
        jp10 --version    which JP10 this is
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
+else
+    seed_lacks "an unknown command"
 fi
 
 for each in jp10 jp10-seed; do

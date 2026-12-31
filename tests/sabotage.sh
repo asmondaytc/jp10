@@ -66,6 +66,8 @@ LIST
     echo "6 one-check hangs"        # one jp10 that never ends, and then all
     echo "6 every-check hangs"
     echo "13 tools/nochld only-starts" # the program is started, but CHLD is not ignored
+    echo "13 seed other-lack"       # with jp10-seed a check is said to be missing that is not on its list
+    echo "13 seed one-less"         # or one is not run, and nothing is said
     echo "12 copy missing"          # a file every broken copy's checks read
     for n in 1 21 22; do
         echo "$n junk-build fails"  # the program of the build before is there
@@ -109,6 +111,14 @@ one_case() {    # N SECTION WHAT HOW
             chmod +x jp10-hangs
             jp10=./jp10-hangs
             export JP10_TIME_LIMIT=5 ;;
+        "seed other-lack")
+            jp10=./jp10-seed by="not on the list of those that jp10-seed cannot run"
+            sed -i 's/echo "none jp10 time with CHLD ignored"/echo "none jp10 users with CHLD ignored"/' tests/build-files.sh
+            grep -q 'echo "none jp10 users with CHLD ignored"' tests/build-files.sh || unmade="tests/build-files.sh has no such line" ;;
+        "seed one-less")
+            jp10=./jp10-seed by="section 13 ran all of its checks"
+            [ "$(grep -c '^unheard 0 users ' tests/build-files.sh)" = 1 ] || unmade="tests/build-files.sh has not one line for users"
+            sed -i '/^unheard 0 users /d' tests/build-files.sh ;;
         *" only-starts")
             by="starts a program with CHLD ignored"
             rm -f "tests/$3"; printf '#!/bin/sh\nexec "$@"\n' > "tests/$3"; chmod +x "tests/$3" ;;
