@@ -64,11 +64,12 @@ jpterm            144  144
 jpclip            90   90
 jpback            134   134
 
-# The least there must be of the files some checks go through.
-broken-copies   353   353
-broken-fit      334   334
-wc-files       1736  1736
-tac-files      1770  1770
-regs-files     141   141
+# The least there must be of the files some checks go through.  A new file makes the
+# number larger, and the end of the run says so here too.
+broken-copies   425   425
+broken-fit      662   662
+wc-files       2727  2727
+tac-files      2802  2802
+regs-files     253   253
 stats-files    10    10
-learn-own      53    53
+learn-own      80    80

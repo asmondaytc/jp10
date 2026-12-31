@@ -158,10 +158,10 @@ limited() {     # FILE PROGRAM: FILE runs PROGRAM with the limit
     printf '#!/bin/sh\nulimit -v %s\nexec "%s" "$@"\n' "$JP10_MEMORY" "$2" > "$1"
     chmod +x "$1"
 }
+mkdir -p "$OUT/bin"     # (section 13 writes there too, also for make sanitize)
 case $JP10 in
     *sanitize*) ;;
-    *)  mkdir -p "$OUT/bin"
-        limited "$OUT/bin/jp10" "$JP10_ABS"
+    *)  limited "$OUT/bin/jp10" "$JP10_ABS"
         JP10=./$OUT/bin/jp10
         JP10_ABS=$PWD/$OUT/bin/jp10
         limited "$OUT/bin/jp10-seed" "$JP10_SEED_ABS"
@@ -224,11 +224,13 @@ count_of() {
 }
 
 # enough NAME COUNT WHAT: a list of files a check goes through is no shorter
-# than it should be
+# than it should be; one that is longer is named at the end of the run
 enough() {
     enough_want=$(count_of "$1")
     if [ -z "$enough_want" ] || [ "$2" -lt "$enough_want" ]; then
         echo "$3: $2, and tests/checks.count has ${enough_want:-no line} for $1" >> "$HELPERS"
+    elif [ "$2" -gt "$enough_want" ]; then
+        section_new="$section_new $1:$2"
     fi
 }
 
@@ -239,8 +241,9 @@ enough() {
 # tests/out.
 #   JP10_SECTIONS="11 18"   only those, and what they need
 #   JP10_FIRST="7 36"       those before the others: the ones a change touches
-#   JP10_GO_ON=1            goes on after a section with a failure; otherwise the
-#                           run stops there, as it cannot pass any more
+#   JP10_GO_ON=1            goes on after a section with a failure, and after programs
+#                           that hung; otherwise the run stops there, as it cannot
+#                           pass any more
 # Those that failed last time come before all others.  They are in the git directory
 # of this folder, so each worktree has its own; without git nothing is remembered.
 # Only ./jp10 itself counts there, and only a run in full takes a section out of it.
@@ -271,6 +274,7 @@ section() {     # NUMBER: runs it; false if something in it failed
     section_from=$((pass + fail + skipped + stands))
     section_fails=$fail
     section_want=$(count_of "$1")
+    section_stops=$(stopped_programs)
     section_$1
     section_end
     if [ $fail -gt $section_fails ]; then
@@ -293,8 +297,11 @@ section_end() {
         bad "section $section_now: every program of its broken copies ended" "$(head -8 "$HUNG.broken" | cut -c1-300)"
         rm -f "$HUNG.broken"
     fi
-    if [ -s "$HUNG.all" ] && [ "$(wc -l < "$HUNG.all")" -ge $HUNG_ENOUGH ]; then
-        gave_up             # it came from a subshell
+    enough_hung && gave_up      # it came from a subshell
+    # (a failure in a subshell is not counted here: with JP10_GO_ON=1 it would be lost)
+    if [ "$(stopped_programs)" -gt "$section_stops" ] && [ $fail = "$section_fails" ]; then
+        bad "section $section_now: every program in its subshells ended" \
+            "$(tail -n +$((section_stops + 1)) "$HUNG.all" | head -8 | cut -c1-300)"
     fi
     if [ -z "$section_want" ] || [ "$section_ran" -lt "$section_want" ]; then
         bad "section $section_now ran all of its checks" \
@@ -327,6 +334,7 @@ jbuild() {
 wc_files=""
 for f in *.md src/*.c src/*.h lib/*.j10 tests/*.j10 tests/*/*.j10 tests/*.expected \
          tests/*/*.expected tests/tools/*.c; do
+    case $f in later.md|surprise.md) continue ;; esac   # Ted's own, not in git: not counted
     [ -f "$f" ] && wc_files="$wc_files $f"
 done
 enough wc-files $(echo $wc_files | wc -w) "the files wc is compared on"
@@ -376,7 +384,7 @@ bad() {
         sed 's/^/      /' "$HUNG.now"
         cat "$HUNG.now" >> "$HUNG.all"
     fi
-    [ -s "$HUNG.all" ] && [ "$(wc -l < "$HUNG.all")" -ge $HUNG_ENOUGH ] && gave_up
+    enough_hung && gave_up
     return 0
 }
 # A broken copy is caught by what it does wrong.  One that was stopped at a time
@@ -437,7 +445,10 @@ untested() {        # WHAT DIR [ITS_OUTPUT]: says so, and is true, if the copy i
 
 # After a few, whatever hangs is likely to hang every test after it: the run
 # ends there.  (In a subshell only that ends, and then the run at the end of
-# the section.)
+# the section.)  Not with JP10_GO_ON=1, as in make sanitize, where a program may
+# only be slow: each one that is stopped is a failure, and every section runs.
+stopped_programs() { if [ -s "$HUNG.all" ]; then wc -l < "$HUNG.all"; else echo 0; fi; }
+enough_hung() { [ "$JP10_GO_ON" != 1 ] && [ "$(stopped_programs)" -ge $HUNG_ENOUGH ]; }
 gave_up() {
     section_remember failed "$section_now"
     echo
@@ -4063,7 +4074,7 @@ tac_files=""
 for f in *.md docs/*.md src/*.c src/*.h lib/*.j10 tests/*.j10 tests/*/*.j10 tests/*/*/*.j10 \
          tests/*.expected tests/*/*.expected tests/tools/*.c tests/run_tests.sh Makefile \
          editor/lite-xl/*.lua editor/lite-xl/jp10/*.lua tests/editor/*.lua; do
-    case "$f" in tests/out/*) continue ;; esac     # made by the tests, not the project
+    case "$f" in tests/out/*|later.md|surprise.md) continue ;; esac   # made by the tests, or Ted's own: not the project's
     [ -f "$f" ] && tac_files="$tac_files $f"
 done
 enough tac-files $(echo $tac_files | wc -w) "the files tac is compared on"
@@ -8115,9 +8126,14 @@ fi
 
 echo
 echo "$pass passed, $fail failed, $skipped skipped"
+if [ "$(stopped_programs)" -gt 0 ]; then
+    echo
+    echo "Stopped at the time limit, each in a failure above: $(stopped_programs)"
+    cat "$HUNG.all"
+fi
 if [ -n "$section_new" ]; then
     echo
-    echo "tests/checks.count has fewer checks than were run: raise these lines"
+    echo "tests/checks.count has fewer checks than were run, or files than there are: raise these lines"
     echo "(the $(q first second) number):$section_new"
 fi
 echo

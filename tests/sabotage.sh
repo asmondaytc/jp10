@@ -65,9 +65,14 @@ LIST
     echo "3 gdb silent"             # a gdb that prints nothing
     echo "6 one-check hangs"        # one jp10 that never ends, and then all
     echo "6 every-check hangs"
+    echo "6 four-checks go-on"      # four that never end, with JP10_GO_ON=1: the next section still runs
+    echo "7 subshell hangs"         # one that never ends, in a subshell, whose failures are not counted
     echo "13 tools/nochld only-starts" # the program is started, but CHLD is not ignored
     echo "13 seed other-lack"       # with jp10-seed a check is said to be missing that is not on its list
+    echo "13 sanitize no-folder"    # make sanitize, where no folder is made for the scripts that set the limit
     echo "13 seed one-less"         # or one is not run, and nothing is said
+    echo "13 broken-copy fewer"     # one broken copy of the translator less, of all there are
+    echo "12 broken-copies fewer"   # and one less than checks.count has, where they are tried
     echo "12 copy missing"          # a file every broken copy's checks read
     for n in 1 21 22; do
         echo "$n junk-build fails"  # the program of the build before is there
@@ -85,6 +90,7 @@ one_case() {    # N SECTION WHAT HOW
     make jp10 > /dev/null 2>&1
     jp10=./jp10
     by= unmade=             # words the failure must have; why the fault could not be made
+    sections=$2 stops=      # with STOPS: so many are reported, and every section ran
     case "$3 $4" in
         "gdb silent")
             mkdir bin
@@ -93,6 +99,11 @@ one_case() {    # N SECTION WHAT HOW
             PATH=$d/bin:$PATH ;;
         "copy missing")
             rm tests/items.j10 ;;
+        "broken-copy fewer")
+            by="the broken copies that can be made: "
+            rm "$(ls tests/mutants/*.mut | head -1)" ;;
+        "broken-copies fewer")      # (one of the two that are left below)
+            by="the broken copies: 1, and tests/checks.count has 2" ;;
         "junk-build fails")
             printf '#!/bin/sh\n# %s/lib/syscalls.j10\n[ "$JP10_TEST_BUILD" = 1 ] && [ "$1" = build ] && exit 1\nexec %s/jp10 "$@"\n' "$d" "$d" > jp10-junk
             chmod +x jp10-junk
@@ -111,10 +122,30 @@ one_case() {    # N SECTION WHAT HOW
             chmod +x jp10-hangs
             jp10=./jp10-hangs
             export JP10_TIME_LIMIT=5 ;;
+        "four-checks go-on"|"subshell hangs")   # stopped after 20 s here: some checks of section 6 take over 5
+            if [ "$3" = four-checks ]; then
+                sections="6 7" stops=4
+                grep -q 'JP10_GO_ON=1 .*sh tests/run_tests.sh$' Makefile || unmade="make sanitize does not set JP10_GO_ON=1"
+            else
+                stops=1 by="every program in its subshells ended"
+                sed -i 's|^section_7() {$|&\n($JP10 check hang.j10; bad "one in a subshell")|' tests/run_tests.sh
+                grep -q '^(\$JP10 check hang.j10; ' tests/run_tests.sh || unmade="tests/run_tests.sh has no section_7"
+            fi
+            set -- "$@" $(ls tests/errors/*.j10 | head -4)
+            printf '#!/bin/sh\n# %s/lib/syscalls.j10\ncase "$1 $2" in "check hang.j10"|"check %s"|"check %s"|"check %s"|"check %s") while :; do :; done ;; esac\nexec %s/jp10 "$@"\n' \
+                "$d" "$5" "$6" "$7" "$8" "$d" > jp10-hangs
+            chmod +x jp10-hangs
+            jp10=./jp10-hangs
+            export JP10_TIME_LIMIT=20 JP10_GO_ON=1 ;;
         "seed other-lack")
             jp10=./jp10-seed by="not on the list of those that jp10-seed cannot run"
             sed -i 's/echo "none jp10 time with CHLD ignored"/echo "none jp10 users with CHLD ignored"/' tests/build-files.sh
             grep -q 'echo "none jp10 users with CHLD ignored"' tests/build-files.sh || unmade="tests/build-files.sh has no such line" ;;
+        "sanitize no-folder")   # (the name is what run_tests.sh goes by; one with sanitizers takes minutes)
+            cp jp10-seed jp10-sanitize
+            jp10=./jp10-sanitize by="and 2 GB for each translator"
+            [ "$(grep -c '^mkdir -p "$OUT/bin"' tests/run_tests.sh)" = 1 ] || unmade="tests/run_tests.sh has not one line that makes tests/out/bin"
+            sed -i '/^mkdir -p "$OUT\/bin"/d' tests/run_tests.sh ;;
         "seed one-less")
             jp10=./jp10-seed by="section 13 ran all of its checks"
             [ "$(grep -c '^unheard 0 users ' tests/build-files.sh)" = 1 ] || unmade="tests/build-files.sh has not one line for users"
@@ -128,14 +159,18 @@ one_case() {    # N SECTION WHAT HOW
     if [ "$2" = 12 ]; then      # two broken copies are enough
         ls tests/mutants/*.mut | sed '1,2d' | xargs rm -f
         sed -i 's/^broken-copies .*/broken-copies 2 2/' tests/checks.count
+        [ "$3" != broken-copies ] || rm "$(ls tests/mutants/*.mut | head -1)"
     fi
-    JP10=$jp10 JP10_QUICK=1 JP10_JOBS=1 JP10_SECTIONS=$2 sh tests/run_tests.sh > log 2>&1
+    JP10=$jp10 JP10_QUICK=1 JP10_JOBS=1 JP10_SECTIONS=$sections sh tests/run_tests.sh > log 2>&1
     status=$?
     n=$(grep -ac '^FAIL  ' log)
     if [ -n "$unmade" ]; then
         echo "NOT NOTICED  section $2, $3 $4: the fault was not made: $unmade"
     elif [ -n "$by" ] && ! grep -aA3 '^FAIL  ' log | grep -q "$by"; then
         echo "NOT NOTICED  section $2, $3 $4: no failure says \"$by\"; $n FAIL, first: $(grep -am1 '^FAIL  ' log | cut -c7-110)"
+    elif [ -n "$stops" ] && ! { grep -aqx "Stopped at the time limit, each in a failure above: $stops" log \
+            && grep -aqxF "Only these sections ran (JP10_SECTIONS): $sections" log; }; then
+        echo "NOT NOTICED  section $2, $3 $4: not $stops stopped and sections $sections run: $(grep -a -A6 -e ' passed, ' log | tr '\n' ' ')"
     elif [ "$n" -gt 0 ] && [ $status != 0 ]; then
         echo "noticed      section $2, $3 $4: $n FAIL, first: $(grep -am1 '^FAIL  ' log | cut -c7-110)"
     elif grep -aq '^skip  ' log; then      # what uses it may not have run
@@ -161,7 +196,7 @@ while [ $j -le "$JOBS" ]; do
         while read -r section what how; do
             k=$((k + 1))
             mkdir "$WORK/$k.taken" 2> /dev/null || continue
-            one_case $k "$section" "$what" "$how" < /dev/null
+            (one_case $k "$section" "$what" "$how" < /dev/null)     # (what one exports is not there in the next)
             cat "$WORK/$k.said"
         done < "$WORK/list"
     ) &

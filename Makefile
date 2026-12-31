@@ -182,10 +182,11 @@ install: $(SOURCES) src/jp10.h src/learn.h $(SELF)
 
 # A copy of jp10-seed built with the address and undefined-behaviour
 # sanitizers, and every test run with it.  Leak reports are turned off:
-# jp10 runs once and exits, so it never frees its memory on purpose.
+# jp10 runs once and exits, so it never frees its memory on purpose.  Every section
+# runs, also after failures and after programs that were stopped (JP10_GO_ON=1).
 jp10-sanitize: $(SOURCES) src/jp10.h .jp10-folder
 	$(CC) $(CFLAGS) -O0 -fsanitize=address,undefined -fno-sanitize-recover=all \
 	    -DJP10_SYSCALLS='"$(SYSCALLS)"' -o $@ $(SOURCES)
 
 sanitize: jp10-sanitize $(TOOLS)
-	ASAN_OPTIONS=detect_leaks=0 JP10=./jp10-sanitize JP10_SEED=./jp10-sanitize sh tests/run_tests.sh
+	ASAN_OPTIONS=detect_leaks=0 JP10_GO_ON=1 JP10=./jp10-sanitize JP10_SEED=./jp10-sanitize sh tests/run_tests.sh
