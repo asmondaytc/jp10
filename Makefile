@@ -64,7 +64,7 @@ TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
         tests/tools/ptyrun tests/tools/heapagree tests/tools/decagree \
         tests/tools/statsc tests/tools/cagree tests/tools/xwdpng \
         tests/tools/hdrcheck tests/tools/words tests/tools/jumpagree tests/tools/globagree tests/tools/sortagree \
-        tests/tools/strbufagree tests/tools/hashagree tests/tools/wideagree tests/tools/bitopsagree tests/tools/proctell tests/tools/noreap tests/tools/bothwait tests/tools/argmix \
+        tests/tools/strbufagree tests/tools/hashagree tests/tools/wideagree tests/tools/bitopsagree tests/tools/proctell tests/tools/noreap tests/tools/nochld tests/tools/bothwait tests/tools/argmix \
         tests/tools/dupesfolder tests/tools/learnagree tests/tools/cgen \
         tests/tools/wallcheck tests/tools/wallsee tests/tools/timelimit \
         tests/tools/mdagree tests/tools/mdref tests/tools/mdplaces \
@@ -80,6 +80,9 @@ tests/tools/%: tests/tools/%.c
 # learnagree holds the lessons' C
 tests/tools/learnagree: tests/tools/learnagree.c learn/*.c tests/learn/*.c
 	$(CC) -std=c99 -Wall -Wextra -O1 $(FORTIFY) -o $@ $< -lm
+
+tests/tools/nochld: tests/tools/nochld.j10 jp10-seed
+	./jp10-seed build $<
 
 test: jp10 jp10-seed $(TOOLS)
 	sh tests/run_tests.sh

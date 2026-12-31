@@ -11,6 +11,8 @@ callback_zero_forgotten c
 carry_xchg arguments
 check_changes_flags checks
 check_index_plus_forgotten checks
+chld_heard_too_late files
+chld_stays_ignored files
 dec_equal_ignores_nan decimals
 dec_sign_takes_a_digit decimals
 div_answers_swapped runs

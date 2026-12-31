@@ -1,0 +1,45 @@
+# nochld.j10 - starts a program with CHLD ignored, as a careless parent may.
+#
+#   nochld PROGRAM [ARGUMENTS]
+#
+# PROGRAM is a path.  Linux keeps an ignored signal ignored across execve, and tells a
+# program that ignores CHLD nothing of how its children ended.  Its status is the
+# program's, or 125 when there is none to start.
+program nochld
+
+const   CHLD    = 17
+        IGNORE  = 1
+
+struct  Action {                       # what rt_sigaction reads
+            handler  : u64
+            flags    : u64
+            restorer : u64
+            mask     : u64
+        }
+data    action : Action = { handler = IGNORE }
+
+functions
+    start(rdi argc: i64, rsi argv: *reads *u8)
+
+code
+function start {
+    regs  rbx count   : i64
+          r12 words   : *reads *u8
+          rax result  : i32
+          rsi new     : reads *Action
+          rdi path    : reads *u8
+          rsi given   : *reads *u8
+          rdx around  : *reads *u8     # the environment, after the arguments and their 0
+
+    mov argc, count
+    mov argv, words
+    if count < 2 { call exit(125) }
+    lea action, new
+    mov ask rt_sigaction(CHLD, new as reads *u8, 0, 8), result
+    if result < 0 { call exit(125) }
+    lea words[count + 1], around
+    lea words[1], given
+    mov words[1], path
+    mov ask execve(path, given, around), _
+    call exit(125)
+}

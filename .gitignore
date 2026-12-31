@@ -117,6 +117,7 @@
 /tests/process/processdrive
 /tests/process/withc
 /tests/tools/proctell
+/tests/tools/nochld
 /tests/tools/noreap
 /tests/tools/bothwait
 /tests/hash/hashcheck

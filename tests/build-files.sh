@@ -14,6 +14,7 @@
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 case $1 in /*) JP10=$1 ;; *) JP10=$PWD/$1 ;; esac
 NOREAP=$(cd "$(dirname "$0")/tools" && pwd)/noreap
+NOCHLD=${NOREAP%/*}/nochld
 D=$2
 chmod -R u+rwx "$D" 2> /dev/null
 rm -rf "$D"
@@ -343,6 +344,79 @@ if command -v strace > /dev/null 2>&1; then
 else
     echo "skip strace jp10 learn, header, users and build that Linux refuses a process"
 fi
+
+# Whoever starts jp10 may ignore CHLD, and then so does jp10, until it says otherwise:
+# Linux would not tell how a tool ended.
+# unheard STATUS COMMAND...: with CHLD ignored the command does what it does without
+unheard() {
+    want=$1
+    shift
+    "$@" > "$D/said" 2>&1
+    first=$?
+    "$NOCHLD" "$@" > "$D/said.unheard" 2>&1
+    status=$?
+    if [ "$first $status" = "$want $want" ] && cmp -s "$D/said" "$D/said.unheard" && [ -z "$(ls -A "$D/tmp")" ]; then
+        pass "jp10 $2 with CHLD ignored does what it does without"
+    else
+        fail "jp10 $2 with CHLD ignored does what it does without" "status $status, without $first, wanted $want" "$(head -3 "$D/said.unheard")"
+        rm -rf "$D"/tmp/jp10-*
+    fi
+}
+# (the bit of signal 17 in the ones that are ignored)
+ignored=$("$NOCHLD" "$(command -v sed)" -n 's/^SigIgn:.*\(.\)....$/\1/p' /proc/self/status)
+case $ignored in
+    1|3|5|7|9|b|d|f) ;;
+    *) fail "tests/tools/nochld starts a program with CHLD ignored" "SigIgn: $ignored" ;;
+esac
+mkdir "$D/heard"
+cp "$D/plain.j10" "$D/withc.j10" "$D/heard/"
+unheard 0 "$JP10" build "$D/heard/plain.j10"
+unheard 3 "$JP10" run "$D/heard/withc.j10"
+unheard 0 "$JP10" header ctypes ctype.h
+unheard 0 "$JP10" users --check printf "$D/heard"
+[ -z "$learns" ] || unheard 0 "$JP10" learn "$D/part/one.c"
+# (jp10-seed has no time; the times are other ones in each run)
+if "$JP10" 2>&1 | grep -q '^ *jp10 time FILE'; then
+    "$NOCHLD" "$JP10" time "$D/heard/plain.j10" > "$D/said" 2>&1
+    status=$?
+    if [ $status = 3 ] && grep -q '^plain ran for .* seconds' "$D/said" && ! grep -q error "$D/said"; then
+        pass "jp10 time with CHLD ignored builds and measures the program"
+    else
+        fail "jp10 time with CHLD ignored builds and measures the program" "status $status" "$(head -3 "$D/said")"
+    fi
+fi
+rm -rf "$D/heard" "$D/said.unheard"
+# jp10 upgrade checks the new text in a process of its own, and when that fails the file
+# stays as it is.  Here it fails: the library is a link to standard error, where jp10
+# finds other.text, and that process, which has /dev/null there, finds nothing.
+write_old() {
+    printf 'program old\nuse other\n\nfunctions\n    start()\n\ncode\nfunction start {\n    call one()\n    call exit_group(3)\n}\n' > "$D/upgrade/old.j10"
+}
+mkdir "$D/upgrade"
+write_old
+cp "$D/upgrade/old.j10" "$D/upgrade/before"
+printf 'library other\n\nfunctions\n    public one()\n\ncode\nfunction one { }\n' > "$D/upgrade/other.text"
+ln -s /proc/self/fd/2 "$D/upgrade/other.j10"
+"$NOCHLD" "$JP10" upgrade "$D/upgrade/old.j10" > "$D/said" 2>> "$D/upgrade/other.text"
+status=$?
+if [ $status = 1 ] && cmp -s "$D/upgrade/before" "$D/upgrade/old.j10" && [ ! -s "$D/said" ] \
+   && grep -q 'would not pass the check any more' "$D/upgrade/other.text"; then
+    pass "jp10 upgrade with CHLD ignored leaves the file when its check fails"
+else
+    fail "jp10 upgrade with CHLD ignored leaves the file when its check fails" "status $status" "$(diff "$D/upgrade/before" "$D/upgrade/old.j10")" "$(cat "$D/said" "$D/upgrade/other.text")"
+fi
+rm "$D/upgrade/other.j10"
+printf 'library other\n\nfunctions\n    public one()\n\ncode\nfunction one { }\n' > "$D/upgrade/other.j10"
+write_old
+"$NOCHLD" "$JP10" upgrade "$D/upgrade/old.j10" > "$D/said" 2>&1
+status=$?
+if [ $status = 0 ] && grep -q '^    call one()$' "$D/upgrade/old.j10" && grep -q '^    ask exit_group(3)$' "$D/upgrade/old.j10" \
+   && grep -q '1 call is ask now' "$D/said"; then
+    pass "jp10 upgrade with CHLD ignored changes the file when its check passes"
+else
+    fail "jp10 upgrade with CHLD ignored changes the file when its check passes" "status $status" "$(cat "$D/said" "$D/upgrade/old.j10")"
+fi
+rm -rf "$D/upgrade"
 
 # taken WHAT: plain is a file jp10 did not make
 taken() {

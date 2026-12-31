@@ -1048,6 +1048,7 @@ int main(int argc, char **argv)
 
     int first_arg;      /* run: where the program's own arguments start */
 
+    hear_of_children();                 /* before any process is started */
     watch_output();
 
     /* What a new version may change: the promise, in chapter 11. */

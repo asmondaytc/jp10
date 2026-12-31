@@ -355,6 +355,13 @@ void hold_stop_signals(int hold)
     sigprocmask(hold ? SIG_BLOCK : SIG_UNBLOCK, &set, NULL);
 }
 
+/* Whoever started jp10 may ignore CHLD, and jp10 is born so too.  Linux then
+ * does not say how a process ended that jp10 started. */
+void hear_of_children(void)
+{
+    signal(SIGCHLD, SIG_DFL);
+}
+
 int run_stoppable(const char *cmd)
 {
     int status = 0;

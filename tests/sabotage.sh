@@ -42,7 +42,7 @@ cases() {
 10 tools/contract
 11 tools/argorder tools/argmix tools/jumpagree
 12 tools/mutate tools/words
-13 build-files.sh tools/noreap tools/mutate broken-fit.sh
+13 build-files.sh tools/noreap tools/nochld tools/mutate broken-fit.sh
 16 tools/printagree tools/stragree
 18 tools/doccheck tools/fontpaint tools/xside.c jpterm/typed.sh
 19 tools/regsagree tools/pathcheck
@@ -65,6 +65,7 @@ LIST
     echo "3 gdb silent"             # a gdb that prints nothing
     echo "6 one-check hangs"        # one jp10 that never ends, and then all
     echo "6 every-check hangs"
+    echo "13 tools/nochld only-starts" # the program is started, but CHLD is not ignored
     echo "12 copy missing"          # a file every broken copy's checks read
     for n in 1 21 22; do
         echo "$n junk-build fails"  # the program of the build before is there
@@ -108,6 +109,9 @@ one_case() {    # N SECTION WHAT HOW
             chmod +x jp10-hangs
             jp10=./jp10-hangs
             export JP10_TIME_LIMIT=5 ;;
+        *" only-starts")
+            by="starts a program with CHLD ignored"
+            rm -f "tests/$3"; printf '#!/bin/sh\nexec "$@"\n' > "tests/$3"; chmod +x "tests/$3" ;;
         *" fails")  rm -f "tests/$3"; printf '#!/bin/sh\necho poisoned >&2\nexit 1\n' > "tests/$3"; chmod +x "tests/$3" ;;
         *" silent") rm -f "tests/$3"; printf '#!/bin/sh\nexit 0\n' > "tests/$3"; chmod +x "tests/$3" ;;
     esac

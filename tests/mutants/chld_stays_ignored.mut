@@ -1,0 +1,12 @@
+# jp10 leaves CHLD ignored when whoever started it did.
+file common.c
+old
+void hear_of_children(void)
+{
+    signal(SIGCHLD, SIG_DFL);
+}
+new
+void hear_of_children(void)
+{
+}
+end

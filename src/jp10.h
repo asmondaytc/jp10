@@ -69,6 +69,9 @@ char *folder_of(const char *path);
 /* A path as messages show it: relative to the folder jp10 runs in. */
 const char *shown_path(const char *path);
 
+/* From here on Linux tells how each process ended that jp10 started. */
+void hear_of_children(void);
+
 /* Run a shell command; its exit status, 128 and more if a signal ended it,
  * or -1 if it did not run.  It is a process group of its own, which
  * stop_running, for a signal handler, stops, and waits for all of. */

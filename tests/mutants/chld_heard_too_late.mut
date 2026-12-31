@@ -1,0 +1,21 @@
+# jp10 sets CHLD back only after the first process it started has ended.
+file common.c
+old
+void hear_of_children(void)
+{
+    signal(SIGCHLD, SIG_DFL);
+}
+new
+void hear_of_children(void)
+{
+}
+
+static pid_t late(pid_t pid, int *status, int how)
+{
+    pid_t ended = waitpid(pid, status, how);
+
+    signal(SIGCHLD, SIG_DFL);
+    return ended;
+}
+#define waitpid late
+end
