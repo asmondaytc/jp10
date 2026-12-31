@@ -79,7 +79,7 @@ Ctrl+C and Ctrl+V go to the program, as in every terminal. A line that is too lo
 
 **What it does not do:**
 
-- Tell a program about the mouse. Claude Code and Grok's CLI draw on the other screen and ask for the wheel. A program that asks for it gets nothing from the wheel here. Both can be told to stay on the main screen.
+- Tell a program about the mouse. A program that asks for it gets nothing from the wheel here, nor from a click. For Claude Code and Grok's CLI, see [Agent CLIs in jpterm](#agent-clis-in-jpterm).
 - Dead keys, the Compose key, and typing Chinese, Japanese or Korean. AltGr works.
 - Characters the font has not: they are an empty box, two columns wide for wide ones. It has Latin, Greek, Cyrillic, arrows, math, box drawing, blocks and braille, in one size, 9 by 18 pixels. Combining accents are dropped.
 - Shift on the number pad with Num Lock on: it gives the digits, as without Shift. xterm does what the system's keyboard data says, and before `xkeyboard-config` 2.48 (Ubuntu 24.04 has 2.41) that is Home, Up and the like.
@@ -95,6 +95,22 @@ Ctrl+C and Ctrl+V go to the program, as in every terminal. A line that is too lo
 - Another width of the window takes 0.5 ms or less, or 9 to 11 ms when you are scrolled back to the oldest of 32 MB.
 - It uses about 320 KB of memory before anything has scrolled, and at most 32 MB more when the lines above the screen are full.
 - With nothing to do it does not wake at all.
+
+### Agent CLIs in jpterm
+
+Two things about `jpterm` are so by design, and an agent's program that runs in a terminal meets both:
+
+- **It keeps only lines that go off the top of the main screen.** A program that uses the other screen, or draws its whole screen again each time, leaves nothing above it.
+- **It passes no mouse.** Such a program cannot scroll its own view by the wheel either.
+
+Started as they are, Claude Code and Grok's CLI both use the other screen. Each can be told to write its lines one after another. Then the whole conversation is above the screen, for the wheel and Shift+Page Up, as far as the memory for lines goes (`--back`).
+
+| Program | Start it with | In fish, for good |
+| --- | --- | --- |
+| Claude Code | `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 claude` | `set -Ux CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN 1` |
+| Grok's CLI | `grok --minimal` | `alias --save grok 'command grok --minimal'` |
+
+Grok's `--no-alt-screen` is not enough: it leaves the other screen, but still draws everything again. This was tried with Claude Code 2.1.358 and Grok 1.0.122.
 
 ## 3. A window: typed
 
