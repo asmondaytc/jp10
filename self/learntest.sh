@@ -196,6 +196,8 @@ says 1 "usage: jp10 learn FILE.c [NAME] [-- OPTIONS]" count.c a b -- -DX
 says 1 "count.txt is not a C file" count.txt
 says 1 ".c is not a C file" .c
 says 1 "cannot open none.c" none.c
+mkdir folder.c
+says 1 "cannot open folder.c" folder.c
 says 1 "a ' in the file name" "it's.c"
 says 1 "a ' in the gcc option -DX='a'" count.c -- -std=c99 "-DX='a'"
 says 1 "1count is not a JP10 name" 1count.c
