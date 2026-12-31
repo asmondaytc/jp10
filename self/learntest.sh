@@ -591,6 +591,10 @@ typedef struct Item { long price; long count; } Item;
 typedef struct readsome { long price; long count; } readsome;
 #define AI(NAME, TEXT) __attribute__((naked)) long NAME(Item *it, long n, long m) { __asm__(TEXT); }
 long odd_name(struct readsome *r, long n) { return r[n].count; }
+AI(f_places_on, "mov 24(%rdi,%rsi,8), %rax; ret")
+long places_on(long *p, long n) { return p[n + 3]; }
+AI(flags_fall, "cmp %rdx, %rsi; jge 1f; add %rdx, %rsi; mov %rsi, %rax; ret; 1: je 2f; mov $3, %eax; ret; 2: mov $4, %eax; ret")
+AI(flags_jump, "cmp %rdx, %rsi; jge 1f; je 2f; add %rdx, %rsi; mov %rsi, %rax; ret; 1: jne 2f; mov $3, %eax; ret; 2: mov $4, %eax; ret")
 AI(f_addr, "mov %rsi, %rax; shl $4, %rax; add %rdi, %rax; mov (%rax), %rax; ret")
 AI(f_addr_named, "mov %rsi, %rdx; shl $4, %rdx; add %rdi, %rdx; mov 8(%rdx), %rax; ret")
 AI(f_wrong_size, "mov %rsi, %rax; shl $5, %rax; add %rdi, %rax; mov (%rax), %rax; ret")
@@ -1430,6 +1434,7 @@ cat > "$t/odd.code" << 'END'
  20e:	mov    $0x7fff,%ax
  20f:	mov    -99999999999999999999(%rdi),%rax
  210:	mov    99999999999999999999(%rdi),%rax
+ 210:	mov    0x123456789(%rdi),%rax
  211:	mov    012(%rdi,%rcx,4),%rax
  212:	mov    0x10,%eax
  213:	mov    0x10x,%eax
@@ -1550,6 +1555,7 @@ odd data << 'END'
 Contents  of section	.rodata.more:
  0000 6e20697320 2564 25640a00 11223344 55667788  n is %d.........
  0020 0a0b0c0d 0
+ 0030 0A1B2C3D 4E5F
  001e zz
  0008
 Contents of section .data:

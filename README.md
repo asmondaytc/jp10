@@ -160,7 +160,7 @@ What it has that 1.0.1 has not:
   address of a list of `reads` pointers as a pointer without the inner
   `reads`.
 
-**`jp10 learn`** (in 2.0 it is `jp10-seed learn`). `jp10 learn FILE.c [NAME] [-- OPTIONS]` shows each
+**`jp10 learn`** (from 2.1; in 2.0 it is `jp10-seed learn`). `jp10 learn FILE.c [NAME] [-- OPTIONS]` shows each
 function of a C file as gcc compiled it (`-Og`), in JP10, with the C
 beside it: for reading, not a C compiler. It writes whole numbers,
 decimals, pointers, text, structs and arrays of them, `if`, loops,

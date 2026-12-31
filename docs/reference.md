@@ -1056,12 +1056,18 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 upgrade FILE` | Writes `ask` for the system calls in FILE, a program or a library, and the `asks` lines that are then needed (below) |
 | `jp10 asks [--check] FILE` | All a program may ask the kernel for (below). FILE may be a library |
 | `jp10 instructions` | What JP10 knows of its words, for programs to read (below) |
-| `jp10 learn FILE.c [NAME] [-- OPTIONS]` | Each C function as gcc compiled it, in JP10, with its C beside it: for reading. OPTIONS go to gcc. See [learn.md](learn.md). In 2.0.2 it is `jp10-seed learn` |
+| `jp10 learn FILE.c [NAME] [-- OPTIONS]` | Each C function as gcc compiled it, in JP10, with its C beside it: for reading. OPTIONS go to gcc. See [learn.md](learn.md), and below. In 2.0.2 it is `jp10-seed learn` |
 | `jp10 --version` | Prints the version: `JP10 2.0.2` in the newest release, `JP10 2.1-dev` in a build of `main` |
 
 `--check` also works with `run`, `time`, `asm` and `asks`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift and rotate counts, and division, and it puts the heap in guard mode.
 
 **When what it prints cannot be written,** as on a full disk, every command says `cannot write to standard output` and ends with 1, and so does one whose warnings are lost. A file that `jp10 upgrade` has changed by then stays changed, and it says that too. When standard input, output or error is closed, `/dev/null` takes its place, the wrong way round: reading and writing still fail, also in the program of `jp10 run`, and no file opened later gets the number.
+
+**Learn.** `jp10 learn` checks what it wrote, as `jp10 check` does, and refuses a function that has a mistake. With `JP10_LEARN_DEBUG` set in the environment, to any value, it also shows on standard error what it gave to that check, each time it checks. `jp10-seed learn` reads the same variable. No other command does.
+
+```text
+$ JP10_LEARN_DEBUG=1 jp10 learn count.c > count.j10
+```
 
 **Time.** `jp10 time FILE ARGS...` builds the program, runs it, and shows which lines the processor worked on. It is in the JP10 that is written in JP10 (`self/check.j10`); `jp10-seed`, the translator in C, does not have it.
 

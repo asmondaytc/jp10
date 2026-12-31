@@ -1,8 +1,8 @@
 # jp10 learn, in JP10
 
-A design paper for 2.1, of December 29, 2026. Approved, for 2.1, by Ted that day; the last section has what he decided. Steps 1 to 3 of "The order" are written: the repairs in the C, which are in 2.0.1; `self/learnread.j10`, what gcc and objdump say; and the first half of `self/learn.j10`, the table, the blocks and the values. The rest is not begun.
+A design paper for 2.1, of December 29, 2026. Approved, for 2.1, by Ted that day; the last section has what he decided. All of it is written: `jp10` on `main` has learn, and it comes out with 2.1. The repairs in the C are in 2.0.1.
 
-Decided already: `jp10 learn` moves from the C translator, `src/learn.c` and `src/learn_read.c`, into `self/check`. It uses the instruction table, `self/instr.j10`. The seven known faults are repaired with it. Until then `jp10 learn` says that it comes in 2.1, and `jp10-seed learn` does the work.
+Decided already: `jp10 learn` moves from the C translator, `src/learn.c` and `src/learn_read.c`, into `self/check`. It uses the instruction table, `self/instr.j10`. The seven known faults are repaired with it. In 2.0 `jp10 learn` says that it comes in 2.1, and `jp10-seed learn` does the work.
 
 What this paper says of the faults was tried on this computer, with gcc 16.2 and objdump 2.47.50. The repairs were first made in a throwaway copy of the C, and the numbers in "The seven faults" are from there. "Found while repairing it" has what came after.
 

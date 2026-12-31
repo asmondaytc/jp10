@@ -25,8 +25,8 @@ stop() {
 }
 
 # What is built goes by the files alone.  These would change it, or what is left over:
-# the three that jp10 reads, and those of ld.  self/ytest.sh sees to it that jp10 reads
-# no other.
+# the three that a build reads, and those of ld.  self/ytest.sh sees to it that jp10 reads
+# no other but JP10_LEARN_DEBUG, which only jp10 learn looks at.
 own_environment() {
     cleared=
     for v in JP10_TEST_BUILD JP10_SYSCALLS JP10_NO_GUARD LDEMULATION GNUTARGET LD_RUN_PATH; do
