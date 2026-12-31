@@ -1,0 +1,41 @@
+# Broken copies of section 12 whose mistake only a late check notices, and that check: it is tried first
+# for them, and then all the others, as for any copy.  It only saves time: a copy that its check does not
+# catch goes on to the rest.   NAME CHECK
+args_in_written_order ask
+build_asm_blames_jp10 files
+c_no_widening c
+c_no_widening_on_stack c
+c_seventh_decimal_on_stack c
+c_varargs_no_al c
+callback_zero_forgotten c
+carry_xchg arguments
+check_changes_flags checks
+check_index_plus_forgotten checks
+dec_equal_ignores_nan decimals
+dec_sign_takes_a_digit decimals
+div_answers_swapped runs
+div_idiv_mixed_up runs
+div_place_no_scale runs
+div_via_any_answer runs
+header_char_as_number c
+header_macros_unlisted c
+header_text_file c
+header_text_unescaped c
+header_union_double_pointer c
+idiv_rdx_not_prepared runs
+index_minus_added runs
+index_not_extended runs
+jump_pair_missing instructions
+map_labels_between_blocks map
+map_labels_in_any_block map
+map_loop_of_another map
+map_own_text_passed_over map
+map_previous_is_the_other map
+map_section_in_quotes map
+no_restore_on_break contracts
+places_cuts_off decimals
+restore_from_wrong_slot contracts
+str_copy_one_byte_too_many data
+texts_asm_not_seen libs
+texts_macro_not_seen libs
+ucomisd_writes runs
