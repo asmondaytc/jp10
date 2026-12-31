@@ -42689,7 +42689,8 @@ function check_links {
                 if y != 0 {
                     add 11, link
                     if have = 0 {
-                        mov run_stoppable("pkg-config --version > /dev/null 2>&1"), y
+                        mov run_stoppable("exec pkg-config --version > /dev/null 2>&1"), y
+                        if y < 0 { call not_started("", "pkg-config") }
                         if y != 0 {
                             call no_link(p, j)
                             call eprint("pkg-config is not installed, and this line needs it to find the C library ", link, "\n    Install pkg-config, and the development package of ", link, ".\n")
@@ -42697,21 +42698,27 @@ function check_links {
                         }
                         mov 1, have
                     }
-                    call buf_add(b, "pkg-config --exists '")
+                    call buf_add(b, "exec pkg-config --exists '")
                     call buf_add(b, link)
                     call buf_add(b, "'")
                 } else {
                     # link lib NAME: can gcc link a program with it?
-                    call buf_add(b, "printf 'int main(void) { return 0; }\\n' | gcc -x c - -o '")
+                    call buf_add(b, "exec gcc -x c - -o '")
                     call buf_add(b, work_check)
                     call buf_add(b, "' ")
                     call buf_add(b, link)
-                    call buf_add(b, " > /dev/null 2>&1")
+                    call buf_add(b, " > /dev/null 2>&1 << 'END'\nint main(void) { return 0; }\nEND\n")
                     mov begins(link, "-l"), y
                     if y != 0 { add 2, link }
                 }
                 mov b.p, cmd
                 mov run_stoppable(cmd), y
+                if y < 0 {
+                    mov p.links, arr
+                    mov begins(arr[j], "pkg-config "), y
+                    if y != 0 { call not_started("", "pkg-config") }
+                    call not_started("", "gcc")
+                }
                 if y != 0 {
                     call no_link(p, j)
                     call eprint("the C library ", link, " is not installed\n    Install its development package (usually named after it, with -dev on Debian and Ubuntu, -devel on Fedora).\n")
@@ -43207,7 +43214,7 @@ function gas_build {
         lea hold, b
         mov strbuf_init(b), y
         if y != 0 { call stop() }
-        call buf_add(b, "LC_ALL=C as --64 -o '")
+        call buf_add(b, "LC_ALL=C; export LC_ALL; exec as --64 -o '")
         call buf_add(b, work_o)
         call buf_add(b, "' '")
         call buf_add(b, work_s)
@@ -43234,9 +43241,9 @@ function gas_build {
         mov map_name(base0), sp
         call map_clear(base0, sp)
         if p0.is_c = 0 {
-            call buf_add(b, "ld --build-id=sha1 -e start -o '")
+            call buf_add(b, "exec ld --build-id=sha1 -e start -o '")
         } else {
-            call buf_add(b, "gcc -no-pie -Wl,--build-id=sha1 -o '")
+            call buf_add(b, "exec gcc -no-pie -Wl,--build-id=sha1 -o '")
         }
         call buf_add(b, base0)
         call buf_add(b, "' '")

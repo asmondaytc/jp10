@@ -232,13 +232,19 @@ functions
     public check_output(rdi base: reads *u8, rsi base_shown: reads *u8, rdx shown: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         asks    access, close, open, read
+    # Linux refused the process for a tool, so nothing can be said of the tool.  Every line
+    # for a tool begins with exec: then sh starts no process of its own, which could be
+    # refused too.  who is "jp10 users: " and the like, or "".
+    public not_started(rdi who: reads *u8, rsi tool: reads *u8)
+        returns never
     public check_tool(rdi tool: reads *u8, rsi status: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     # What follows KEY on one of the first lines of a file, or 0.
     public note_at(rdi path: reads *u8, rsi key: reads *u8, rdx line: *i64)
         returns rax rest: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
-    public library_version(rdi pkg: reads *u8)
+    # who is as in not_started.
+    public library_version(rdi pkg: reads *u8, rsi who: reads *u8)
         returns rax now: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, act
         uses    stop_set, work_check, page, alone, refused, keys, at_start, environment
@@ -1023,6 +1029,11 @@ function put_map {
     }
 }
 
+function not_started {
+    call eprint("jp10: error: ", who, tool, " could not be started\n    Linux refused to start a process. Try it again.\n")
+    call leave(1)
+}
+
 function check_tool {
     regs  rbx tool0 : reads *u8
           r12 st    : i64
@@ -1041,8 +1052,8 @@ function check_tool {
             }
             call leave(1)
         }
-        if st < 0 || st > 128 {
-            if st < 0 { mov 128, st }
+        if st < 0 { call not_started("", tool0) }
+        if st > 128 {
             sub 128, st
             call eprint("jp10: error: ", tool0, " was stopped before it was done (signal ", st, ")\n    Build the program again.\n")
             call leave(1)
@@ -1304,17 +1315,23 @@ function library_version {
           rsi op   : **u8
           rdx np   : *i64
           rax r    : i64
-    stack got  : *u8
+    stack who0 : reads *u8
+          got  : *u8
           size : i64
 
     preserve rbx, r12-r14 {
         mov pkg, pkg0
+        mov who, who0
         if pkg0 != 0 {
-            mov joined("pkg-config --modversion '", pkg0, "' > '", work_check, "' 2> /dev/null"), cmd
+            mov joined("exec pkg-config --modversion '", pkg0, "' > '", work_check, "' 2> /dev/null"), cmd
         } else {
-            mov joined("getconf GNU_LIBC_VERSION > '", work_check, "' 2> /dev/null", "", ""), cmd
+            mov joined("exec getconf GNU_LIBC_VERSION > '", work_check, "' 2> /dev/null", "", ""), cmd
         }
         mov run_stoppable(cmd), st
+        if st < 0 {
+            if pkg0 != 0 { call not_started(who0, "pkg-config") }
+            call not_started(who0, "getconf")
+        }
         mov 0, whole
         if st = 0 {
             lea got, op
@@ -1395,7 +1412,7 @@ function check_version {
         lea line, lp
         mov note_at(path0, "# Made from: ", lp), from
         if from = 0 { return }
-        mov library_version(pkg), at
+        mov library_version(pkg, ""), at
         if at = 0 { return }
         mov str_compare(at, from), order
         if order = 0 { return }

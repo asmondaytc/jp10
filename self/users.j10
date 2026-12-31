@@ -469,7 +469,7 @@ function find_files {
         mov strbuf_init(b), st
         call must(st)
         lea cmd, b
-        call put(b, "LC_ALL=C find")
+        call put(b, "LC_ALL=C; export LC_ALL; exec find")
         mov 0, i
         loop {
             cmp ndirs, i
@@ -487,10 +487,7 @@ function find_files {
         lea cmd, b
         call put(b, work_o)
         mov run_stoppable(cmd.p), st
-        if st = -1 {
-            call eprint("jp10: error: jp10 users could not run find\n    It lists the folders with find.\n")
-            call leave(1)
-        }
+        if st < 0 { call not_started("jp10 users: ", "find") }
         lea got, op
         lea size, np
         mov file_read_all(work_s, op, np), st
@@ -1054,6 +1051,8 @@ function check_one {
         mov strbuf_init(b), st
         call must(st)
         lea cmd, b
+        call put(b, "exec")
+        lea cmd, b
         call put_quoted(b, me0)
         lea cmd, b
         call put(b, " check")
@@ -1066,6 +1065,7 @@ function check_one {
         lea cmd, b
         call put(b, " 2>&1")
         mov run_stoppable(cmd.p), st
+        if st < 0 { call not_started("jp10 users: ", "jp10 check") }     # nothing checked it
         mov st, status
         lea got, op
         lea size, np

@@ -862,6 +862,25 @@ no_guard() {
     is "$what is refused: $*, by the test" 1 "$(grep INJECTED trace | grep -c '^[sfp]\|MAP_SHARED|MAP_ANONYMOUS')"
     [ -z "$(ls -d .jp10-* 2> /dev/null)" ] || is "$what is refused: $*" "no .jp10-" "it is there"
 }
+# each_refused TOOLS COMMAND...: Linux refuses the processes of the command one at a time,
+# and each time jp10 says which tool could not be started, as ./jp10-seed does.  TOOLS are
+# the names in their order.  Every line for a tool begins with exec, so sh starts none.
+each_refused() {
+    tools=$1; shift
+    at=0; names=
+    while [ $at -lt 40 ]; do
+        at=$((at + 1))
+        want=$(said_by c strace -o seed.trace -e trace=fork,vfork,clone,clone3 -e "inject=fork,vfork,clone,clone3:error=EAGAIN:when=$at" "$C" "$@")
+        # (strace counts for each process, so the first of the guardian's child is 1 too)
+        got=$(said_by j strace -f -o trace -e trace=fork -e "inject=fork:error=EAGAIN:when=$at" "$J" "$@")
+        is "process $at is refused: $*" "$want" "$got"
+        is "process $at is refused: $*, by the test" "$(grep -c INJECTED seed.trace)" "$(grep -c INJECTED trace)"
+        grep -q INJECTED trace || break
+        is "process $at is refused: $*, what is left" none "$(state good)"
+        names="$names $(sed -n 's/.*jp10: error: \(.*\) could not be started.*/\1/p' said | sed 's/^jp10 [a-z]*: //; s/ /_/g')"
+    done
+    is "the tools that could not be started: $*" "$tools" "${names# }"
+}
 part_refused() {
     has strace "what Linux refuses the guardian" || return
     (
@@ -870,7 +889,23 @@ part_refused() {
         is "there is one shared page" 1 "$(grep -c 'MAP_SHARED|MAP_ANONYMOUS' trace)"
     )
     printf 'library asks\nlink pkg-config zlib\n\nfunctions\n    public c zlibVersion() returns *u8\n' > "$t/asks.j10"
+    printf 'program one\nuse print\n\nfunctions\n    start()\n\ncode\nfunction start {\n    call print_text("one")\n    call exit(0)\n}\n' > "$t/print_text.j10"
     printf 'program uses\nuse asks\n\nfunctions\n    start()\n\ncode\nfunction start {\n    call zlibVersion()\n    call exit(0)\n}\n' > "$t/uses.j10"
+    printf 'library links\nlink pkg-config zlib\nlink lib m\n\nfunctions\n    public c zlibVersion() returns *u8\n' > "$t/links.j10"
+    sed 's/uses/linked/; s/use asks/use links/' "$t/uses.j10" > "$t/linked.j10"
+    for each in "as ld:build good.j10" "pkg-config pkg-config gcc as gcc:build linked.j10" \
+        "find find jp10_check:users --check print_text one" "HEADER:header ctypes ctype.h"; do
+        (
+            tools=${each%%:*}; what=${each#*:}      # (place has an each of its own)
+            place "each$(echo "$what" | tr -cd a-z)"
+            cp "$t/links.j10" "$t/linked.j10" .
+            mkdir one && cp "$t/print_text.j10" one/
+            [ "$tools" != HEADER ] || tools="gcc gcc gcc gcc gcc gcc its_probe gcc its_probe gcc its_probe gcc its_probe getconf"
+            # shellcheck disable=SC2086
+            each_refused "$tools" $what
+        ) &
+    done
+    wait
     for each in "the page:mmap:" "the file of signals:signalfd4:1" "the number 36:prctl:1" "the child:fork:1"; do
         n=${each%%:*}; call=${each#*:}; when=${call#*:}; call=${call%:*}
         for what in "build good.j10" "run good.j10" "build bad.j10" "build uses.j10" "header ctypes ctype.h" \

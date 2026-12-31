@@ -244,7 +244,8 @@ functions
         uses    folder
     fail()
         returns never
-    run()
+    # Runs the line in one, which starts tool; ends jp10 when Linux refuses it a process.
+    run(rdi tool: reads *u8)
         returns rax st: i64
         uses    one, page, alone, refused, at_start
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
@@ -856,7 +857,13 @@ function fail {
 }
 
 function run {
-    mov run_stoppable(one.p), st
+    regs  rbx tool0 : reads *u8
+
+    preserve rbx {
+        mov tool, tool0
+        mov run_stoppable(one.p), st
+        if st < 0 { call not_started("jp10 header: ", tool0) }
+    }
 }
 
 function read_text {
@@ -1073,9 +1080,9 @@ function find_system_dirs {
 
     preserve rbx, r12, r13 {
         call anew()
-        call say("gcc -xc -E -v /dev/null > /dev/null 2>")
+        call say("exec gcc -xc -E -v /dev/null > /dev/null 2>")
         call say_tmp("v.txt")
-        mov run(), st
+        mov run("gcc"), st
         if st != 0 {
             call anew()
             call say("gcc did not run\njp10 header asks gcc about the header.  Check that gcc is installed.")
@@ -1152,13 +1159,13 @@ function find_own_bits {
         }
         if inside = 0 { return }
         call anew()
-        call say("gcc -w ")
+        call say("exec gcc -w ")
         call say(cflags)
         call say(" -H -fsyntax-only")
         call say_tmp("h.c")
         call say(" 2>")
         call say_tmp("tree.txt")
-        mov run(), st
+        mov run("gcc"), st
         if st != 0 { return }
         mov read_tmp("tree.txt"), line
         if line = 0 { return }
@@ -1285,20 +1292,21 @@ function run_probes {
             call say("return 0;\n}\n")
             call write_tmp("probe.c")
             call anew()
-            call say("gcc -w ")
+            call say("exec gcc -w ")
             call say(cflags)
             call say(" -o")
             call say_tmp("probe")
             call say_tmp("probe.c")
             call say(" 2>")
             call say_tmp("probe.err")
-            mov run(), st
+            mov run("gcc"), st
             if st = 0 {
                 call anew()
+                call say("exec")
                 call say_tmp("probe")
                 call say(" >")
                 call say_tmp("probe.out")
-                mov run(), st
+                mov run("its probe"), st
                 if st != 0 {
                     call keep_work()
                     call anew()
@@ -4836,7 +4844,8 @@ function package {
 
     preserve rbx, r12, r13 {
         mov pkg, name
-        mov run_stoppable("pkg-config --version > /dev/null 2>&1"), st
+        mov run_stoppable("exec pkg-config --version > /dev/null 2>&1"), st
+        if st < 0 { call not_started("jp10 header: ", "pkg-config") }
         if st != 0 {
             call anew()
             call say("pkg-config is not installed\njp10 header asks it where ")
@@ -4845,12 +4854,12 @@ function package {
             call fail()
         }
         call anew()
-        call say("pkg-config --cflags '")
+        call say("exec pkg-config --cflags '")
         call say(name)
         call say("' >")
         call say_tmp("cflags.txt")
         call say(" 2> /dev/null")
-        mov run(), st
+        mov run("pkg-config"), st
         if st != 0 {
             call anew()
             call say("pkg-config does not know ")
@@ -4933,14 +4942,14 @@ function find_header {
         call say(">\n")
         call write_tmp("h.c")
         call anew()
-        call say("gcc -M ")
+        call say("exec gcc -M ")
         call say(cflags)
         call say_tmp("h.c")
         call say(" >")
         call say_tmp("h.d")
         call say(" 2>")
         call say_tmp("h.err")
-        mov run(), st
+        mov run("gcc"), st
         if st != 0 {
             call anew()
             call say("gcc cannot find ")
@@ -4990,7 +4999,7 @@ function find_functions {
 
     preserve rbx, r12 {
         call anew()
-        call say("gcc -w ")
+        call say("exec gcc -w ")
         call say(cflags)
         call say(" -aux-info")
         call say_tmp("aux.txt")
@@ -4998,7 +5007,7 @@ function find_functions {
         call say_tmp("h.c")
         call say(" 2>")
         call say_tmp("aux.err")
-        mov run(), st
+        mov run("gcc"), st
         if st != 0 {
             call anew()
             call say("gcc -aux-info failed on ")
@@ -5024,14 +5033,14 @@ function preprocess {
           rax p  : *u8
 
     call anew()
-    call say("gcc -w ")
+    call say("exec gcc -w ")
     call say(cflags)
     call say(" -E -dD")
     call say_tmp("h.c")
     call say(" >")
     call say_tmp("pp.txt")
     call say(" 2> /dev/null")
-    mov run(), st
+    mov run("gcc"), st
     if st != 0 {
         call anew()
         call say("gcc -E failed on ")
@@ -5199,7 +5208,7 @@ function header_run {
         call lay_out()
         call probe_values()
 
-        mov library_version(pkg0), p
+        mov library_version(pkg0, "jp10 header: "), p
         mov p, version
         if version = 0 { lea no_version, version }
         lea made, b
