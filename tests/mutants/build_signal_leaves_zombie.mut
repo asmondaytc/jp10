@@ -1,4 +1,4 @@
-# A signal stops the as jp10 runs, but jp10 does not wait for it: a zombie.
+# A signal stops jp10 and the as it runs, but jp10 does not wait for what as had started.
 file common.c
 old
     prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0);

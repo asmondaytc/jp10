@@ -196,6 +196,22 @@ stopped ld plain INT 2
 stopped ld plain TERM 15
 stopped gcc withc INT 2
 stopped gcc withc TERM 15
+# A tool with a child of its own that TERM does not end, as gcc has cc1: the tool ends
+# first, and then only jp10 can wait for the child, which it kills after 2 seconds.
+# (The child says when it ignores TERM; only then is jp10 stopped.)
+fake as "(trap '' TERM; echo ready > '$D/ready'; exec sleep 20) &" "echo \$! > '$D/child'" \
+    'n=0; while [ ! -s '"'$D/ready'"' ] && [ $n -lt 200 ]; do sleep 0.05; n=$((n + 1)); done' \
+    "echo \$\$ > '$D/tool'" "kill -TERM \$(cat '$D/pid')" 'exec sleep 20'
+rm -f "$D/plain" "$D/tool" "$D/left" "$D/pid" "$D/child" "$D/ready"
+"$NOREAP" "$D/left" $NOT_IGNORED sh -c 'echo $$ > "$1"; exec "$2" build "$3"' sh "$D/pid" "$JP10" "$D/plain.j10" > "$D/said" 2>&1
+status=$?
+if [ -s "$D/ready" ] && [ $status = 143 ] && why=$(gone) && [ -z "$(ls -A "$D/tmp")" ]; then
+    pass "what as started itself is waited for too, when jp10 is stopped"
+else
+    fail "what as started itself is waited for too, when jp10 is stopped" "status $status" "ready: $(cat "$D/ready" 2>&1)" "$why" "$(ls -A "$D/tmp")"
+    kill -KILL "$(cat "$D/child")" "$(cat "$D/tool")" 2> /dev/null
+    rm -rf "$D"/tmp/jp10-*
+fi
 # one that does not end when it is asked to: killed, after 2 seconds
 fake as "trap '' TERM" "echo \$\$ > '$D/tool'" "kill -TERM \$(cat '$D/pid')" 'n=0; while [ $n -lt 20 ]; do sleep 1; n=$((n + 1)); done'
 rm -f "$D/plain" "$D/tool" "$D/left" "$D/pid"

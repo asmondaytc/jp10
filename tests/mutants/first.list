@@ -3,6 +3,7 @@
 # catch goes on to the rest.   NAME CHECK
 args_in_written_order ask
 build_asm_blames_jp10 files
+build_signal_leaves_zombie files
 c_no_widening c
 c_no_widening_on_stack c
 c_seventh_decimal_on_stack c
