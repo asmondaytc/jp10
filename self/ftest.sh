@@ -9,7 +9,7 @@
 # not tested, and not caught, and so is one that a time limit stops, or the limit on
 # its processor time when its row does not say 152; and a row that says 152 is missed
 # when its copy ends in another way.  Then two that show which check failed, and a test
-# that fails with nothing broken.  Then three more that are not built, though check.j10
+# that fails, is stopped or gives no result with nothing broken.  Then three more that are not built, though check.j10
 # is.  Last,
 # the number of jobs of self/jobs.sh.
 
@@ -89,6 +89,22 @@ got="$? $(grep -A 3 '^FAIL map: ./jp10-seed and self/check differ with nothing b
 if [ "$got" != "1 3 1" ]; then
     echo "FAIL broken.sh shows what a test said that fails with nothing broken: $got"
     cat "$work/said"
+    fail=1
+fi
+# The same for one that a time limit stops, and for one whose copy cannot be made: neither
+# counts as good, though the other test beside it is, and nothing old is shown for the second.
+mkdir "$work/late" "$work/full"
+printf '#!/bin/sh\n[ "$1" != self/ltest.sh ] || exit 124\nexec /bin/sh "$@"\n' > "$work/late/sh"
+printf '#!/bin/sh\ncase "$*" in "-a "*/whole.2) exit 1 ;; esac\nexec /bin/cp "$@"\n' > "$work/full/cp"
+chmod +x "$work/late/sh" "$work/full/cp"
+PATH=$(cd "$work/late" && pwd):$PATH sh self/broken.sh run "$work/two" > "$work/said" 2>&1
+got="$? $(grep -c '^FAIL map: a time limit stopped it with nothing broken: timeout 90 sh self/ltest.sh ' "$work/said") $(grep -c '^FAIL' "$work/said")"
+echo "FAIL of an earlier run" > self/scratch/broken.said
+PATH=$(cd "$work/full" && pwd):$PATH sh self/broken.sh run "$work/two" > "$work/said2" 2>&1
+got="$got $? $(grep -A 1 '^FAIL map: it gave no result with nothing broken$' "$work/said2" | grep -c 'did not get as far as its test') $(grep -c 'FAIL' "$work/said2")"
+if [ "$got" != "1 1 1 1 1 1" ]; then
+    echo "FAIL broken.sh finds a test that is stopped or gives no result with nothing broken: $got"
+    cat "$work/said" "$work/said2"
     fail=1
 fi
 rm -f self/scratch/broken.said

@@ -2314,6 +2314,28 @@ if [ "${1:-}" = fit ]; then
     exit
 fi
 
+# whole TOP TEST FOLDER: TEST on a copy of the translator with nothing broken, in TOP/FOLDER.
+# What was wrong goes in its file verdict.  When nothing was, the copy goes, and there is
+# TOP/FOLDER.fine: a copy that dies on the way leaves none, and does not count as good.
+if [ "${1:-}" = whole ]; then
+    top=$2 test=$3 here=$2/$4
+    cp -a "$top/whole" "$here" || exit 1
+    PATH=$PWD/$top/limit:$PATH
+    agree "$here/$(program_of "$test")" "$test" "$here"
+    same=$?
+    if [ -s "$here/stopped" ]; then
+        echo "a time limit stopped it with nothing broken: timeout $(head -n 1 "$here/stopped")"
+    elif [ -s "$here/spent" ]; then
+        echo "it used up its processor time with nothing broken: $(head -n 1 "$here/spent")"
+    elif [ "$same" -ne 0 ]; then
+        echo "./jp10-seed and self/check differ with nothing broken"
+    else
+        echo fine
+    fi > "$here/verdict"
+    [ "$(cat "$here/verdict")" != fine ] || { mv "$here/verdict" "$here.fine"; rm -rf "$here"; }
+    exit 0
+fi
+
 if [ "${1:-}" = one ]; then
     top=$2
     here=$top/$3
@@ -2388,7 +2410,6 @@ status=$?
 exit "$status"
 END
 chmod +x "$top/limit/timeout"
-as_it_was=$PATH
 cat > "$top/bin/as" << 'END'
 #!/bin/sh
 for a in "$@"; do
@@ -2422,11 +2443,13 @@ if grep -qxE 'learnread|learn' "$top/tests"; then
     sh self/learntest.sh build && ./jp10-seed build "$top/whole/learnshow.j10" \
         && ./jp10-seed build "$top/whole/learnwork.j10" || exit 2
 fi
-PATH=$PWD/$top/limit:$PATH
-# with_nothing_broken WHY: says so, with what the test said from its first FAIL, and keeps all of it
+# with_nothing_broken WHY FOLDER: says so, with what the test said from its first FAIL, and keeps all of it
 with_nothing_broken() {
     echo "FAIL $test: $1"
-    cp "$top/whole/test.said" self/scratch/broken.said
+    # (what is there from an earlier run says nothing of this one)
+    rm -f self/scratch/broken.said
+    [ -f "$2/test.said" ] || { echo "    (it did not get as far as its test)"; exit 1; }
+    cp "$2/test.said" self/scratch/broken.said
     if grep -aq '^FAIL' self/scratch/broken.said; then
         sed -n '/^FAIL/,$p' self/scratch/broken.said | head -n 12
     else
@@ -2435,21 +2458,19 @@ with_nothing_broken() {
     echo "    (all that it said is in self/scratch/broken.said)"
     exit 1
 }
-for test in $(sort -u "$top/tests"); do
-    agree "$top/whole/$(program_of "$test")" "$test" "$top/whole"
-    same=$?
-    if [ -s "$top/whole/stopped" ]; then
-        with_nothing_broken "a time limit stopped it with nothing broken: timeout $(head -n 1 "$top/whole/stopped")"
-    fi
-    if [ -s "$top/whole/spent" ]; then
-        with_nothing_broken "it used up its processor time with nothing broken: $(head -n 1 "$top/whole/spent")"
-    fi
-    if [ "$same" -ne 0 ]; then
-        with_nothing_broken "./jp10-seed and self/check differ with nothing broken"
-    fi
-done
-
-PATH=$as_it_was
+# Every test agrees with nothing broken, or a difference would say nothing.  $jobs at once, each
+# on a copy of its own, as agree ends every program that is left of the copy it was given.  Those
+# with a limit on time come after that, alone.  All of them run; the first in the list that was not
+# fine is shown.
+sort -u "$top/tests" | awk '{ print $0, "whole." NR }' > "$top/tried"
+grep '^guard:\|^time ' "$top/tried" > "$top/alone"
+grep -v '^guard:\|^time ' "$top/tried" > "$top/beside"
+xargs -r -P "$jobs" -L 1 sh self/broken.sh whole "$top" < "$top/beside"
+xargs -r -L 1 sh self/broken.sh whole "$top" < "$top/alone"
+while read -r test at; do
+    [ ! -f "$top/$at.fine" ] || continue
+    with_nothing_broken "$(cat "$top/$at/verdict" 2> /dev/null || echo "it gave no result with nothing broken")" "$top/$at"
+done < "$top/tried"
 seq 1 "$n" | xargs -P "$jobs" -I{} sh self/broken.sh one "$top" {} > "$top/said"
 cat "$top/said"
 caught=$(grep -c '^caught' "$top/said")
