@@ -2710,9 +2710,9 @@ check_map() {       # JP10
 
 # what jp10 build costs (section 39): not more than 5% over what ./jp10-seed takes here
 check_costs() {     # JP10
-    for what in memory instructions; do
-        [ $what = memory ] || sh tests/costs.sh perf || continue
-        why=$(sh tests/costs.sh $what "$1" "$OUT/costs" "$JP10_SEED_ABS" 2>&1) || return 1
+    for cost in memory instructions; do
+        [ $cost = memory ] || sh tests/costs.sh perf || continue
+        why=$(sh tests/costs.sh $cost "$1" "$OUT/costs" "$JP10_SEED_ABS" 2>&1) || return 1
     done
 }
 

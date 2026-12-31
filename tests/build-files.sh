@@ -347,37 +347,51 @@ fi
 
 # Whoever starts jp10 may ignore CHLD, and then so does jp10, until it says otherwise:
 # Linux would not tell how a tool ended.
-# unheard STATUS COMMAND...: with CHLD ignored the command does what it does without
+# make test starts jp10 through a script that sets a limit, and a shell may set CHLD back
+# to its default.  So $UNHEARD is that script with nochld as the last step before jp10.
+UNHEARD=$D/unheard
+if [ "$(head -c 2 "$JP10")" = '#!' ]; then
+    direct=$(sed -n 's/^exec "\(.*\)" "\$@"$/\1/p' "$JP10")
+    sed "s|^exec |exec \"$NOCHLD\" |" "$JP10" > "$UNHEARD"
+else
+    direct=$JP10
+    printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$NOCHLD" "$JP10" > "$UNHEARD"
+fi
+# The same script with sed in jp10's place shows what jp10 gets: the bit of signal 17 in
+# the ones that are ignored.
+sed "s|\"$direct\"|\"$(command -v sed)\"|" "$UNHEARD" > "$UNHEARD.look"
+chmod +x "$UNHEARD" "$UNHEARD.look"
+ignored=$("$UNHEARD.look" -n 's/^SigIgn:.*\(.\)....$/\1/p' /proc/self/status)
+case $ignored in
+    1|3|5|7|9|b|d|f) ;;
+    *) fail "tests/tools/nochld starts a program with CHLD ignored" "SigIgn: $ignored" "$(cat "$UNHEARD.look")" ;;
+esac
+[ "$(head -c 4 "$direct" | tail -c 3)" = ELF ] || fail "nochld starts jp10 itself, and no script" "it starts: $direct"
+# unheard STATUS ARGUMENTS...: with CHLD ignored jp10 does what it does without
 unheard() {
     want=$1
     shift
-    "$@" > "$D/said" 2>&1
+    "$JP10" "$@" > "$D/said" 2>&1
     first=$?
-    "$NOCHLD" "$@" > "$D/said.unheard" 2>&1
+    "$UNHEARD" "$@" > "$D/said.unheard" 2>&1
     status=$?
     if [ "$first $status" = "$want $want" ] && cmp -s "$D/said" "$D/said.unheard" && [ -z "$(ls -A "$D/tmp")" ]; then
-        pass "jp10 $2 with CHLD ignored does what it does without"
+        pass "jp10 $1 with CHLD ignored does what it does without"
     else
-        fail "jp10 $2 with CHLD ignored does what it does without" "status $status, without $first, wanted $want" "$(head -3 "$D/said.unheard")"
+        fail "jp10 $1 with CHLD ignored does what it does without" "status $status, without $first, wanted $want" "$(head -3 "$D/said.unheard")"
         rm -rf "$D"/tmp/jp10-*
     fi
 }
-# (the bit of signal 17 in the ones that are ignored)
-ignored=$("$NOCHLD" "$(command -v sed)" -n 's/^SigIgn:.*\(.\)....$/\1/p' /proc/self/status)
-case $ignored in
-    1|3|5|7|9|b|d|f) ;;
-    *) fail "tests/tools/nochld starts a program with CHLD ignored" "SigIgn: $ignored" ;;
-esac
 mkdir "$D/heard"
 cp "$D/plain.j10" "$D/withc.j10" "$D/heard/"
-unheard 0 "$JP10" build "$D/heard/plain.j10"
-unheard 3 "$JP10" run "$D/heard/withc.j10"
-unheard 0 "$JP10" header ctypes ctype.h
-unheard 0 "$JP10" users --check printf "$D/heard"
-[ -z "$learns" ] || unheard 0 "$JP10" learn "$D/part/one.c"
+unheard 0 build "$D/heard/plain.j10"
+unheard 3 run "$D/heard/withc.j10"
+unheard 0 header ctypes ctype.h
+unheard 0 users --check printf "$D/heard"
+[ -z "$learns" ] || unheard 0 learn "$D/part/one.c"
 # (jp10-seed has no time; the times are other ones in each run)
 if "$JP10" 2>&1 | grep -q '^ *jp10 time FILE'; then
-    "$NOCHLD" "$JP10" time "$D/heard/plain.j10" > "$D/said" 2>&1
+    "$UNHEARD" time "$D/heard/plain.j10" > "$D/said" 2>&1
     status=$?
     if [ $status = 3 ] && grep -q '^plain ran for .* seconds' "$D/said" && ! grep -q error "$D/said"; then
         pass "jp10 time with CHLD ignored builds and measures the program"
@@ -397,7 +411,7 @@ write_old
 cp "$D/upgrade/old.j10" "$D/upgrade/before"
 printf 'library other\n\nfunctions\n    public one()\n\ncode\nfunction one { }\n' > "$D/upgrade/other.text"
 ln -s /proc/self/fd/2 "$D/upgrade/other.j10"
-"$NOCHLD" "$JP10" upgrade "$D/upgrade/old.j10" > "$D/said" 2>> "$D/upgrade/other.text"
+"$UNHEARD" upgrade "$D/upgrade/old.j10" > "$D/said" 2>> "$D/upgrade/other.text"
 status=$?
 if [ $status = 1 ] && cmp -s "$D/upgrade/before" "$D/upgrade/old.j10" && [ ! -s "$D/said" ] \
    && grep -q 'would not pass the check any more' "$D/upgrade/other.text"; then
@@ -408,7 +422,7 @@ fi
 rm "$D/upgrade/other.j10"
 printf 'library other\n\nfunctions\n    public one()\n\ncode\nfunction one { }\n' > "$D/upgrade/other.j10"
 write_old
-"$NOCHLD" "$JP10" upgrade "$D/upgrade/old.j10" > "$D/said" 2>&1
+"$UNHEARD" upgrade "$D/upgrade/old.j10" > "$D/said" 2>&1
 status=$?
 if [ $status = 0 ] && grep -q '^    call one()$' "$D/upgrade/old.j10" && grep -q '^    ask exit_group(3)$' "$D/upgrade/old.j10" \
    && grep -q '1 call is ask now' "$D/said"; then
