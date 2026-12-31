@@ -19,6 +19,7 @@ div_place_no_scale runs
 div_via_any_answer runs
 header_char_as_number c
 header_macros_unlisted c
+header_part_not_refused files
 header_text_file c
 header_text_unescaped c
 header_union_double_pointer c
@@ -34,8 +35,10 @@ map_previous_is_the_other map
 map_section_in_quotes map
 no_restore_on_break contracts
 places_cuts_off decimals
+process_not_refused files
 restore_from_wrong_slot contracts
 str_copy_one_byte_too_many data
 texts_asm_not_seen libs
 texts_macro_not_seen libs
 ucomisd_writes runs
+users_check_not_refused files

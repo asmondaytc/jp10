@@ -1,0 +1,7 @@
+# jp10 users --check calls a file checked when Linux refuses the process that checks it.
+file users.c
+old
+    status = run_tool("jp10 users", "jp10 check", cmd);
+new
+    status = run_stoppable(cmd);
+end

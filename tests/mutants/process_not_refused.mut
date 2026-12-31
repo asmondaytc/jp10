@@ -1,0 +1,7 @@
+# A process that Linux refuses is taken for a tool that failed.
+file common.c
+old
+    if (status == -1)
+new
+    if (status == -2)
+end

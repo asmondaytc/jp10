@@ -509,23 +509,24 @@ static void check_c_libraries(Program *prog, const char *scratch)
             cmd = xmalloc(strlen(link) + strlen(scratch) + 200);
             if (strncmp(link, "pkg-config ", 11) == 0) {
                 if (have_pkg_config < 0)
-                    have_pkg_config = run_stoppable("pkg-config --version > /dev/null 2>&1") == 0;
+                    have_pkg_config = run_tool(NULL, "pkg-config",
+                                               "exec pkg-config --version > /dev/null 2>&1") == 0;
                 if (!have_pkg_config)
                     error_at(lib->src->path, lib->link_lines[i],
                              "pkg-config is not installed, and this line needs it to find the C "
                              "library %s\nInstall pkg-config, and the development package of %s.",
                              link + 11, link + 11);
-                sprintf(cmd, "pkg-config --exists '%s'", link + 11);
-                if (run_stoppable(cmd) != 0)
+                sprintf(cmd, "exec pkg-config --exists '%s'", link + 11);
+                if (run_tool(NULL, "pkg-config", cmd) != 0)
                     error_at(lib->src->path, lib->link_lines[i],
                              "the C library %s is not installed\nInstall its development package "
                              "(usually named after it, with -dev on Debian and Ubuntu, -devel on "
                              "Fedora).", link + 11);
             } else {
                 /* link lib NAME: can gcc link a program with it? */
-                sprintf(cmd, "printf 'int main(void) { return 0; }\\n' | gcc -x c - -o '%s' %s "
-                        "> /dev/null 2>&1", scratch, link);
-                if (run_stoppable(cmd) != 0)
+                sprintf(cmd, "exec gcc -x c - -o '%s' %s > /dev/null 2>&1 << 'END'\n"
+                        "int main(void) { return 0; }\nEND\n", scratch, link);
+                if (run_tool(NULL, "gcc", cmd) != 0)
                     error_at(lib->src->path, lib->link_lines[i],
                              "the C library %s is not installed\nInstall its development package "
                              "(usually named after it, with -dev on Debian and Ubuntu, -devel on "
@@ -540,7 +541,7 @@ static void check_c_libraries(Program *prog, const char *scratch)
         from = nwords >= 2 ? made_from(lib->src->path, &from_line) : NULL;
         if (from == NULL)
             continue;
-        now = jp10_library_version(nwords == 3 ? words[2] : NULL, scratch);
+        now = jp10_library_version(NULL, nwords == 3 ? words[2] : NULL, scratch);
         if (now != NULL && strcmp(now, from) != 0)
             warning_at(lib->src->path, from_line, "this file was made from %s, and %s is installed\n"
                        "Make it again for the version installed: jp10 header --again %s",
@@ -712,9 +713,9 @@ static void check_tool_ran(const char *tool, int status)
         error_plain("%s is not installed\nInstall it: %s", tool,
                     strcmp(tool, "gcc") == 0 ? "a program that uses C is linked by it."
                                              : "it is part of binutils.");
-    if (status < 0 || status > 128)
+    if (status > 128)
         error_plain("%s was stopped before it was done (signal %d)\nBuild the program again.",
-                    tool, status < 0 ? 0 : status - 128);
+                    tool, status - 128);
 }
 
 /* Does the program, or a library of its own, have an asm block?  as or ld
@@ -847,8 +848,9 @@ static char *build(const char *path, Program **prog_out)
      * instruction came from, and -g would point gdb at the .s file.
      * LC_ALL: its messages are read below.
      */
-    sprintf(cmd, "LC_ALL=C as --64 -o '%s' '%s' 2> '%s'", o_file, s_file, work_check);
-    status = run_stoppable(cmd);
+    sprintf(cmd, "LC_ALL=C; export LC_ALL; exec as --64 -o '%s' '%s' 2> '%s'", o_file, s_file,
+            work_check);
+    status = run_tool(NULL, "as", cmd);
     {
         long size;
         char *said = read_file(work_check, &size);
@@ -863,8 +865,8 @@ static char *build(const char *path, Program **prog_out)
 
     clear_old(base, map);
     if (!low->uses_c) {
-        sprintf(cmd, "ld --build-id=sha1 -e start -o '%s' '%s'", base, o_file);
-        status = run_stoppable(cmd);
+        sprintf(cmd, "exec ld --build-id=sha1 -e start -o '%s' '%s'", base, o_file);
+        status = run_tool(NULL, "ld", cmd);
         check_tool_ran("ld", status);
         if (status != 0)
             error_plain(has_asm(low)
@@ -883,7 +885,7 @@ static char *build(const char *path, Program **prog_out)
         for (i = 0; i < low->nlinks; i++)
             size += strlen(low->links[i]) + 40;
         cmd = xrealloc(cmd, size);
-        sprintf(cmd, "gcc -no-pie -Wl,--build-id=sha1 -o '%s' '%s'", base, o_file);
+        sprintf(cmd, "exec gcc -no-pie -Wl,--build-id=sha1 -o '%s' '%s'", base, o_file);
         for (i = 0; i < low->nlinks; i++) {
             if (strncmp(low->links[i], "pkg-config ", 11) == 0) {
                 sprintf(cmd + strlen(cmd), " $(pkg-config --libs '%s')", low->links[i] + 11);
@@ -891,7 +893,7 @@ static char *build(const char *path, Program **prog_out)
                 sprintf(cmd + strlen(cmd), " '%s'", low->links[i]);
             }
         }
-        status = run_stoppable(cmd);
+        status = run_tool(NULL, "gcc", cmd);
         check_tool_ran("gcc", status);
         if (status != 0)
             error_plain("gcc could not link the program\nCheck that the C libraries the link "

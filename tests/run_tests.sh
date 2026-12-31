@@ -3128,7 +3128,7 @@ sh tests/build-files.sh "$JP10_ABS" "$OUT/build-files" > "$OUT/build-files.out" 
 while IFS= read -r line; do
     case $line in
         "pass "*) ok "build: ${line#pass }" ;;
-        "skip strace "*) skip "build: ${line#skip strace }" "strace (Debian and Ubuntu: apt install strace)" 4 ;;
+        "skip strace "*) skip "build: ${line#skip strace }" "strace (Debian and Ubuntu: apt install strace)" 8 ;;
         "skip "*) skip "build: ${line#skip 2 }" "$NEED_USER" 2 ;;
         "FAIL "*) bad "build: ${line#FAIL }" "$(sed -n '/^FAIL /,$p' "$OUT/build-files.out" | head -20)" ;;
     esac

@@ -387,6 +387,16 @@ int run_stoppable(const char *cmd)
     return WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
 }
 
+int run_tool(const char *command, const char *tool, const char *cmd)
+{
+    int status = run_stoppable(cmd);
+
+    if (status == -1)
+        error_plain("%s%s%s could not be started\nLinux refused to start a process. Try it again.",
+                    command != NULL ? command : "", command != NULL ? ": " : "", tool);
+    return status;
+}
+
 /* The command is sh, and the tool is sh's child: when sh ends first the tool
  * becomes a child of this process (not of init, which in a container may
  * never collect it), so all of the group can be waited for.  One that does

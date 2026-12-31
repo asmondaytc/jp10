@@ -17,7 +17,7 @@
  * such a line, it shows the library's Changes notes for the name beside
  * it.
  *
- * Folders are listed with find, run through sh (run_stoppable), as jp10 runs as
+ * Folders are listed with find, run through sh (run_tool), as jp10 runs as
  * and ld: jp10 itself stays standard C.
  */
 #include <errno.h>
@@ -283,7 +283,7 @@ static void find_files(Files *fs, char **folders, int nfolders, const char *tmp)
         room += 4 * strlen(folders[i]) + 4;
     room += 2 * strlen(tmp) + 20;
     cmd = xmalloc(room);
-    strcpy(cmd, "LC_ALL=C find");
+    strcpy(cmd, "LC_ALL=C; export LC_ALL; exec find");
     for (i = 0; i < nfolders; i++) {
         char *q = quoted(folders[i]);
         strcat(cmd, " ");
@@ -295,8 +295,7 @@ static void find_files(Files *fs, char **folders, int nfolders, const char *tmp)
     strcat(cmd, "/list 2> ");
     strcat(cmd, tmp);
     strcat(cmd, "/err");
-    if (run_stoppable(cmd) == -1)
-        error_plain("jp10 users could not run find\nIt lists the folders with find.");
+    run_tool("jp10 users", "find", cmd);
     sprintf(cmd, "%s/list", tmp);
     list = slurp(cmd, NULL);
     remove(cmd);
@@ -527,7 +526,7 @@ static int named_lines(const char *msg, int *lines, int max)
     return n;
 }
 
-/* jp10 check FILE, through sh (run_stoppable): its error, if any, in one block. */
+/* jp10 check FILE, through sh (run_tool): its error, if any, in one block. */
 static void check_one(const char *self, const File *f, const File *lib, const char *name,
                       const int *uses, int nuses, const char *tmp)
 {
@@ -537,8 +536,8 @@ static void check_one(const char *self, const File *f, const File *lib, const ch
     int status, i, j, named[16], nnamed, is_use = 0;
     size_t plen = strlen(f->path);
 
-    sprintf(cmd, "%s check %s > %s/out 2>&1", qs, q, tmp);
-    status = run_stoppable(cmd);
+    sprintf(cmd, "exec %s check %s > %s/out 2>&1", qs, q, tmp);
+    status = run_tool("jp10 users", "jp10 check", cmd);
     sprintf(cmd, "%s/out", tmp);
     out = slurp(cmd, NULL);
     remove(cmd);

@@ -264,9 +264,22 @@ fi
 PATH=$SYSTEM_PATH
 rm -rf "$D/fake"
 
+# refuse WHEN COMMAND...: Linux refuses the command process number WHEN, or each
+# from there on with "3+".  jp10 starts its tools in a child of its own, by fork,
+# which gcc and sh never call, and jp10-seed in itself, by the clone of the C library.
+# strace counts for each process, so WHEN is the number of the tool in both.
+refuse() {
+    when=$1
+    shift
+    if [ "$calls" = fork ]; then
+        strace -f -o "$D/trace" -e trace=fork -e inject=fork:error=EAGAIN:when=$when "$@"
+    else
+        strace -o "$D/trace" -e trace=process -e inject=fork,vfork,clone,clone3:error=EAGAIN:when=$when "$@"
+    fi
+}
 # no_process ARGUMENTS...: Linux refuses jp10 every process, so it can start no rm either
 no_process() {
-    strace -o "$D/trace" -e trace=process -e inject=fork,vfork,clone,clone3:error=EAGAIN "$JP10" "$@" > "$D/said" 2>&1
+    refuse 1+ "$JP10" "$@" > "$D/said" 2>&1
     status=$?
     left=$(ls -A "$D/tmp")
     if [ $status = 1 ] && [ -z "$left" ] && grep -q INJECTED "$D/trace"; then
@@ -277,12 +290,58 @@ no_process() {
     fi
 }
 if command -v strace > /dev/null 2>&1; then
+    strace -o "$D/trace" -e trace=fork "$JP10" build "$D/plain.j10" > /dev/null 2>&1
+    calls=clone
+    ! grep -q '^fork(' "$D/trace" || calls=fork
     [ -z "$learns" ] || what=learn no_process learn "$D/part/one.c"
     what=header no_process header ctypes ctype.h
     what="header --again" no_process header --again "$D/part/ctypes.j10"
     what=users no_process users print "$D/part"
+
+    # each_process WHAT TOOLS WORDS ARGUMENTS...: every process that jp10 starts is
+    # refused in its turn: the name of that tool and the reason, WORDS in front, and
+    # nothing left; no file written, and none called checked.  (users has printed
+    # the lines it found.)  TOOLS: their names in order, where rounds of gcc and its
+    # probe count as one.
+    each_process() {
+        what="jp10 $1, with each of its processes refused in turn, says which and why"
+        tools=$2 words=$3 named= wrong= number=1
+        shift 3
+        while [ $number -le 60 ]; do
+            refuse $number "$JP10" "$@" > "$D/said" 2> "$D/err"
+            status=$?
+            grep -q INJECTED "$D/trace" || break
+            tool=$(sed -n "1s/^jp10: error: $words\\(.*\\) could not be started\$/\\1/p" "$D/err")
+            [ $status = 1 ] && [ -n "$tool" ] && ! grep -qv "^print_i64: \|:  call print_i64(5)\$" "$D/said" && [ -z "$(ls -A "$D/tmp")" ] \
+                && [ "$(sed 1d "$D/err")" = "    Linux refused to start a process. Try it again." ] \
+                || { wrong="process $number: status $status, left: $(ls -A "$D/tmp"), $(head -3 "$D/said" "$D/err")"; break; }
+            named="$named$tool, "
+            number=$((number + 1))
+        done
+        rm -rf "$D"/tmp/jp10-*
+        named=$(echo "$named" | sed 's/\(gcc, its probe, \)\(gcc, its probe, \)*/\1/')
+        if [ -z "$wrong" ] && [ $status = 0 ] && [ "$named" = "$tools" ]; then
+            pass "$what"
+        else
+            fail "$what" "$wrong" "status $status at process $number" "named:  $named" "wanted: $tools"
+        fi
+    }
+    # a library with both kinds of link line, made from a version of its C library
+    fake pkg-config 'case $1 in --version) echo 1.8 ;; --modversion) echo 1.0 ;; --libs) echo -lm ;; esac'
+    cp "$D/part/ctypes.j10" "$D/ctypes.j10"
+    printf 'library linked\nlink lib m\nlink pkg-config fakelib\n\nfunctions\n    public c labs(number: i64) returns i64\n' > "$D/linked.j10"
+    printf 'program links\n\nuse ctypes\nuse linked\n\nfunctions\n    start()\n\ncode\nfunction start {\n    call labs(5)\n    call isalnum(65)\n    call exit(0)\n}\n' > "$D/links.j10"
+    # a file that uses the name, to be checked
+    mkdir "$D/uses"
+    printf 'program one\n\nuse print\n\nfunctions\n    start()\n\ncode\nfunction start {\n    call print_i64(5)\n    call print_end()\n    call exit(0)\n}\n' > "$D/uses/one.j10"
+    each_process "build" "as, ld, " "" build "$D/plain.j10"
+    each_process "build of a program that uses C" "getconf, gcc, pkg-config, pkg-config, as, gcc, " "" build "$D/links.j10"
+    PATH=$SYSTEM_PATH
+    each_process "header" "gcc, gcc, gcc, gcc, gcc, gcc, its probe, getconf, " "jp10 header: " header ctypes ctype.h
+    each_process "users --check" "find, find, jp10 check, " "jp10 users: " users --check print_i64 "$D/uses"
+    rm -rf "$D/fake" "$D/links" "$D/links.jplmap" "$D/uses"
 else
-    echo "skip strace jp10 learn, header and users that Linux refuses a process"
+    echo "skip strace jp10 learn, header, users and build that Linux refuses a process"
 fi
 
 # taken WHAT: plain is a file jp10 did not make

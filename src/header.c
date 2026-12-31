@@ -29,7 +29,7 @@
  * aux-info gives; if they cannot be found there, they are a1, a2 ...
  *
  * Like the rest of jp10, this is standard C.  It runs gcc and pkg-config
- * through sh (run_stoppable), as main.c runs as and ld.
+ * through sh (run_tool), as main.c runs as and ld.
  */
 #include <ctype.h>
 #include <stdarg.h>
@@ -77,20 +77,20 @@ static void write_whole(const char *path, const char *text)
  * The version of a C library as installed here, such as "zlib 1.3.1":
  * pkg-config's, for a library with a pkg-config name, or the C library's
  * own ("glibc 2.41", from getconf) for a header that has none.  NULL if
- * neither says.  SCRATCH is a file it may write and removes.
+ * neither says.  SCRATCH is a file it may write and removes; COMMAND is for run_tool.
  */
-char *jp10_library_version(const char *pkg, const char *scratch)
+char *jp10_library_version(const char *command, const char *pkg, const char *scratch)
 {
     char cmd[1200], line[200], *out;
     FILE *f;
     size_t n;
 
     if (pkg != NULL)
-        snprintf(cmd, sizeof cmd, "pkg-config --modversion '%s' > '%s' 2> /dev/null", pkg,
+        snprintf(cmd, sizeof cmd, "exec pkg-config --modversion '%s' > '%s' 2> /dev/null", pkg,
                  scratch);
     else
-        snprintf(cmd, sizeof cmd, "getconf GNU_LIBC_VERSION > '%s' 2> /dev/null", scratch);
-    if (run_stoppable(cmd) != 0) {
+        snprintf(cmd, sizeof cmd, "exec getconf GNU_LIBC_VERSION > '%s' 2> /dev/null", scratch);
+    if (run_tool(command, pkg != NULL ? "pkg-config" : "getconf", cmd) != 0) {
         remove(scratch);
         return NULL;
     }
@@ -246,8 +246,8 @@ static void find_system_dirs(void)
     char cmd[1200], *text, *line, *next;
     int on = 0;
 
-    snprintf(cmd, sizeof cmd, "gcc -xc -E -v /dev/null > /dev/null 2> '%s'", in_tmp("v.txt"));
-    if (run_stoppable(cmd) != 0)
+    snprintf(cmd, sizeof cmd, "exec gcc -xc -E -v /dev/null > /dev/null 2> '%s'", in_tmp("v.txt"));
+    if (run_tool("jp10 header", "gcc", cmd) != 0)
         error_plain("gcc did not run\njp10 header asks gcc about the header.  Check that gcc "
                     "is installed.");
     text = read_whole(in_tmp("v.txt"));
@@ -284,9 +284,9 @@ static void find_own_bits(void)
             in_system = 1;
     if (!in_system)
         return;
-    snprintf(cmd, sizeof cmd, "gcc -w %s -H -fsyntax-only '%s' 2> '%s'", cflags, in_tmp("h.c"),
+    snprintf(cmd, sizeof cmd, "exec gcc -w %s -H -fsyntax-only '%s' 2> '%s'", cflags, in_tmp("h.c"),
              in_tmp("tree.txt"));
-    if (run_stoppable(cmd) != 0)
+    if (run_tool("jp10 header", "gcc", cmd) != 0)
         return;
     text = read_whole(in_tmp("tree.txt"));
     for (line = text; line != NULL && *line; line = next) {
@@ -379,11 +379,11 @@ static char *run_probes(const char *head, List *lines, int *dropped)
         put(&src, "return 0;\n}\n");
         write_whole(in_tmp("probe.c"), src.s);
         free(src.s);
-        snprintf(cmd, sizeof cmd, "gcc -w %s -o '%s' '%s' 2> '%s'", cflags, in_tmp("probe"),
+        snprintf(cmd, sizeof cmd, "exec gcc -w %s -o '%s' '%s' 2> '%s'", cflags, in_tmp("probe"),
                  in_tmp("probe.c"), in_tmp("probe.err"));
-        if (run_stoppable(cmd) == 0) {
-            snprintf(cmd, sizeof cmd, "'%s' > '%s'", in_tmp("probe"), in_tmp("probe.out"));
-            if (run_stoppable(cmd) != 0) {
+        if (run_tool("jp10 header", "gcc", cmd) == 0) {
+            snprintf(cmd, sizeof cmd, "exec '%s' > '%s'", in_tmp("probe"), in_tmp("probe.out"));
+            if (run_tool("jp10 header", "its probe", cmd) != 0) {
                 keep_own_folder();
                 error_plain("a probe of the header did not run\nThis is a bug in jp10 header.  "
                             "The files are in %s.", tmpdir);
@@ -2063,14 +2063,15 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
     put(&left, "%s", "");
 
     /* PKG's flags and include folders */
-    if (pkg != NULL && run_stoppable("pkg-config --version > /dev/null 2>&1") != 0) {
+    if (pkg != NULL && run_tool("jp10 header", "pkg-config",
+                                "exec pkg-config --version > /dev/null 2>&1") != 0) {
         error_plain("pkg-config is not installed\njp10 header asks it where %s's headers are.  "
                     "Install pkg-config, or leave PKG out for a header gcc finds on its own.", pkg);
     }
     if (pkg != NULL) {
-        snprintf(cmd, sizeof cmd, "pkg-config --cflags '%s' > '%s' 2> /dev/null", pkg,
+        snprintf(cmd, sizeof cmd, "exec pkg-config --cflags '%s' > '%s' 2> /dev/null", pkg,
                  in_tmp("cflags.txt"));
-        if (run_stoppable(cmd) != 0) {
+        if (run_tool("jp10 header", "pkg-config", cmd) != 0) {
             error_plain("pkg-config does not know %s\nInstall its development package, or "
                         "check the name with: pkg-config --list-all", pkg);
         }
@@ -2085,9 +2086,9 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
     /* where HEADER is: the first file gcc -M names after the probe itself */
     snprintf(cmd, sizeof cmd, "#include <%s>\n", header);
     write_whole(in_tmp("h.c"), cmd);
-    snprintf(cmd, sizeof cmd, "gcc -M %s '%s' > '%s' 2> '%s'", cflags, in_tmp("h.c"),
+    snprintf(cmd, sizeof cmd, "exec gcc -M %s '%s' > '%s' 2> '%s'", cflags, in_tmp("h.c"),
              in_tmp("h.d"), in_tmp("h.err"));
-    if (run_stoppable(cmd) != 0) {
+    if (run_tool("jp10 header", "gcc", cmd) != 0) {
         error_plain("gcc cannot find %s\nGive it as you would #include it, such as SDL2/SDL.h, "
                     "and the pkg-config name if it has one.", header);
     }
@@ -2126,9 +2127,9 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
     find_own_bits();
 
     /* the functions */
-    snprintf(cmd, sizeof cmd, "gcc -w %s -aux-info '%s' -fsyntax-only '%s' 2> '%s'", cflags,
+    snprintf(cmd, sizeof cmd, "exec gcc -w %s -aux-info '%s' -fsyntax-only '%s' 2> '%s'", cflags,
              in_tmp("aux.txt"), in_tmp("h.c"), in_tmp("aux.err"));
-    if (run_stoppable(cmd) != 0) {
+    if (run_tool("jp10 header", "gcc", cmd) != 0) {
         error_plain("gcc -aux-info failed on %s\nCheck the header and the pkg-config name.",
                     header);
     }
@@ -2145,9 +2146,9 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
         find_names(&funcs[i]);
 
     /* the constants and structs */
-    snprintf(cmd, sizeof cmd, "gcc -w %s -E -dD '%s' > '%s' 2> /dev/null", cflags,
+    snprintf(cmd, sizeof cmd, "exec gcc -w %s -E -dD '%s' > '%s' 2> /dev/null", cflags,
              in_tmp("h.c"), in_tmp("pp.txt"));
-    if (run_stoppable(cmd) != 0) {
+    if (run_tool("jp10 header", "gcc", cmd) != 0) {
         error_plain("gcc -E failed on %s\nCheck the header and the pkg-config name.", header);
     }
     read_preprocessed(read_whole(in_tmp("pp.txt")));
@@ -2230,7 +2231,7 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
 
     /* ---- Write the file ---- */
     {
-        char *version = jp10_library_version(pkg, in_tmp("version.txt"));
+        char *version = jp10_library_version("jp10 header", pkg, in_tmp("version.txt"));
 
         put(&made, "#############################################################\n"
                    "##  %s.j10: written by jp10 header from %s\n"

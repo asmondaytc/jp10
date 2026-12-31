@@ -73,6 +73,11 @@ const char *shown_path(const char *path);
  * or -1 if it did not run.  It is a process group of its own, which
  * stop_running, for a signal handler, stops, and waits for all of. */
 int run_stoppable(const char *cmd);
+/* The same for a command that runs TOOL, but when Linux refuses the process it says
+ * so and jp10 ends: that says nothing about the tool, or about what it was asked.
+ * COMMAND, such as "jp10 users", goes before it, or NULL.  CMD begins with exec
+ * where it can, so that sh starts no process of its own, which could be refused too. */
+int run_tool(const char *command, const char *tool, const char *cmd);
 void stop_running(void);
 
 /* Hold back the signals that stop jp10, or let them come again. */
@@ -1187,7 +1192,7 @@ void remove_half_map(void);
 /* Write a description file for the C library HEADER (with pkg-config's
  * PKG, or NULL) to standard output. */
 void jp10_header(const char *name, const char *header, const char *pkg, const char *decl_path);
-char *jp10_library_version(const char *pkg, const char *scratch);
+char *jp10_library_version(const char *command, const char *pkg, const char *scratch);
 
 /* ------------------------------------------------------------------ */
 /* main.c and asks.c - jp10 upgrade and jp10 asks                     */
