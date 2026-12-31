@@ -18,10 +18,11 @@ if [ -z "${JP10_BUILT:-}" ] && [ $# = 0 ]; then
     make -s jp10-seed self/where.j10 || exit 2
     ./jp10-seed build self/check.j10 || exit 2
 fi
-make -s tests/tools/noreap tests/tools/stopat tests/tools/ptyrun || exit 2
+make -s tests/tools/noreap tests/tools/stopat tests/tools/ptyrun tests/tools/nochld || exit 2
 NOREAP=$PWD/tests/tools/noreap
 STOPAT=$PWD/tests/tools/stopat
 PTYRUN=$PWD/tests/tools/ptyrun
+NOCHLD=$PWD/tests/tools/nochld
 d=$(TMPDIR="${TMPDIR:-self/scratch}" mktemp -d)
 t=$(cd "$d" && pwd)
 # What a broken translator leaves running goes too: all that works in this folder, which
@@ -651,14 +652,20 @@ blocked() {     # SIGNAL
         is "$1 blocked from the start, ${tr##*/}" "$((128 + $(number "$1"))) none" "$? $(state good)"
     done
 }
-no_chld() {     # NAME COMMAND...
-    shift
+# Whoever starts jp10 may ignore CHLD, and then Linux tells nobody how a child ended: a
+# tool, the check of a new text, or the guardian's own child.  All is as it always is.
+no_chld() {     # COMMAND...
+    cp good.j10 first.j10
     [ ! -e again ] || cp again z.j10
-    want=$(said_by c env --ignore-signal=CHLD "$C" "$@")
+    want="$(said_by c "$C" "$@") $(state good) $([ ! -f "$2" ] || cksum < "$2")"
+    rm -f good good.jplmap
+    cp first.j10 good.j10
+    [ ! -e again ] || cp again z.j10
+    [ ! -e calls ] || cp calls old.j10
     began=$(now)
-    got=$(said_by j env --ignore-signal=CHLD "$J" "$@")
+    got="$(said_by j "$NOCHLD" "$J" "$@") $(state good) $([ ! -f "$2" ] || cksum < "$2")"
     [ $(($(now) - began)) -lt 5000 ] || got="$got, too late"
-    is "CHLD ignored: $*" "$want none" "$got $(state good)"
+    is "CHLD ignored: $*" "$want" "$got"
 }
 # The first process of a container.  No signal of its own ends it.
 first() {       # ROW
@@ -770,12 +777,35 @@ part_start() {
         (place "i$sig"; ignored $sig) &
         (place "k$sig"; blocked $sig) &
     done
-    (place c1; no_chld . build good.j10) &
-    (place c2; no_chld . build bad.j10) &
-    (place c3; no_chld . run good.j10) &
-    (place c4; no_chld . header ctypes ctype.h) &
-    (place c5; "$C" header ctypes ctype.h > again; no_chld . header --again z.j10) &
-    (place c6; no_chld . users nosuch .) &
+    # The helper ignores CHLD, or the cases below would test nothing: signal 17 is the
+    # lowest bit of the fifth digit from the right
+    ignored=$("$NOCHLD" /bin/sed -n 's/^SigIgn:.*\(.\)....$/\1/p' /proc/self/status)
+    case $ignored in [13579bdf]) ignored=yes ;; esac
+    is "tests/tools/nochld starts a program with CHLD ignored" yes "$ignored"
+    (place c1; no_chld build good.j10) &
+    (place c2; no_chld build bad.j10) &
+    (place c3; no_chld run good.j10) &
+    (place c4; no_chld header ctypes ctype.h) &
+    (place c5; "$C" header ctypes ctype.h > again; no_chld header --again z.j10) &
+    (place c6; no_chld users nosuch .) &
+    (place c7; mkdir one; sed 's/print(/print_text(/' good.j10 > one/good.j10; no_chld users --check print_text one) &
+    (place c8; echo 'long one(long a) { return a + 1; }' > one.c; no_chld learn one.c) &
+    (place c9; sed 's/call exit/call write(1, "x")\n    call exit/' good.j10 > calls; cp calls old.j10; no_chld upgrade old.j10) &
+    (
+        # The checking process has /dev/null as 1 and 2, its parent has not.  So a library
+        # that is a link to 2 is whole for jp10 upgrade, and empty for its check.
+        place c10
+        printf 'library other\n\nfunctions\n    public one()\n\ncode\nfunction one { }\n' > other.text
+        printf 'program old\nuse other\n\nfunctions\n    start()\n\ncode\nfunction start {\n    call one()\n    call exit_group(3)\n}\n' > calls
+        ln -s /proc/self/fd/2 other.j10
+        for who in "$C" "$J"; do
+            cp calls old.j10
+            cp other.text "said.${who##*/}"
+            "$NOCHLD" "$who" upgrade old.j10 > out 2>> "said.${who##*/}"
+            is "a new text that does not pass, with CHLD ignored: ${who##*/}" "1 same 1" \
+                "$? $(cmp -s calls old.j10 && echo same) $(grep -c '^jp10: error: old.j10 would not pass the check any more' "said.${who##*/}")"
+        done
+    ) &
     wait
     if own_numbers "the guardian as the first process of a container"; then
         for row in works last run; do (place "p$row"; first $row) & done

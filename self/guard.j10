@@ -97,7 +97,6 @@ data    public page  : *Shared = 0
         hurry    : i64 = 0             # there was a second one
         held     : u64 = 0             # what the guardian holds back
         public at_start : u64 = 0             # what was held back before it
-        no_chld  : i64 = 0             # CHLD was ignored
         child    : i32 = 0
         state    : i32 = 0             # as wait4 gives it
         listed   : i64 = 0             # the list of children can be read
@@ -137,7 +136,7 @@ functions
     public guard_start()
         returns rax role: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes page, refused, passed_over, signals, came, hurry, held, at_start, no_chld, child, state, listed, gone
+        changes page, refused, passed_over, signals, came, hurry, held, at_start, child, state, listed, gone
         changes entry_text, entry_room, own_page, polled, act, info, about, above, path, kids, first, told
         changes removable
         uses    alone, stops
@@ -186,7 +185,9 @@ functions
     public set_mask(rdi how: i32, rsi mask: u64)
         changes rax, rcx, rdx, rsi, rdi, r10, r11
         asks    rt_sigprocmask
-    chld_handler(rdi handler: u64)
+    # CHLD as Linux has it by itself, first of all.  Ignored, as whoever started jp10 may
+    # leave it, nobody hears how a child ended: a tool, or the check of a new text.
+    public default_chld()
         changes rax, rcx, rdx, rsi, rdi, r10, r11, act
         asks    rt_sigaction
     add_number(rdi list: *Numbers, rsi x: i32)         # 0: no memory for it
@@ -362,10 +363,10 @@ function set_mask {
     mov ask rt_sigprocmask(how, set, 0, 8), _
 }
 
-function chld_handler {
+function default_chld {
     regs  rsi new : reads *Action
 
-    mov handler, act.handler
+    mov 0, act.handler                 # SIG_DFL
     mov 0, act.flags
     mov 0, act.restorer
     mov 0, act.mask
@@ -1233,15 +1234,10 @@ function guard_start {
             inc k
             cmp NSTOPS, k
         } jl
-        lea act, old
-        mov ask rt_sigaction(SIGCHLD, 0, old as *u8, 8), r
-        mov 0, no_chld
-        if r = 0 && act.handler = SIG_IGN { mov 1, no_chld }
         lea held, set
         lea at_start, was
         mov BLOCK, how
         mov ask rt_sigprocmask(how, set, was, 8), _
-        if no_chld != 0 { call chld_handler(0) }       # or its end would not be told
         lea held, set
         mov ask signalfd4(-1, set, 8, AT_EXEC), r
         mov r, signals
@@ -1271,7 +1267,6 @@ function guard_start {
             mov signals, fd
             if fd >= 0 { mov ask close(fd), _ }
             mov -1, signals
-            if no_chld != 0 { call chld_handler(SIG_IGN) }
             mov at_start, mask
             call set_mask(SETMASK, mask)
             mov 0, role

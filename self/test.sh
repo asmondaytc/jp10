@@ -49,7 +49,7 @@ sh self/learntest.sh build || exit 2
 export JP10_BUILT=1
 # And what the parts need of the tests' own tools.  Each builds what it needs, for when it
 # runs alone; but many at once would make one file together, and start it half written.
-make -s tests/tools/noreap tests/tools/stopat tests/tools/ptyrun tests/tools/hashagree || exit 2
+make -s tests/tools/noreap tests/tools/stopat tests/tools/ptyrun tests/tools/nochld tests/tools/hashagree || exit 2
 
 parts=$(mktemp -d)
 trap 'rm -rf "$parts"' EXIT

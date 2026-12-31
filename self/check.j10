@@ -43701,6 +43701,7 @@ function start {
           whole : i64                  # jp10 time --all
 
     call hold_closed()
+    call default_chld()
     call keep_environment(argc, argv)
     mov env_text("JP10_TEST_BUILD"), spell
     if spell != 0 {

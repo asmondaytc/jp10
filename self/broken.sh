@@ -1296,8 +1296,9 @@ rows() {
     row guard:two wait_for_child 'if ms <= 0 || (hurry != 0 && phase = 1) {' 'if ms <= 0 {'
     row guard:closed start 'call hold_closed()' ''
     row guard:start guard_start 'if r = 0 && act.handler != SIG_IGN {' 'if r = 0 {'
-    row guard:start guard_start 'if no_chld != 0 { call chld_handler(0) }' ''
-    row guard:start guard_start 'if no_chld != 0 { call chld_handler(SIG_IGN) }' ''
+    # CHLD is set back before the first child, or nobody hears how it ended
+    row guard:start start 'call default_chld()' ''
+    row guard:start start 'call default_chld() @@ mov start_guard(way, base), y' '# @@ mov start_guard(way, base), y ~~ preserve rax { call default_chld() }'
     row guard:start fork_shell 'call hold_stops(0)         # the signals as they were' ''
     row guard:two guard_start 'call set_mask(SETMASK, mask)   # as at the start, but for that' ''
     row guard:two guard_start 'and 0xFFFFFFFFFFFFAFF8, mask' ''
@@ -2634,7 +2635,7 @@ else
 fi
 
 jobs=$(sh self/jobs.sh) || exit 2
-make -s jp10-seed self/where.j10 tests/tools/noreap tests/tools/stopat tests/tools/ptyrun tests/tools/hashagree || exit 2
+make -s jp10-seed self/where.j10 tests/tools/noreap tests/tools/stopat tests/tools/ptyrun tests/tools/nochld tests/tools/hashagree || exit 2
 cp self/*.j10 "$top/whole/"
 ./jp10-seed build "$top/whole/check.j10" || exit 2
 if grep -qxE 'learnread|learn' "$top/tests"; then

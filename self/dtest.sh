@@ -19,7 +19,7 @@ if [ -z "${JP10_BUILT:-}" ] && [ $# = 0 ]; then
     make -s jp10-seed self/where.j10 || exit 2
     ./jp10-seed build self/check.j10 || exit 2
 fi
-make -s tests/tools/noreap || exit 2      # for tests/build-files.sh
+make -s tests/tools/noreap tests/tools/nochld || exit 2      # for tests/build-files.sh
 d=$(mktemp -d)
 trap 'chmod -R u+rwx "$d"; rm -rf "$d"' EXIT
 D=$(cd "$d" && pwd)
