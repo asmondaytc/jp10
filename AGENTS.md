@@ -97,7 +97,7 @@ Read [docs/ai-start.md](docs/ai-start.md) before you write or change any JP10 (`
 | Application | Since  | Why                                                          |
 | ----------- | ------ | ------------------------------------------------------------ |
 | jpterm      | Dec 31 | Does what it was designed to do; Ted's daily terminal. New wants go to jpcontrol. "Paint it red, call it DC gear." |
-| mdedit      | Dec 31 | Made for demonstration and example. Its plans (scratch-pad mode, math, the preview toggle) go to a new editor that doesn't rely on GTK. |
+| mdedit      | Dec 31 | The GTK example. Its plans (scratch-pad mode, math, the preview toggle) go to a new editor that doesn't rely on GTK. |
 | lightwall   | Dec 31 | Made for demonstration and example.                          |
 | walltext    | Dec 31 | Made for demonstration and example.                          |
 
