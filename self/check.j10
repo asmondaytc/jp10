@@ -3133,6 +3133,10 @@ functions
         changes r11
     settle_moves(rdi w: *Moves)
         changes rax, rcx, rsi, rdi, r11
+    check_args(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx st: *Stmt, r8 cal: *Decl)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb, hit_lib, working
+        uses    gas_on, word_names, word_kinds, low_now, hold_on, instrs, jumps, left_out, foreign_jumps
     emit_args(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt, rcx cal: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib, working
@@ -35821,6 +35825,62 @@ function stack_args {
     }
 }
 
+# The index of each argument is tested before any is stored or loaded, as a load may go
+# over the register of another index.  It is in a register of 64 bits: an argument that
+# needs a scratch register is refused.
+function check_args {
+    regs rbx s0 : *Stmt
+          r12 cal0 : *Decl
+          r13 i : i64
+          r14 mode : i64
+          rax cur : *Low
+          rax pa : *Param
+          rax ip : *Place
+          rcx a : *Arg
+          rdx length_of : i64
+          rdi pl : *Place
+          r10 filled : *Val
+    stack p0 : *Prog
+          d0 : *Decl
+          f0 : *FuncDef
+          a0 : *Arg
+          v : Val
+
+    preserve rbx, r12-r14 {
+        mov p, p0
+        mov d, d0
+        mov f, f0
+        mov st, s0
+        mov cal, cal0
+        mov low_now, cur
+        if cur.check = 0 { return }
+        # A length left out is a number, and has no index: write("abc") gives fewer values
+        # than there are arguments, and none is read past the last.
+        mov 1, mode
+        mov s0.nargs, i
+        if i != cal0.nparams { mov 2, mode }
+        mov 0, i
+        loop {
+            if i >= cal0.nparams { return }
+            mov cal0.params, pa
+            lea pa[i], pa
+            mov pa.length_of, length_of
+            if mode != 2 || length_of < 0 {
+                mov arg_of(s0, cal0, mode, i), a
+                mov a, a0
+                lea v, filled
+                call fill_val(p0, d0, f0, cal0, a0, i, filled)
+                lea v.pl, pl
+                if (v.kind = V_PLACE || v.kind = V_ADDRESS) && pl.kind = P_MEM {
+                    mov pl.index, ip
+                    if ip != 0 { call check_index(pl, ip.reg) }
+                }
+            }
+            inc i
+        }
+    }
+}
+
 function emit_args {
     regs rbx s0 : *Stmt
           r12 cal0 : *Decl
@@ -35849,6 +35909,7 @@ function emit_args {
         mov cal, cal0
         mov f0, fn
         mov find_decl(p0, fn.name), d0
+        call check_args(p0, d0, f0, s0, cal0)
         if cal0.is_c != 0 { call stack_args(p0, d0, f0, s0, cal0) }
         mov 0, moves.n
         mov 0, moves.nlast
