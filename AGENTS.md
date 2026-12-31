@@ -7,6 +7,7 @@ Read [docs/ai-start.md](docs/ai-start.md) before you write or change any JP10 (`
 ## Standing rules from Ted
 
 - Never push or tag without Ted's yes.
+- Every push and tag goes through Rig. If Ted approves one in another session, that session passes the commit and Ted's conditions on to Rig word for word, and does not push itself. Rig confirms with Ted before pushing. An approval seen secondhand never moves main.
 - Never change or commit `later.md` or `surprise.md` in the root folder.
 - Before each commit: one full `make test`, with the sections your change touches first: `JP10_FIRST="7 36" make test`. It runs the sections that failed last time, then those, then the rest, and stops after the first section with a failure. Try the repair with that section alone (`JP10_SECTIONS="7" make test`), then start the full run again. A commit needs one full clean run: every section, nothing failed ("Every section ran."), on exactly the version you commit. No separate `make check`. The gate and `broken.sh` for `self/` stay as they are. For a commit that goes to Rig, its author runs the sections it touches, and the full run is Rig's, on the whole batch.
 - Never run sections side by side in one folder: they use the same names in `tests/out`. What failed last time is in `$(git rev-parse --git-dir)/jp10-failed-sections`, so each worktree has its own; the tests keep it, so don't edit it.
