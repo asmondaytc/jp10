@@ -159,17 +159,15 @@ static void skip_newlines(Parser *p)
 /* How a token is named in an error message. */
 static const char *describe(const Token *t)
 {
-    static char buf[300];
-
     switch (t->kind) {
     case T_NEWLINE: return "the end of the line";
     case T_EOF:     return "the end of the file";
     case T_STRING:  return "a string";
     case T_RAW:     return "a line of GAS";
-    case T_NUMBER:  snprintf(buf, sizeof buf, "the number %s", t->text); return xstrdup(buf);
-    case T_DECIMAL: snprintf(buf, sizeof buf, "the decimal %s", t->text); return xstrdup(buf);
-    case T_PUNCT:   snprintf(buf, sizeof buf, "'%s'", t->text); return xstrdup(buf);
-    case T_WORD:    snprintf(buf, sizeof buf, "'%s'", t->text); return xstrdup(buf);
+    case T_NUMBER:  return textf("the number %s", t->text);
+    case T_DECIMAL: return textf("the decimal %s", t->text);
+    case T_PUNCT:   return textf("'%s'", t->text);
+    case T_WORD:    return textf("'%s'", t->text);
     }
     return "something unexpected";
 }
@@ -2531,10 +2529,7 @@ static void parse_function(Parser *p, Program *prog)
     }
 
     {
-        char owner[300];
-
-        snprintf(owner, sizeof owner, "function %s", f.name);
-        parse_block(p, &f.body, xstrdup(owner), f.line);
+        parse_block(p, &f.body, textf("function %s", f.name), f.line);
     }
     f.end_line = f.body.close_line;
     expect_line_end(p, "}", "Put the closing } on a line of its own.");

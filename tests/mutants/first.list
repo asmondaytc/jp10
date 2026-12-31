@@ -20,6 +20,7 @@ div_idiv_mixed_up runs
 div_place_no_scale runs
 div_via_any_answer runs
 header_char_as_number c
+header_folder_cut files
 header_macros_unlisted c
 header_part_not_refused files
 header_text_file c
@@ -29,6 +30,7 @@ idiv_rdx_not_prepared runs
 index_minus_added runs
 index_not_extended runs
 jump_pair_missing instructions
+label_cut_short files
 map_labels_between_blocks map
 map_labels_in_any_block map
 map_loop_of_another map
@@ -36,6 +38,7 @@ map_own_text_passed_over map
 map_previous_is_the_other map
 map_section_in_quotes map
 no_restore_on_break contracts
+operand_cut_short files
 places_cuts_off decimals
 process_not_refused files
 restore_from_wrong_slot contracts

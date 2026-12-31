@@ -429,10 +429,7 @@ static void jump_out(Lower *L, const char *to)
 /* A label name such as start_loop1 or start_loop1_end. */
 static char *label_name(Lower *L, const char *kind, int number, const char *suffix)
 {
-    char buf[256];
-
-    snprintf(buf, sizeof buf, "%s_%s%d%s", L->f->name, kind, number, suffix);
-    return xstrdup(buf);
+    return textf("%s_%s%d%s", L->f->name, kind, number, suffix);
 }
 
 /* The scratch register check.c chose; stop if it chose none. */
@@ -2046,18 +2043,12 @@ static int call_keeps(const Decl *d, Reg r)
 /* The way out of a function, where every return goes: fact_exit */
 static char *exit_label(Lower *L)
 {
-    char buf[256];
-
-    snprintf(buf, sizeof buf, "%s_exit", L->f->name);
-    return xstrdup(buf);
+    return textf("%s_exit", L->f->name);
 }
 
 static char *fail_label(Lower *L)
 {
-    char buf[256];
-
-    snprintf(buf, sizeof buf, "%s_testfail", L->f->name);
-    return xstrdup(buf);
+    return textf("%s_testfail", L->f->name);
 }
 
 /* The index of each argument is tested before any argument is stored or
@@ -2227,7 +2218,7 @@ static void lower_dec_test(Lower *L, IfState *st, const Cond *c, const char *t, 
     const Place *reg_side, *other;
     Reg xr;
     int next = 0;               /* 1: an address is in r11, until the compare */
-    char buf[256];
+    char *over;                 /* the label after this test */
 
     if (strcmp(rel, "=") != 0 && strcmp(rel, "!=") != 0 && strcmp(rel, "<") != 0
         && strcmp(rel, "<=") != 0 && strcmp(rel, ">") != 0 && strcmp(rel, ">=") != 0)
@@ -2266,23 +2257,23 @@ static void lower_dec_test(Lower *L, IfState *st, const Cond *c, const char *t, 
         return;
     }
     /* = and != : the parity flag says a value was not a number */
-    snprintf(buf, sizeof buf, "%s_if%d_part%d", L->f->name, st->number, ++st->parts);
+    over = textf("%s_if%d_part%d", L->f->name, st->number, ++st->parts);
     if (strcmp(rel, "=") == 0) {
         if (t == NULL) {
             jump(L, line, "jp", f);
             jump(L, line, "jne", f);
         } else {
-            jump(L, line, "jp", buf);
+            jump(L, line, "jp", over);
             jump(L, line, "je", t);
-            label(L, line, buf);
+            label(L, line, over);
             if (f != NULL)
                 jump(L, line, "jmp", f);
         }
     } else {
         if (t == NULL) {
-            jump(L, line, "jp", buf);
+            jump(L, line, "jp", over);
             jump(L, line, "je", f);
-            label(L, line, buf);
+            label(L, line, over);
         } else {
             jump(L, line, "jp", t);
             jump(L, line, "jne", t);
@@ -2290,6 +2281,7 @@ static void lower_dec_test(Lower *L, IfState *st, const Cond *c, const char *t, 
                 jump(L, line, "jmp", f);
         }
     }
+    free(over);
 }
 
 static void lower_block(Lower *L, const Block *b);
@@ -2357,10 +2349,7 @@ static void lower_cond(Lower *L, IfState *st, const Cond *c, const char *t, cons
         const char *fail = f;
 
         if (fail == NULL) {
-            char buf[256];
-
-            snprintf(buf, sizeof buf, "%s_if%d_part%d", L->f->name, st->number, ++st->parts);
-            made = xstrdup(buf);
+            made = textf("%s_if%d_part%d", L->f->name, st->number, ++st->parts);
             fail = made;
         }
         for (i = 0; i < c->nkids - 1; i++)
@@ -2379,13 +2368,10 @@ static void lower_cond(Lower *L, IfState *st, const Cond *c, const char *t, cons
         const char *pass = t;
 
         if (pass == NULL) {
-            char buf[256];
-
             if (st->parts == 0 && c == st->s->cond)
-                snprintf(buf, sizeof buf, "%s_if%d_then", L->f->name, st->number);
+                made = textf("%s_if%d_then", L->f->name, st->number);
             else
-                snprintf(buf, sizeof buf, "%s_if%d_part%d", L->f->name, st->number, ++st->parts);
-            made = xstrdup(buf);
+                made = textf("%s_if%d_part%d", L->f->name, st->number, ++st->parts);
             pass = made;
         }
         for (i = 0; i < c->nkids - 1; i++)

@@ -165,13 +165,24 @@ static char suffix(int bits)
     }
 }
 
+/* A name may have any length, so the room for a text with one grows. */
+static void make_room(char **buf, size_t *size, size_t need)
+{
+    if (need > *size) {
+        *size = need + 300;
+        *buf = xrealloc(*buf, *size);
+    }
+}
+
 /* A generated label: start_loop1 becomes .Lstart_loop1, so it never
  * matches a name of the program's and stays out of the symbol table. */
 static const char *label_text(const char *name)
 {
-    static char buf[300];
+    static char *buf;
+    static size_t size;
 
-    snprintf(buf, sizeof buf, ".L%s", name);
+    make_room(&buf, &size, strlen(name) + 3);
+    sprintf(buf, ".L%s", name);
     return buf;
 }
 
@@ -254,22 +265,29 @@ static void address(char *b, size_t size, const LOperand *o)
 /* One operand as GAS writes it: $5, %r12d, total(%rip) */
 static const char *operand(const LOperand *o)
 {
-    static char buf[4][300];
+    static char *buf[4];
+    static size_t sizes[4];
     static int which = 0;
-    char *b = buf[which++ % 4];
+    int turn = which++ % 4;
+    size_t size;
+    char *b;
 
+    /* besides the name: a number, registers and signs, far below 100 bytes */
+    make_room(&buf[turn], &sizes[turn], (o->name != NULL ? strlen(o->name) : 0) + 100);
+    b = buf[turn];
+    size = sizes[turn];
     switch (o->kind) {
     case LO_IMM:
-        snprintf(b, 300, "$%s%llu", o->negative ? "-" : "", o->value);
+        snprintf(b, size, "$%s%llu", o->negative ? "-" : "", o->value);
         break;
     case LO_REG:
-        snprintf(b, 300, "%s", reg_name(o->reg, o->bits));
+        snprintf(b, size, "%s", reg_name(o->reg, o->bits));
         break;
     case LO_MEM:
-        address(b, 300, o);
+        address(b, size, o);
         break;
     case LO_STACK:
-        snprintf(b, 300, "%d(%%rsp)", o->offset);
+        snprintf(b, size, "%d(%%rsp)", o->offset);
         break;
     default:
         b[0] = '\0';

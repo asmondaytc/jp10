@@ -1,0 +1,11 @@
+# jp10 cuts its own labels short at 255 letters, so that two long names can get the same one.
+file lower.c
+old
+    return textf("%s_%s%d%s", L->f->name, kind, number, suffix);
+new
+    char *whole = textf("%s_%s%d%s", L->f->name, kind, number, suffix);
+
+    if (strlen(whole) > 255)
+        whole[255] = '\0';
+    return whole;
+end

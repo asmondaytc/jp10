@@ -640,3 +640,65 @@ if [ $status = 1 ] && [ ! -e "$D/plain" ] && [ "$(head -1 "$D/said")" = "jp10: e
 else
     fail "a TMPDIR that is not there" "status $status" "$(cat "$D/said")"
 fi
+# ---- long names --------------------------------------------------------------------
+# (cut is a function of this script)
+# A name may have any length.  The two functions differ in the last letter only, and
+# each has every kind of label jp10 makes, so a label that is cut short is the other's too.
+# text_of COUNT: that many letters
+text_of() { printf "%$1s" '' | tr ' ' f; }
+for count in 200 240 247 250 254 255 290 295 300 1000; do
+    name=$(text_of $count)
+    {
+        printf 'program names\nuse print\n\ndata    %st : i64 = 5\n        %su : i64 = 6\n\nfunctions\n' $name $name
+        for end in a b; do
+            printf '    %s%s(rdi number: i64)\n        returns rax i64\n        changes rdi\n' $name $end
+        done
+        printf '    start()\n\ncode\n'
+        for end in a:10 b:20; do
+            printf 'function %s%s {\n    regs  rax sum : i64\n\n    mov %s, sum\n' $name ${end%:*} ${end#*:}
+            printf '    loop {\n        if number = 0 { break }\n'
+            printf '        if number = 7 && sum > 3 {\n            dec number\n            continue\n'
+            printf '        } else if number = 5 || sum = 1000 {\n            add 100, sum\n'
+            printf '        } else {\n            add number, sum\n        }\n        dec number\n    }\n    return sum\n}\n\n'
+        done
+        printf 'function start {\n    regs  rbx first : i64\n          rax value : i64\n\n'
+        printf '    mov %sa(8), first\n    mov %sb(3), value\n    add value, first\n' $name $name
+        printf '    add %st, first\n    add %su, first\n    call print(first, "\\n")\n    call exit(0)\n}\n' $name $name
+    } > "$D/names.j10"
+    "$JP10" run "$D/names.j10" > "$D/said" 2>&1
+    status=$?
+    # 10 + 8 + 6 + 100 + 4 + 3 + 2 + 1, then 20 + 3 + 2 + 1, then 5 and 6
+    if [ $status = 0 ] && [ "$(cat "$D/said")" = 171 ]; then
+        pass "names of $((count + 1)) letters stay whole"
+    else
+        fail "names of $((count + 1)) letters stay whole" "status $status, wanted 0 and 171" "$(head -4 "$D/said" | head -c 800)"
+    fi
+done
+# a word in a message, too
+printf 'program names\n\nconst\n    wide %send\n\nfunctions\n    start()\n\ncode\nfunction start {\n    call exit(0)\n}\n' "$(text_of 400)" > "$D/names.j10"
+"$JP10" check "$D/names.j10" > "$D/said" 2>&1
+if grep -q "ff$(text_of 390)end" "$D/said"; then
+    pass "a message has the whole of a long name"
+else
+    fail "a message has the whole of a long name" "$(head -c 500 "$D/said")"
+fi
+# jp10 header works in a folder in TMPDIR: its path is in each command it gives to gcc
+mkdir "$D/header"
+(cd "$D/header" && "$JP10" header ctypes ctype.h) > "$D/said.short" 2>&1
+short=$?
+for parts in 3 8 15; do
+    deep=$D/tmp
+    for part in $(seq $parts); do
+        deep=$deep/$(text_of 240)
+    done
+    mkdir -p "$deep"
+    (cd "$D/header" && rm -f ctypes.j10 && TMPDIR=$deep "$JP10" header ctypes ctype.h) > "$D/said" 2>&1
+    status=$?
+    if [ $short = 0 ] && [ $status = 0 ] && cmp -s "$D/said" "$D/said.short" && [ -z "$(ls "$deep")" ]; then
+        pass "jp10 header works with a TMPDIR $parts long folders deep"
+    else
+        fail "jp10 header works with a TMPDIR $parts long folders deep" "status $status, with a short one $short" "$(head -4 "$D/said" | head -c 800)" "left: $(ls "$deep" | head -3)"
+    fi
+    rm -rf "$D/tmp/$(text_of 240)"
+done
+rm -rf "$D/header" "$D/said.short"

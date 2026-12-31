@@ -1,0 +1,7 @@
+# jp10 cuts an operand with a long name short at 299 letters.
+file write.c
+old
+    size = sizes[turn];
+new
+    size = 300;
+end

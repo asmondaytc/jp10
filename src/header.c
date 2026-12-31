@@ -81,15 +81,15 @@ static void write_whole(const char *path, const char *text)
  */
 char *jp10_library_version(const char *command, const char *pkg, const char *scratch)
 {
-    char cmd[1200], line[200], *out;
+    char *cmd, line[200], *out;
     FILE *f;
     size_t n;
 
     if (pkg != NULL)
-        snprintf(cmd, sizeof cmd, "exec pkg-config --modversion '%s' > '%s' 2> /dev/null", pkg,
+        cmd = textf("exec pkg-config --modversion '%s' > '%s' 2> /dev/null", pkg,
                  scratch);
     else
-        snprintf(cmd, sizeof cmd, "exec getconf GNU_LIBC_VERSION > '%s' 2> /dev/null", scratch);
+        cmd = textf("exec getconf GNU_LIBC_VERSION > '%s' 2> /dev/null", scratch);
     if (run_tool(command, pkg != NULL ? "pkg-config" : "getconf", cmd) != 0) {
         remove(scratch);
         return NULL;
@@ -119,12 +119,7 @@ char *jp10_library_version(const char *command, const char *pkg, const char *scr
 /* A file in the work folder. */
 static const char *in_tmp(const char *name)
 {
-    static char buf[4][700];
-    static int which;
-    char *b = buf[which++ % 4];
-
-    snprintf(b, 700, "%s/%s", tmpdir, name);
-    return b;
+    return textf("%s/%s", tmpdir, name);
 }
 
 /* A growing text. */
@@ -198,10 +193,10 @@ static int is_ident(int c) { return isalnum(c) || c == '_'; }
 /* Which files belong to the library                                  */
 /* ------------------------------------------------------------------ */
 
-static char cflags[4096];       /* from pkg-config --cflags, or empty */
+static const char *cflags = "";       /* from pkg-config --cflags, or empty */
 static List own_dirs;           /* HEADER's folder and PKG's include folders */
 static List system_dirs;        /* the folders gcc searches on its own */
-static char header_path[1024];  /* HEADER, found */
+static const char *header_path = "";    /* HEADER, found */
 static List own_files;          /* for a HEADER in a system folder: the bits/ files it includes */
 static const char *header_arg;  /* HEADER, as given: the probes include it */
 
@@ -243,10 +238,10 @@ static int belongs(const char *path)
 /* The folders gcc searches on its own, from gcc -v. */
 static void find_system_dirs(void)
 {
-    char cmd[1200], *text, *line, *next;
+    char *cmd, *text, *line, *next;
     int on = 0;
 
-    snprintf(cmd, sizeof cmd, "exec gcc -xc -E -v /dev/null > /dev/null 2> '%s'", in_tmp("v.txt"));
+    cmd = textf("exec gcc -xc -E -v /dev/null > /dev/null 2> '%s'", in_tmp("v.txt"));
     if (run_tool("jp10 header", "gcc", cmd) != 0)
         error_plain("gcc did not run\njp10 header asks gcc about the header.  Check that gcc "
                     "is installed.");
@@ -275,7 +270,7 @@ static void find_system_dirs(void)
  */
 static void find_own_bits(void)
 {
-    char cmd[6000], *text, *line, *next;
+    char *cmd, *text, *line, *next;
     char *stack[64];
     int keep[64], i, in_system = 0;
 
@@ -284,7 +279,7 @@ static void find_own_bits(void)
             in_system = 1;
     if (!in_system)
         return;
-    snprintf(cmd, sizeof cmd, "exec gcc -w %s -H -fsyntax-only '%s' 2> '%s'", cflags, in_tmp("h.c"),
+    cmd = textf("exec gcc -w %s -H -fsyntax-only '%s' 2> '%s'", cflags, in_tmp("h.c"),
              in_tmp("tree.txt"));
     if (run_tool("jp10 header", "gcc", cmd) != 0)
         return;
@@ -359,7 +354,7 @@ static Probe *probe_of(const char *name)
  */
 static char *run_probes(const char *head, List *lines, int *dropped)
 {
-    char cmd[6000];
+    char *cmd;
     int round, i;
 
     memset(dropped, 0, sizeof(int) * (size_t)lines->n);
@@ -379,10 +374,10 @@ static char *run_probes(const char *head, List *lines, int *dropped)
         put(&src, "return 0;\n}\n");
         write_whole(in_tmp("probe.c"), src.s);
         free(src.s);
-        snprintf(cmd, sizeof cmd, "exec gcc -w %s -o '%s' '%s' 2> '%s'", cflags, in_tmp("probe"),
+        cmd = textf("exec gcc -w %s -o '%s' '%s' 2> '%s'", cflags, in_tmp("probe"),
                  in_tmp("probe.c"), in_tmp("probe.err"));
         if (run_tool("jp10 header", "gcc", cmd) == 0) {
-            snprintf(cmd, sizeof cmd, "exec '%s' > '%s'", in_tmp("probe"), in_tmp("probe.out"));
+            cmd = textf("exec '%s' > '%s'", in_tmp("probe"), in_tmp("probe.out"));
             if (run_tool("jp10 header", "its probe", cmd) != 0) {
                 keep_own_folder();
                 error_plain("a probe of the header did not run\nThis is a bug in jp10 header.  "
@@ -416,12 +411,12 @@ static char *run_probes(const char *head, List *lines, int *dropped)
  * the class of its target. */
 static void ask_probes(void)
 {
-    char head[1200];
+    char *head;
     List lines = { 0 };
     int *dropped, *which, i, n = 0;
     char *out, *line;
 
-    snprintf(head, sizeof head, "#include <%s>\n#include <stdio.h>\n#include <stddef.h>\n",
+    head = textf("#include <%s>\n#include <stdio.h>\n#include <stddef.h>\n",
              header_arg);
     which = xmalloc(sizeof(int) * (size_t)(nprobes + 1));
 
@@ -1626,12 +1621,12 @@ static void read_members(Struct *s)
 /* Each struct's size, and each field's offset, size and item size. */
 static void probe_structs(void)
 {
-    char head[1200];
+    char *head;
     List lines = { 0 };
     int *dropped, i, j, n = 0;
     char *out, *line;
 
-    snprintf(head, sizeof head, "#include <%s>\n#include <stdio.h>\n#include <stddef.h>\n",
+    head = textf("#include <%s>\n#include <stdio.h>\n#include <stddef.h>\n",
              header_arg);
     for (i = 0; i < nstructs; i++) {
         Struct *s = &structs[i];
@@ -1810,11 +1805,11 @@ static char *jp10_string(const char *hex)
  */
 static int ask_macros(char kind, int *asked)
 {
-    char head[1200], *out, *line;
+    char *head, *out, *line;
     List lines = { 0 };
     int *dropped, i, answers = 0;
 
-    snprintf(head, sizeof head, "#include <%s>\n#include <stdio.h>\n#include <stddef.h>\n%s",
+    head = textf("#include <%s>\n#include <stdio.h>\n#include <stddef.h>\n%s",
              header_arg, kind == 'w' ? "#line 1000000\n"
                          : kind == 'f' ? "#line 1000000 \"another_file.h\"\n" : "");
     for (i = 0; i < nconsts; i++) {
@@ -1937,12 +1932,12 @@ static void put_macro(Text *t, const Const *c)
  */
 static void probe_values(void)
 {
-    char head[1200], buf[2048];
+    char *head, buf[2048];
     List lines = { 0 };
     int *dropped, i;
     char *out, *line;
 
-    snprintf(head, sizeof head, "#include <%s>\n#include <stdio.h>\n#include <stddef.h>\n",
+    head = textf("#include <%s>\n#include <stdio.h>\n#include <stddef.h>\n",
              header_arg);
     for (i = 0; i < enum_names.n; i++) {
         snprintf(buf, sizeof buf, "printf(\"e %d %%lld\\n\", (long long)(%s));", i,
@@ -2035,7 +2030,7 @@ static const char *safe_name(const char *name)
 
 void jp10_header(const char *name, const char *header, const char *pkg, const char *decl_path)
 {
-    char cmd[6000], *text, *at;
+    char *cmd, *text, *at;
     Text left = { 0 }, made = { 0 };    /* what is left out, and the whole file */
     List used = { 0 };          /* names written so far */
     int i, j, pass, kept_by_c = 0;
@@ -2069,14 +2064,14 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
                     "Install pkg-config, or leave PKG out for a header gcc finds on its own.", pkg);
     }
     if (pkg != NULL) {
-        snprintf(cmd, sizeof cmd, "exec pkg-config --cflags '%s' > '%s' 2> /dev/null", pkg,
+        cmd = textf("exec pkg-config --cflags '%s' > '%s' 2> /dev/null", pkg,
                  in_tmp("cflags.txt"));
         if (run_tool("jp10 header", "pkg-config", cmd) != 0) {
             error_plain("pkg-config does not know %s\nInstall its development package, or "
                         "check the name with: pkg-config --list-all", pkg);
         }
         text = read_whole(in_tmp("cflags.txt"));
-        snprintf(cflags, sizeof cflags, "%s", trim(text));
+        cflags = xstrdup(trim(text));
         for (at = strtok(text, " \t\n"); at != NULL; at = strtok(NULL, " \t\n"))
             if (strncmp(at, "-I", 2) == 0 && at[2] != '\0')
                 add_to(&own_dirs, at + 2);
@@ -2084,9 +2079,9 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
     find_system_dirs();
 
     /* where HEADER is: the first file gcc -M names after the probe itself */
-    snprintf(cmd, sizeof cmd, "#include <%s>\n", header);
+    cmd = textf("#include <%s>\n", header);
     write_whole(in_tmp("h.c"), cmd);
-    snprintf(cmd, sizeof cmd, "exec gcc -M %s '%s' > '%s' 2> '%s'", cflags, in_tmp("h.c"),
+    cmd = textf("exec gcc -M %s '%s' > '%s' 2> '%s'", cflags, in_tmp("h.c"),
              in_tmp("h.d"), in_tmp("h.err"));
     if (run_tool("jp10 header", "gcc", cmd) != 0) {
         error_plain("gcc cannot find %s\nGive it as you would #include it, such as SDL2/SDL.h, "
@@ -2096,7 +2091,6 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
      * skipping stdc-predef.h, which gcc includes on its own.  (It is the
      * real file: for ncurses.h, a link, it is curses.h.) */
     text = read_whole(in_tmp("h.d"));
-    header_path[0] = '\0';
     {
         int n = 0;
 
@@ -2105,7 +2099,7 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
 
             if (n++ < 2 || (na >= 14 && strcmp(at + na - 14, "/stdc-predef.h") == 0))
                 continue;       /* "h.o:", the probe, stdc-predef.h */
-            snprintf(header_path, sizeof header_path, "%s", at);
+            header_path = at;
             break;
         }
     }
@@ -2117,17 +2111,14 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
         char *slash = strrchr(header_path, '/');
 
         if (slash != NULL) {
-            char dir[1024];
-
-            snprintf(dir, sizeof dir, "%.*s", (int)(slash - header_path), header_path);
-            add_to(&own_dirs, dir);
+            add_to(&own_dirs, xstrndup(header_path, (size_t)(slash - header_path)));
         }
     }
 
     find_own_bits();
 
     /* the functions */
-    snprintf(cmd, sizeof cmd, "exec gcc -w %s -aux-info '%s' -fsyntax-only '%s' 2> '%s'", cflags,
+    cmd = textf("exec gcc -w %s -aux-info '%s' -fsyntax-only '%s' 2> '%s'", cflags,
              in_tmp("aux.txt"), in_tmp("h.c"), in_tmp("aux.err"));
     if (run_tool("jp10 header", "gcc", cmd) != 0) {
         error_plain("gcc -aux-info failed on %s\nCheck the header and the pkg-config name.",
@@ -2146,7 +2137,7 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
         find_names(&funcs[i]);
 
     /* the constants and structs */
-    snprintf(cmd, sizeof cmd, "exec gcc -w %s -E -dD '%s' > '%s' 2> /dev/null", cflags,
+    cmd = textf("exec gcc -w %s -E -dD '%s' > '%s' 2> /dev/null", cflags,
              in_tmp("h.c"), in_tmp("pp.txt"));
     if (run_tool("jp10 header", "gcc", cmd) != 0) {
         error_plain("gcc -E failed on %s\nCheck the header and the pkg-config name.", header);

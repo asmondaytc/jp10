@@ -1,0 +1,7 @@
+# jp10 header cuts the path of a file in its work folder short at 699 bytes.
+file header.c
+old
+    return textf("%s/%s", tmpdir, name);
+new
+    return textf("%.699s", textf("%s/%s", tmpdir, name));
+end

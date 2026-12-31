@@ -1850,34 +1850,28 @@ static void note_jump(Walk *w, int line, const State *st, const char *jump, cons
 /* Why a register was destroyed, in words. */
 static const char *lost_reason(const RegInfo *ri)
 {
-    static char buf[200];
-
     switch (ri->by) {
     case BY_CALL:
-        snprintf(buf, sizeof buf, "%s", ri->callee != NULL ? ri->callee->name : "a call");
-        break;
+        return ri->callee != NULL ? ri->callee->name : "a call";
     case BY_ARGS:
-        snprintf(buf, sizeof buf, "the arguments of %s", ri->callee->name);
-        break;
+        return textf("the arguments of %s", ri->callee->name);
     case BY_SCRATCH:
     case BY_TEST:
     case BY_DECIMAL_TEST:
-    case BY_RESULT:  snprintf(buf, sizeof buf, "the scratch work"); break;
-    case BY_VIA:     snprintf(buf, sizeof buf, "via"); break;
-    case BY_SHIFT:   snprintf(buf, sizeof buf, "a shift by a variable"); break;
-    case BY_ASM:     snprintf(buf, sizeof buf, "the asm block"); break;
-    case BY_DIV:     snprintf(buf, sizeof buf, "the division"); break;
+    case BY_RESULT:  return "the scratch work";
+    case BY_VIA:     return "via";
+    case BY_SHIFT:   return "a shift by a variable";
+    case BY_ASM:     return "the asm block";
+    case BY_DIV:     return "the division";
     case BY_CARRY:
-        snprintf(buf, sizeof buf, "carrying an argument of %s", ri->callee->name);
-        break;
+        return textf("carrying an argument of %s", ri->callee->name);
     case BY_NAME:
         if (ri->name2 != NULL)
-            snprintf(buf, sizeof buf, "%s or %s, on some paths", ri->name, ri->name2);
+            return textf("%s or %s, on some paths", ri->name, ri->name2);
         else
-            snprintf(buf, sizeof buf, "%s", ri->name != NULL ? ri->name : "another name");
-        break;
+            return ri->name != NULL ? ri->name : "another name";
     }
-    return xstrdup(buf);
+    return "another name";
 }
 
 /* One note: its state, the line, and why. */
