@@ -8,7 +8,7 @@ Read [ai-start.md](ai-start.md) first: this page holds what it and the [referenc
 
 ## Contracts
 
-**1. List too much first, then take off what the checker names.** It stops at the first error, so a short list costs a run for each register missing from it. Warnings come all at once. For a new function, start with everything a call destroys:
+**1. List too much first, then take off what the checker names.** It stops at the first error, so a short list costs a run for each register missing from it. Warnings come all at once. For a new function, start with everything a call can destroy ([the table](reference.md#what-a-call-destroys)):
 
 ```j10 wrong draft_lists
 triple(rdi number: i64)
@@ -96,7 +96,7 @@ bump()
 
 So when a value changes and no list explains it, look for a variable that holds a pointer. Hand the pointer over as an argument where you can.
 
-**6. `return` goes inside the `preserve` block.** The block restores on the way out, so nothing has to come after it. With the `return` below the block, the value is gone by then:
+**6. `return` goes inside the `preserve` block.** The block restores on the way out, so nothing has to come after it. Which registers a call needs it for is in [the table](reference.md#what-a-call-destroys). With the `return` below the block, the value is gone by then:
 
 ```j10 wrong return_after
 preserve rbx {
@@ -290,7 +290,7 @@ whoami()
 
 **18. Contracts make no code, so a change of them alone can be proved harmless.** `jp10 asm` is no help, as its comments give line numbers. Compare the machine code: `objcopy -O binary -j .text PROGRAM FILE` for both versions, and then `cmp`. If the program has the path of its own folder in it, as the translator does, build both with the same one.
 
-**19. Give a named result its value last.** C's habit is to start with `yes = 0`. In `rax` it is lost at the next call, whose answer comes there too:
+**19. Give a named result its value last.** C's habit is to start with `yes = 0`. In `rax` it is lost at the next call, whose answer comes there too ([what a call destroys](reference.md#what-a-call-destroys)):
 
 ```j10 wrong early_default
 mov 0, yes

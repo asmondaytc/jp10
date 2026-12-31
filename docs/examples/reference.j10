@@ -72,7 +72,7 @@ function start {
     fit big, small
     je { call exit(1) }          # it fit: skip
     fit big, small
-    je { trap }                 # it always fits: big is a digit
+    je { trap }                 # it always fits, big is a digit: skip
 
     if days_in(4) = 30 && big > days_in(2) {
         call f()

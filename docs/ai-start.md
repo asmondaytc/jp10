@@ -27,7 +27,7 @@ if number > 0 { call print("above 0\n") }
 
 ```j10
 fit number, small           # number goes into a smaller type, if it fits
-je { call exit(1) }         # it did not fit
+je { call exit(1) }         # it fit: skip
 ```
 
 When it always fits, write `je { trap }`: `trap` stops the program there if you were wrong. It is for a mistake in the program, never for one of the user.
@@ -135,7 +135,7 @@ if twice(4) > 7 { inc sum }
 mov ask getpid(), pid       # process id
 ```
 
-**8. A named result is filled; an unnamed one is returned.** `returns rax product: i64` wants `mov VALUE, product` and a bare `return`. `returns rax i64` wants `return VALUE`.
+**8. A named result is filled; an unnamed one is returned.** `returns rax product: i64` wants `mov VALUE, product` and a bare `return`. `returns rax i64` wants `return VALUE`. Fill a result in `rax` after the last call: the next one destroys it.
 
 ```j10 wrong named
 mov number, product
@@ -149,7 +149,7 @@ imul 3, product
 return
 ```
 
-**9. Keep a value across a call in a register the call keeps,** such as `rbx`, `rbp` or `r12`-`r15`, or put `preserve rcx { ... }` around the call. A function that uses `rbx` has to preserve it, or list it in `changes`.
+**9. Keep a value across a call in a register the call keeps,** such as `rbx`, `rbp` or `r12`-`r15`, or put `preserve rcx { ... }` around the call. The reference has [what a call destroys](reference.md#what-a-call-destroys), for each kind of call. A function that uses `rbx` has to preserve it, or list it in `changes`.
 
 ```j10 wrong kept
 loop {
@@ -161,7 +161,7 @@ loop {
 rbx left    : i64
 ```
 
-**10. List what your calls destroy.** `print` destroys `rax`, `rcx`, `rdx`, `rsi`, `rdi` and `r8`-`r11`, and `xmm0` with a decimal. A system call destroys `rax`, `rcx`, `r11` and the argument registers it loads. The flags are gone after either. A call in a test destroys them on every path, also when `&&` or `||` skips it.
+**10. List what your calls destroy.** They count as changed by your function too. This one calls `print`; the [table](reference.md#what-a-call-destroys) has the other kinds:
 
 ```j10 wrong lists
 show(rdi number: i64)
@@ -245,7 +245,7 @@ mov number as i32, small
 
 ```j10
 fit number, small           # number goes into a smaller type, if it fits
-je { call exit(1) }         # it did not fit
+je { call exit(1) }         # it fit: skip
 ```
 
 **16. Read a call's result on every way out of a `preserve`.** Put the way out before the call, when it can go there.

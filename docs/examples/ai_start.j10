@@ -143,7 +143,7 @@ function start {
 
     mov 7, number
     fit number, small           # number goes into a smaller type, if it fits
-    je { call exit(1) }         # it did not fit
+    je { call exit(1) }         # it fit: skip
     call print(small, "\n")
     mov 0, args[2]
     if args[2] = 0 { call print("ends in 0\n") }

@@ -304,7 +304,7 @@ if days_in(4) = 30 && big > days_in(2) {
 
 ```
 fit big, small
-je { trap }                 # it always fits: big is a digit
+je { trap }                 # it always fits, big is a digit: skip
 ```
 
 - It is the processor's `ud2`, in every build, with `--check` and in a test build. The program ends with `SIGILL`, status 132 in a shell and from `jp10 run`. JP10 writes no message; a debugger stops on the line, with every register as it was.
@@ -348,6 +348,21 @@ functions
 - An argument can be a number, a variable, a string, a text name or an array, which is passed as its address.
 - In a system call declaration, `len: i64 = buf.len` lets the caller leave the length out for a string or text name.
 
+### What a call destroys
+
+| A call of | Destroys, besides the flags |
+| --- | --- |
+| a JP10 function | The registers and variables in its `changes`, and the register of its result. `jp10 public LIBRARY` shows them |
+| `print`, `eprint` | `rax` `rcx` `rdx` `rsi` `rdi` `r8`-`r11`, and `xmm0` when they print a decimal |
+| the kernel, with `ask` | `rax` `rcx` `r11`, and the registers its arguments go in |
+| a C function | `rax` `rcx` `rdx` `rsi` `rdi` `r8`-`r11`, and every `xmm` register |
+
+- **The registers the arguments go in are written before every call,** so what they held before is gone, whatever the function lists.
+- **A function lists what its calls destroy** in its own `changes`, as if it did it itself.
+- **A call in a test destroys them on every path,** also when `&&` or `||` skips it.
+- **To keep a value across a call,** put it in a register the call leaves alone, or put `preserve` around the call (chapter 9). `print`, the kernel and C all leave `rbx`, `rbp` and `r12`-`r15` alone. A JP10 function does when it doesn't list them.
+- **A result in `rax` is lost at the next call** that destroys `rax` or gives its own result there. Read it, or move it, first.
+
 ## 9. Registers and the stack
 
 ```
@@ -360,7 +375,7 @@ function f {
 
 Both go at the top of the function, before any code, in either order.
 
-**Every register starts out empty.** Reading one before it has a value is an error. Reading one after something destroyed it is also an error. The check follows every path, and goes round loops until nothing changes.
+**Every register starts out empty.** Reading one before it has a value is an error. Reading one after something destroyed it is also an error ([what a call destroys](#what-a-call-destroys)). The check follows every path, and goes round loops until nothing changes.
 
 **One register can have two names.** Writing one name destroys the value under the other.
 
@@ -706,9 +721,17 @@ Every sort is stable: equal items keep their order. It is a merge sort, so a lis
 | `sort_text(p, n)`, `sort_text_reads(p, n)` | A list of `n` texts, a `**u8` or a `*reads *u8`, byte by byte, the bytes unsigned |
 | `sort_records(p, n, bytes, keys, nkeys)` | `n` records of `bytes` bytes from `p`, by `nkeys` keys |
 
-All give `i64`: 0, -12, or -22 for `n` below 0; and for `sort_records`, -22 also for `bytes` below 1, `n` times `bytes` above the largest `i64`, `nkeys` below 1 or more than `bytes`, a kind that is not one, or a key that does not lie inside the record. All destroy `rcx` `rdx` `rsi` `rdi`, `r8`-`r11` and `xmm0`-`xmm2`.
+All give `i64`: 0, -12, or -22 for `n` below 0; and for `sort_records`, -22 also for `bytes` below 1, `n` times `bytes` above the largest `i64`, `nkeys` below 1 or more than `bytes`, a kind that is not one, or a key that starts outside the bounds below. All destroy `rcx` `rdx` `rsi` `rdi`, `r8`-`r11` and `xmm0`-`xmm2`.
 
 **Keys.** `keys` is a list of two numbers for each key: where the key is in a record, `offsetof(Person, age)`, and its kind: `SORT_I32`, `SORT_U32`, `SORT_I64`, `SORT_U64`, `SORT_F64` or `SORT_TEXT` (a pointer to text), with `+ SORT_DOWN` for largest first. The first key decides; the next only between records the first finds equal. A list in `data` can hold them, as `by_age` below.
+
+| Kind | Bytes it reads | Where the key may start |
+| --- | ---: | --- |
+| `SORT_I32`, `SORT_U32` | 4 | 0 to `bytes` - 4 |
+| `SORT_I64`, `SORT_U64`, `SORT_F64` | 8 | 0 to `bytes` - 8 |
+| `SORT_TEXT` | 8, the pointer | 0 to `bytes` - 8 |
+
+Both ends are allowed, and `SORT_DOWN` changes neither column. Anything else gives -22, before a record is moved. There is no kind for a field of 1 or 2 bytes, nor for an `f32`.
 
 **The kind must match the field, and jp10 cannot check it.** The offset is only a number: it says nothing of the field's type. A mistake builds, runs, and gives a wrong order with no message:
 

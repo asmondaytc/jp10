@@ -113,7 +113,7 @@ Read `cmp 0, n` then `jg` as “jump if **n** is greater than 0”.
 | b greater than or equal to a | `jge` | `jae` |
 <!-- end -->
 
-After `test`: `jz` `jnz`. After signed arithmetic: `jo` `jno` (overflow).
+After `test`: `jz` `jnz`. After a signed `add`, `sub`, `neg`, `inc`, `dec` or `imul`, and nothing else: `jo` `jno` (overflow). Not after an `imul` on an `i8`.
 
 | Write | Does |
 | --- | --- |
@@ -152,7 +152,7 @@ preserve rcx, rdx { ... }            # put back at every way out
 ```
 
 - A result with no name needs `return VALUE`, or `return f(x)` to pass on a call's result.
-- A system call destroys `rax`, `rcx`, `r11` and the registers its arguments go in. Always safe across one: `rbx` `rbp` `r12`-`r15`.
+- What each kind of call destroys is in the reference: [what a call destroys](reference.md#what-a-call-destroys). `rbx` `rbp` `r12`-`r15` are safe across `print`, `ask` and C; across a JP10 function, when it does not list them.
 - `r11` is the scratch register for memory to memory, so a function that uses it lists it in `changes`.
 - Lists of registers may use ranges: `changes rax, r8-r11, xmm0-xmm3`.
 
@@ -209,16 +209,16 @@ call print(x, " ", places(n, 3), "\n")
 | `arena_init(a, size)`, `arena_alloc(a, n)`, `arena_free(a)` | Many pieces, given back at once |
 | `term_start()` ... `term_key()` ... `term_end()` | A full screen and single keys; `term_end` once, in `start` |
 | `print_bytes(p, n)` | `n` bytes into the line, zero bytes too |
-| `file_info(path, info)`, `file_read_all(path, out, size)`, `file_write_all(path, p, n)` | `use files`: what a file is; a whole file at once |
+| `file_info(path, info)`, `file_read_all(path, out, size)`, `file_write_all(path, p, n)` | `use files` and `use heap`: what a file is; a whole file at once |
 | `file_replace(path, p, n)` | Saves a file without ever losing the old one |
 | `walk_start(w, root)`, `walk_next(w)`, `walk_end(w)` | Every entry below a folder, one at a time; links not followed |
-| `sort_i64(p, n)`, `sort_text(p, n)`, `sort_records(p, n, bytes, keys, nkeys)` | `use sort`: stable; `keys` is pairs of `offsetof` and `SORT_` kind, the first deciding |
-| `strbuf_init(b)`, `strbuf_add(b, s)`, `strbuf_free(b)` | `use strbuf`: text that grows; `b.p` is ready to print |
-| `hash_bytes(p, n)`, `hash_file(path, limit, out)` | `use hash`: XXH64 |
+| `sort_i64(p, n)`, `sort_text(p, n)`, `sort_records(p, n, bytes, keys, nkeys)` | `use sort` and `use heap`: stable; `keys` is pairs of `offsetof` and `SORT_` kind, the first deciding |
+| `strbuf_init(b)`, `strbuf_add(b, s)`, `strbuf_free(b)` | `use strbuf` and `use heap`: text that grows; `b.p` is ready to print |
+| `hash_bytes(p, n)`, `hash_file(path, limit, out)` | `use hash`, `use files` and `use heap`: XXH64 |
 | `mul_high_u64(a, b)`, `mul_high_i64(a, b)` | `use wide`: the high 64 bits of a multiply; `imul` gives the low 64 |
 | `count_bits(x)`, `leading_zeros(x)`, `trailing_zeros(x)` | `use bitops`: how many bits of a `u64` are 1, or 0 above or below all the 1s; 64 zeros in 0 |
 | `bit_test(x, bit)`, `bit_set(x, bit)`, `bit_clear(x, bit)`, `bit_flip(x, bit)` | `use bitops`: bit 0 to 63 of a `u64`; `bit_test` gives 1 or 0, the others the new value |
-| `run_wait(args)`, `run_capture(args, input, length, out, errors)`, `run_forget(args)`, `run_error_text(err)` | `use process`: another program; `args` ends in 0. Gives its exit status, below 0 if it never started; `run_error_text` says why. `run_exec(args, env)` puts it in this program’s place |
+| `run_wait(args)`, `run_capture(args, input, length, out, errors)`, `run_forget(args)`, `run_error_text(err)` | `use process`, `use strbuf`, `use files` and `use heap`: another program; `args` ends in 0. Gives its exit status, below 0 if it never started; `run_error_text` says why. `run_exec(args, env)` puts it in this program’s place |
 
 ## Calling C
 
