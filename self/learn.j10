@@ -10412,6 +10412,10 @@ function say_divisor {
     stack depth  : i64
           factor : i64
           have   : i64
+          factor_met : i64             # 1: the last write of the factor was met
+          name_met   : i64             # 1: the last write of rax was met
+          this_factor : i64            # 1: it is this instruction
+          this_name   : i64
           sign0  : i64
           number : *u8                 # the divisor
           said   : *u8
@@ -10428,6 +10432,8 @@ function say_divisor {
         mov 0, sign0
         if answer = I_IMUL { mov 1, sign0 }
         mov 0, have
+        mov 0, factor_met
+        mov 0, name_met
         mov 0, factor
         mov 0, name
         mov -1, shift
@@ -10437,6 +10443,26 @@ function say_divisor {
             mov j, which
             mov its, other
             if same_block(work, which, other) = 0 { break }
+            # Only the last write of a register before the multiply says what it holds there,
+            # whatever instruction that is.
+            mov 0, this_factor
+            mov 0, this_name
+            if factor_met = 0 {
+                mov j, which
+                mov web_made(work, which, reg0), found
+                if found != 0 {
+                    mov 1, factor_met
+                    mov 1, this_factor
+                }
+            }
+            if name_met = 0 {
+                mov j, which
+                mov web_made(work, which, AX), found
+                if found != 0 {
+                    mov 1, name_met
+                    mov 1, this_name
+                }
+            }
             mov j, which
             mov insn_of(work, which), insn
             mov insn.ops, op
@@ -10447,12 +10473,12 @@ function say_divisor {
             mov j, which
             mov insn_of(work, which), insn
             mov insn.ops, op
-            if op[1].reg = reg0 && op[0].kind = OP_IMM && have = 0 {
+            if op[1].reg = reg0 && op[0].kind = OP_IMM && this_factor != 0 {
                 mov op[0].number, other
                 mov other, factor
                 mov 1, have
             }
-            if op[1].reg = AX && op[0].kind = OP_REG && name = 0 {
+            if op[1].reg = AX && op[0].kind = OP_REG && this_name != 0 {
                 mov j, which
                 mov op[0].reg, other
                 mov web_read(work, which, other), found
