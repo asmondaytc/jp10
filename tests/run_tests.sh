@@ -2712,11 +2712,18 @@ check_costs() {     # JP10
 # Each tests/mutants/NAME.mut is one deliberate mistake.  A copy of jp10
 # with that mistake must fail at least one of the checks above.
 
-# The checks in the order a broken copy tries them: first those for the
-# file it breaks (its "file" line), then the rest.  Any check that fails
-# catches it; the order only saves time.
+mutant_checks="errors values trap elseif calltest lists notes ask instructions loud printed again words listing runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep costs liblist"
+
+# named_check NAME: the check that tests/mutants/first.list names for that broken copy, or nothing
+named_check() {
+    awk -v name="$1" '$1 == name { print $2; exit }' tests/mutants/first.list
+}
+
+# The checks in the order a broken copy tries them: first the one that
+# first.list names for it, then those for the file it breaks (its "file"
+# line), then the rest.  Any check that fails catches it; the order only
+# saves time.
 mutant_tests() {   # MUT
-    all="errors values trap elseif calltest lists notes ask instructions loud printed again words listing runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep costs liblist"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -2727,10 +2734,55 @@ mutant_tests() {   # MUT
         *) first= ;;
     esac
     case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; */loud_*) first=loud ;; */printed_*) first=printed ;; */again_*) first=again ;; */words_*) first=words ;; */listing_*) first=listing ;; */costs_*) first=costs ;; */newer_*) first=ask ;; */liblist_*) first=liblist ;; esac
-    echo $first
-    for t in $all; do
+    named=$(named_check "$(basename "$1" .mut)")
+    # (one that is no check, as after a wrong word in that file, would be tried and fail: it would "catch")
+    case " $mutant_checks " in *" $named "*) first="$named $(echo " $first " | sed "s/ $named / /")" ;; esac
+    for t in $first; do echo $t; done
+    for t in $mutant_checks; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
     done
+}
+
+# Notes, never a failure, on rows of first.list that are out of date: they save no time any more.
+first_list_notes() {
+    no_copy= no_check=
+    while read -r name check rest; do
+        case $name in ''|'#'*) continue ;; esac
+        [ -f "tests/mutants/$name.mut" ] || no_copy="$no_copy $name"
+        case " $mutant_checks " in *" $check "*) ;; *) no_check="$no_check $name" ;; esac
+    done < tests/mutants/first.list
+    [ -z "$no_copy" ] || echo "note  first.list: there is no broken copy of this name:$no_copy"
+    [ -z "$no_check" ] || echo "note  first.list: the check named for these does not exist:$no_check"
+}
+
+# The object files of the translator with nothing broken, one for each of src/*.c, made once.
+# (Not of a file that has JP10_SYSCALLS in it, the path of a copy's own lib/.)
+mutant_objects() {  # FOLDER
+    rm -rf "$1"
+    mkdir -p "$1"
+    grep -L JP10_SYSCALLS src/*.c | xargs -P "$JOBS" -I{} sh -c '
+        o=$1/$(basename "$2" .c)
+        gcc -std=c99 -O1 -c -o "$o.part" "$2" 2> /dev/null && mv "$o.part" "$o.o"' - "$1" {}
+    cp src/*.c src/*.h "$1/"        # what they were made from
+}
+
+# build_mutant DIR OBJECTS: DIR/broken/jp10 from DIR/*.c, as one gcc with all of them makes it.
+# A file that is the same as the one in OBJECTS, with every header the same, is not compiled again.
+build_mutant() {
+    headers=same
+    for f in "$1"/*.h; do cmp -s "$f" "$2/${f##*/}" || headers=other; done
+    parts=      # (the objects, linked in the order of the files)
+    for f in "$1"/*.c; do
+        o=$2/$(basename "$f" .c).o
+        if [ $headers = other ] || [ ! -f "$o" ] || ! cmp -s "$f" "$2/${f##*/}"; then
+            o=$1/$(basename "$f" .c).o
+            gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$1/lib/syscalls.j10\"" -c -o "$o" "$f" || return 1
+        fi
+        parts="$parts ${o##*/}"
+        ln -sf "$o" "$1/broken/${o##*/}" 2> /dev/null
+    done
+    (cd "$1/broken" && gcc -o jp10 $parts) || return 1
+    (cd "$1/broken" && rm -f $parts)
 }
 
 # One broken copy, built in ROOT's $OUT/mutants: its line, on standard
@@ -2752,7 +2804,7 @@ run_mutant() {   # MUT ROOT
         bad "broken copy $short" "$(cat "$dir/mutate.err")"
         return
     fi
-    if ! gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$dir/lib/syscalls.j10\"" -o "$dir/broken/jp10" "$dir"/*.c 2> "$dir/gcc.err"; then
+    if ! build_mutant "$dir" "$2/$OUT/objects" 2> "$dir/gcc.err"; then
         bad "broken copy $short builds" "$(cat "$dir/gcc.err")"
         return
     fi
@@ -2763,6 +2815,11 @@ run_mutant() {   # MUT ROOT
             break
         fi
     done
+    named=$(named_check "$short")
+    case " $mutant_checks " in
+        *" $named "*) [ -z "$caught" ] || [ "$test" = "$named" ] \
+            || echo "note  first.list: $short is caught by $test, not by $named" ;;
+    esac
     if [ $mut = unbroken ]; then
         if [ -z "$caught" ]; then
             ok "a copy of jp10 with no mistake passes every check the broken copies are caught by"
@@ -2822,6 +2879,10 @@ section_want=$(echo $mutants | wc -w)       # one line for each
 # lock).
 rm -rf "$OUT/mutres" "$OUT/work"
 mkdir -p "$OUT/mutres"
+if [ -n "$mutants" ]; then
+    first_list_notes
+    mutant_objects "$ROOT/$OUT/objects"
+fi
 nmut=$(echo $mutants | wc -w)
 if [ "$JOBS" -gt 1 ] && [ "$nmut" -gt 1 ]; then
     slots=$JOBS
@@ -2831,7 +2892,7 @@ if [ "$JOBS" -gt 1 ] && [ "$nmut" -gt 1 ]; then
         W="$ROOT/$OUT/work/$s"
         mkdir -p "$W/$OUT"
         tar -cf - --exclude=./.git --exclude="./$OUT" . | (cd "$W" && tar -xf -)
-        (cd "$OUT" && tar -cf - --exclude=./work --exclude=./mutants --exclude=./mutres --exclude=./tmp .) \
+        (cd "$OUT" && tar -cf - --exclude=./work --exclude=./mutants --exclude=./mutres --exclude=./objects --exclude=./tmp .) \
             | (cd "$W/$OUT" && tar -xf -)
         (
             cd "$W" || exit 1
