@@ -18,6 +18,7 @@ Everything after `--` goes to gcc, as you would give it to build the file: `-D`,
 
 - It needs gcc, which `jp10` itself needs only for C from 2.0 on, and objdump, which comes with `as` and `ld`. It was made with gcc 16.2 and objdump 2.47.50.
 - C that does not compile shows gcc's own messages, and the status is 1. When gcc is not there, or Linux refuses to start it, `learn` says that gcc could not be started.
+- With `JP10_LEARN_DEBUG` set in the environment, it also shows on standard error what it gave to `jp10 check`: see [Commands](reference.md#24-commands) in the reference.
 - When it refuses a function, it says so at the end, names them, and the status is 1. Everything it did write is still printed.
 - What it prints is a library, `library count` for `count.c`, as the C has no `start`. It passes `jp10 check` with nothing to say.
 
@@ -129,5 +130,6 @@ Calls between the functions of one file work, and a function that calls a refuse
 ## 5. How it is tested
 
 - Each lesson's output is fixed in `tests/learn/`, builds with nothing to say but that note, and agrees with its C on 10,000 random inputs and the difficult ones, in the three builds.
+- `self/cmdtest.sh` compares `jp10 learn` with `jp10-seed learn`, the one in C, on the lessons, on random functions, and with what gcc and objdump say cut off or damaged. The output, the messages and the status have to be the same there, to the byte.
 - 500 random C functions, from a fixed seed, use what the lessons use. Each one learn writes agrees with its C; each one it does not write is refused with a reason.
 - learn runs on every file of JP10's own C source without crashing or hanging, and `jp10 check` refuses none of what it writes.

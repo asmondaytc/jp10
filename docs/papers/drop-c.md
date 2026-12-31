@@ -592,7 +592,7 @@ jp10: error: jp10 learn is not in 2.0
 - **The C one gets features of the language and checks:** contracts, `asks`, the register checks. A line of the list for one of these is caught up on at each release, from 2.1 on.
 - **It never gets commands or tooling,** such as `jp10 time` (Ted, December 30, 2026; until then this was open). Their lines in `self/allowed.list` stay for good.
 - **A fault in a command it already has is repaired,** in both translators (Ted, December 31, 2026). `header`, `learn` and `users` are such commands. A repair is a bug fix and gives the seed nothing new.
-- **On that day the list has no line that the C one has to catch up on.** `jp10 time` and how `jp10` finds its `lib/` stay. The lines of `learn` are the other way round, as the seed has it and `jp10` has not: they go when `jp10` gets it (`learn.md`).
+- **On that day the list has no line that the C one has to catch up on.** `jp10 time` and how `jp10` finds its `lib/` stay. The lines of `learn` were the other way round, as the seed had it and `jp10` had not. They went when `jp10` got it, in `b8bd95e` (`learn.md`).
 
 ### The release
 
