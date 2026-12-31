@@ -69,6 +69,9 @@ LIST
     for n in 1 21 22; do
         echo "$n junk-build fails"  # the program of the build before is there
     done
+    for n in 1 8; do
+        echo "$n stderr unsaid"     # what a program writes to standard error is not what its file says
+    done
 }
 
 one_case() {    # N SECTION WHAT HOW
@@ -78,6 +81,7 @@ one_case() {    # N SECTION WHAT HOW
     cd "$d" || return
     make jp10 > /dev/null 2>&1
     jp10=./jp10
+    by= unmade=             # words the failure must have; why the fault could not be made
     case "$3 $4" in
         "gdb silent")
             mkdir bin
@@ -90,6 +94,13 @@ one_case() {    # N SECTION WHAT HOW
             printf '#!/bin/sh\n# %s/lib/syscalls.j10\n[ "$JP10_TEST_BUILD" = 1 ] && [ "$1" = build ] && exit 1\nexec %s/jp10 "$@"\n' "$d" "$d" > jp10-junk
             chmod +x jp10-junk
             jp10=./jp10-junk ;;
+        "stderr unsaid")
+            by="to standard error"
+            tr a b < tests/printbytes.stderr > stderr.wrong
+            if [ ! -s stderr.wrong ] || cmp -s stderr.wrong tests/printbytes.stderr; then
+                unmade="tests/printbytes.stderr has no a that could be changed"
+            fi
+            mv stderr.wrong tests/printbytes.stderr ;;
         *"-check hangs")        # stopped after 5 s here
             only=
             [ "$3" = every-check ] || only=tests/errors/check_via_rsp.j10
@@ -107,7 +118,11 @@ one_case() {    # N SECTION WHAT HOW
     JP10=$jp10 JP10_QUICK=1 JP10_JOBS=1 JP10_SECTIONS=$2 sh tests/run_tests.sh > log 2>&1
     status=$?
     n=$(grep -ac '^FAIL  ' log)
-    if [ "$n" -gt 0 ] && [ $status != 0 ]; then
+    if [ -n "$unmade" ]; then
+        echo "NOT NOTICED  section $2, $3 $4: the fault was not made: $unmade"
+    elif [ -n "$by" ] && ! grep -aA3 '^FAIL  ' log | grep -q "$by"; then
+        echo "NOT NOTICED  section $2, $3 $4: no failure says \"$by\"; $n FAIL, first: $(grep -am1 '^FAIL  ' log | cut -c7-110)"
+    elif [ "$n" -gt 0 ] && [ $status != 0 ]; then
         echo "noticed      section $2, $3 $4: $n FAIL, first: $(grep -am1 '^FAIL  ' log | cut -c7-110)"
     elif grep -aq '^skip  ' log; then      # what uses it may not have run
         echo "cannot tell  section $2, $3 $4: $(grep -am1 '^skip  ' log | cut -c7-160)"
