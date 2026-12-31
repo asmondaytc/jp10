@@ -1752,6 +1752,16 @@ Rename the program's one; the message names it. Only a function clashes with a s
 - `sdl2` and `gtk3` were made again from SDL 2.32.76 and GLib 2.90.3: only version numbers differ.
 - As in 2.0: `jp10 learn` is `jp10-seed learn` until 2.1, and the tarball of the program works only when it is unpacked in `/usr/local`.
 
+**Notes for version 2.0.2 (`jp10 --version` prints `JP10 2.0.2`).** Faults of `jp10-seed learn` are repaired, and nothing else changes: what 2.0.1 builds, 2.0.2 builds.
+
+- **Fixed: `learn` could write a call to the wrong function, and say nothing.** It cut a called function's name at 99 letters, and at a `$` or an accented letter. With `go` and `go$far` in one file, a call to `go$far` was written as a call to `go`. Names stay whole now. JP10 has no names with a `$` or an accented letter, so a function that calls one is refused, with the reason.
+- Fixed: `learn` never ended on some variable names of more than 70 letters: one that needed a second name, or two with the same first 71 letters.
+- Fixed: `learn` crashed on a function that is `always_inline` and also declared `extern`, and wrote nothing for that file. Now it writes it like any other.
+- Fixed: `learn` crashed when gcc had made a copy of a function (only with an option such as `-fipa-cp-clone`), and wrote nothing for that file. Now it writes the function itself, and refuses what calls the copy, with the reason.
+- Fixed: `learn` crashed on a function with a parameter that has no name, which C23 allows, and wrote nothing for that file. Now it refuses that function, and writes the others.
+- Fixed: for `goto *p`, `learn` read outside a table of its own. Now it refuses such a function: a jump out of the function.
+- Fixed: `learn` could write gcc's instruction, the comment beside a line, into memory it had given back, and the comment was lost. The JP10 it wrote was right.
+
 **Notes for version 2.1 (not released yet).**
 
 - **New: `jp10` finds its `lib/` beside itself** (the paper is `docs/papers/lib-beside.md`, approved by Ted, Dec 29, 2026). It looks in `lib/` beside the program, then in `../share/jp10/lib`, and then in the path built in. So the tarball of the program works in any folder, and a folder of `make install DIR=FOLDER` can be moved. `jp10-seed` has only the path built in, for good.

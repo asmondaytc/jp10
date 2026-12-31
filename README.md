@@ -3,8 +3,8 @@
 JP10 is a structured assembly language for x86-64 Linux. You write real
 instructions, with names for registers, declared functions, and blocks
 instead of labels; `jp10` checks what you wrote and turns it into GNU
-assembly, line for line, with nothing hidden. It is at version 2.0.1
-(`jp10 --version`): code you have written keeps building and keeps doing
+assembly, line for line, with nothing hidden. The newest release is
+2.0.2: code you have written keeps building and keeps doing
 the same. The rare change that affects it is in the release notes, and
 `jp10 upgrade` finds each place (docs/reference.md). 2.0 makes one: system
 calls are written with `ask`.
@@ -170,7 +170,7 @@ comparison is skipped, saying both versions, and the rest still runs).
 The notes are in PLAN.md under "Notes for version 1.1.1".
 
 The tags `v1.0`, `v1.0.1`, `v1.1`, `v1.1.1`, `v1.2`, `v1.3`, `v1.4`,
-`v2.0` and `v2.0.1` are the releases.
+`v2.0`, `v2.0.1` and `v2.0.2` are the releases.
 
 JP10 is free software under the MIT license: see [LICENSE](LICENSE).
 
@@ -201,7 +201,7 @@ programs that use C.
 
 ```
 make                        # builds jp10-seed and jp10 here; they find their libraries in lib/
-make test                   # every test, before a push (about 50 minutes on a quiet machine)
+make test                   # every test, before a push (about 45 minutes on a quiet machine)
 make check                  # the quick run, for everyday work (6 to 8 minutes)
 make apps                   # jpterm and mdedit, in apps/ (mdedit needs GTK 3)
 sudo make install           # jp10 and jp10-seed in /usr/local/bin, lib/ in /usr/local/share/jp10
