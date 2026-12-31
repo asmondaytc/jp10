@@ -1300,6 +1300,10 @@ rows() {
     # CHLD is set back before the first child, or nobody hears how it ended
     row guard:start start 'call default_chld()' ''
     row guard:start start 'call default_chld() @@ mov start_guard(way, base), y' '# @@ mov start_guard(way, base), y ~~ preserve rax { call default_chld() }'
+    # This one makes every command wait for ever.  Keep it, also when it looks like a double:
+    # it alone guards the time limit in self/jtest.sh (watch).  Without that limit it is "not
+    # tested", and that fails this script.
+    row guard:start default_chld 'mov 0, act.handler                 # SIG_DFL' 'mov SIG_IGN, act.handler'
     row guard:start fork_shell 'call hold_stops(0)         # the signals as they were' ''
     row guard:two guard_start 'call set_mask(SETMASK, mask)   # as at the start, but for that' ''
     row guard:two guard_start 'and 0xFFFFFFFFFFFFAFF8, mask' ''

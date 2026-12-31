@@ -28,6 +28,7 @@ t=$(cd "$d" && pwd)
 # What a broken translator leaves running goes too: all that works in this folder, which
 # nobody else knows.
 clean() {
+    kill "$(cat "$t/watcher")"
     for id in $(pgrep .); do
         [ "$id" = $$ ] || case $(readlink "/proc/$id/cwd") in "$t"/*) kill -KILL "$id" ;; esac
     done
@@ -54,15 +55,53 @@ is() {
 number() { case $1 in HUP) echo 1 ;; INT) echo 2 ;; QUIT) echo 3 ;; ILL) echo 4 ;; KILL) echo 9 ;; PIPE) echo 13 ;; TERM) echo 15 ;; esac; }
 now() { echo $(($(date +%s%N) / 1000000)); }
 
-# until_true COMMAND...: within 20 seconds, or it says so
+# Two things here can last for ever: a jp10, and a wait for something to happen.  Both have
+# these seconds, by the clock: LONGEST at first, and once one of them reached it, AFTER for
+# all the others, or a guardian that waits for ever would take this script past the limit that
+# self/broken.sh has for all of it.  What is late after the first may only have been slow, and
+# its line says so.  How the numbers were measured stands in the note of the commit: the
+# slowest is meant to be, in part two, where each file is opened 0.4 seconds late (15 seconds).
+LONGEST=45
+AFTER=2
+# (these two start no process: a wait here often has to see a moment that is soon over)
+seconds() { read -r up_seconds _ < /proc/uptime; up_seconds=${up_seconds%.*}; }
+limit() { given=$LONGEST; [ ! -e "$t/overdue" ] || given=$AFTER; }
+# late SECONDS WHAT: a failure, by the name of its part
+late() {
+    note=
+    [ ! -e "$t/overdue" ] || note=" (look at the first that was late: this one may only have been slow)"
+    echo "FAIL part $(cat "$t/part"): not in $1 seconds: $2$note" >> "$log"
+    : > "$t/overdue"
+}
+# until_true COMMAND...: true within that time, or it says so
 until_true() {
-    k=0
+    seconds
+    begun=$up_seconds
     until "$@" 2> /dev/null; do
-        k=$((k + 1))
-        [ $k -lt 2000 ] || { echo "FAIL it never came: $*" >> "$log"; return 1; }
+        seconds
+        limit
+        [ $((up_seconds - begun)) -lt $given ] || { late "$given" "it never came: $*"; return 1; }
         sleep 0.01
     done
 }
+# Most cases look at which process started which, so no run gets a timeout of its own: one
+# watcher sees to all of them, and kills one that is late.  It goes by the folder, which no
+# other jtest shares, and never by a name alone.
+watch() {
+    while kill -0 $$; do
+        sleep 1
+        limit
+        for id in $(ps -eo pid=,etimes= | awk -v longest="$given" '$2 >= longest { print $1 }'); do
+            case $(readlink "/proc/$id/exe") in "$J"|"$C"|"$t"/small/*|"$t"/copy/*) ;; *) continue ;; esac
+            where=$(readlink "/proc/$id/cwd")
+            case $where in "$t"/*) ;; *) continue ;; esac
+            late "$given" "it did not end, in ${where#"$t"/}: $(tr '\0' ' ' < "/proc/$id/cmdline")"
+            kill -KILL "$id"
+        done
+    done
+}
+# (no child of this shell, or each wait would wait for it too)
+(watch > /dev/null 2>&1 & echo $! > "$t/watcher")
 there() { [ -e "$1" ]; }
 gone() { [ ! -e "$1" ]; }
 runs() { case $(ps -o stat= -p "$1" 2> /dev/null) in ''|Z*) return 1 ;; esac; }
@@ -2219,10 +2258,12 @@ elif [ -n "${JP10_PART:-}" ]; then
     run=$(printf '%s\n' $PARTS | sed -n "$((k + 1))p")
 fi
 for one in $run; do
+    echo "$one" > "$t/part"             # for the watcher
     "part_$one"
     cd "$ROOT" || exit 2
     wait
 done
+kill -0 "$(cat "$t/watcher")" 2> /dev/null || echo "FAIL the watcher is gone, so nothing had a time limit" >> "$log"
 grep '^FAIL' "$log"
 bad=$(($(grep -c '^FAIL' "$log") + fail))
 echo "guardian-cases $(wc -l < "$log")"
