@@ -1776,6 +1776,7 @@ Rename the program's one; the message names it. Only a function clashes with a s
 - Fixed: `jp10-seed learn` refused a function that multiplies two signed numbers as unsigned ones for the top half of the 128 bits, as it lost the cast. Now it writes it: `mul_high_u64(a as u64, b as u64)`.
 - Fixed: `jp10-seed learn` refused a multiply by a constant into another register, as in `long times(int c) { return c * 100; }`, and writes it now. Two of its comments were wrong, beside JP10 that was right: a note of a refused function stood in the next one, and a test of bits left out bit 63 and said "(null)" when it tested none, which gcc has no reason to write.
 - Changed: a build of `main` says `JP10 2.1-dev`, `jp10-seed` too, until 2.1 is released, so that none is taken for a release. A `lib/` that names no version is "2.0.2 or older" in the message.
+- **Decided: `jp10-seed` gets features of the language and checks, and never commands or tooling** (Ted, Dec 30, 2026; `docs/papers/drop-c.md`, "The seed rule"). It is a second witness, which gives the same `.s` to the byte, and not a second translator with every option. So `jp10 time` stays in `jp10` alone, for good. No program is built or refused differently.
 
 ## 12. Sample program: cat
 

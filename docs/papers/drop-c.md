@@ -584,10 +584,14 @@ jp10: error: jp10 learn is not in 2.0
 
 ### The seed rule
 
+**The seed's job is trust.** It is a second witness that gives the same `.s` to the byte, and not a second translator with every option (Ted, December 30, 2026).
+
 - **A new feature may be in `self/check` alone,** if the source of `self/check` does not use it. So the seed can always build it, and the gate, which does so first of all, shows it.
 - **What touches `asks`, contracts or the register check goes into both.** There a mistake is a wrong program or a missing message, and two translators that check each other are worth the work.
 - **One file lists what `self/check` has and the C one has not.** The gate allows what is in it, and nothing else. It is `self/allowed.list`, with a test that every line of it still holds. In it are `jp10 time`, and `jp10 learn` the other way round.
-- **The C one catches up on all of the list at each release,** from 2.1 on. So 2.0 does not wait for `jp10 time` in C. By 2.1 Ted decides whether a command like `jp10 time` ever has to be in the seed, or only features of the language.
+- **The C one gets features of the language and checks:** contracts, `asks`, the register checks. A line of the list for one of these is caught up on at each release, from 2.1 on.
+- **It never gets commands or tooling,** such as `jp10 time` (Ted, December 30, 2026; until then this was open). Their lines in `self/allowed.list` stay for good.
+- **On that day the list has no line that the C one has to catch up on.** `jp10 time` and how `jp10` finds its `lib/` stay. The lines of `learn` are the other way round, as the seed has it and `jp10` has not: they go when `jp10` gets it (`learn.md`).
 
 ### The release
 

@@ -113,7 +113,7 @@ The path of `lib/` stands in the debug information of the programs `jp10` builds
 - It touches no contract, no `asks` and no register check.
 - `jp10-seed` is not in the tarball. It is built from the source, for the folder it is in.
 
-In the project both use the same `lib/`, so the gate sees no difference. Still, it is one, and it goes in `self/allowed.list` **as a permanent difference, with that reason beside it.** The other lines there are what the C one catches up on at each release; this one is not. So it gets a kind of its own, and `self/allowtest.sh` checks that it still holds: beside a `lib/` with one library more, `jp10` finds that library and `jp10-seed` does not, and of a `lib/` with another version `jp10` says so and `jp10-seed` does not.
+In the project both use the same `lib/`, so the gate sees no difference. Still, it is one, and it goes in `self/allowed.list` **as a permanent difference, with that reason beside it.** What the C one catches up on at each release is lines for the language and for checks, and never those for commands or tooling (`drop-c.md`, "The seed rule"); this one stays. So it gets a kind of its own, and `self/allowtest.sh` checks that it still holds: beside a `lib/` with one library more, `jp10` finds that library and `jp10-seed` does not, and of a `lib/` with another version `jp10` says so and `jp10-seed` does not.
 
 ## What changes in the code
 
