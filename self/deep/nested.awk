@@ -3,7 +3,8 @@
 #   awk -v k=KIND -v n=N [-v to=up] -f nested.awk
 #
 # The constants and structs each need the next one: further down, or with to=up
-# the one above.  chain, braces and calls came later.
+# the one above.  chain, braces and calls came later.  unwritten is loops that may end
+# before a value is written, which is a mistake.
 function many(text,    i) { for (i = 0; i < n; i++) printf "%s", text }
 function entries(    i, at) {
     print "program deep\n\n" (k == "struct" ? "struct" : "const")
@@ -29,11 +30,15 @@ BEGIN {
     if (k == "*") { printf "data    p : "; many("*"); print "u8 = 0\n" }
     if (k == "[") print "data    t : i64[2] = { 0, 1 }\n"
     print "functions\n    start()\n    f(rdi x: i32)\n        returns rax y: i32\n\ncode\nfunction start {"
-    print "    regs  rbx n : i32\n\n    mov 1, n"
+    print "    regs  rbx n : i32" (k == "unwritten" ? "\n          r12 size : i32" : "") "\n\n    mov 1, n"
     if (k == "if")       { many("if n > 0 {\n"); print "mov 2, n"; many("}\n") }
     if (k == "else")     { many("if n = 9 {\nmov 8, n\n} else {\n"); print "mov 2, n"; many("}\n") }
     if (k == "jump")     { many("cmp 0, n\njle {\n"); print "mov 2, n"; many("}\n") }
     if (k == "loop")     { many("loop {\n"); print "mov 2, n"; many("break\n}\n") }
+    if (k == "unwritten") {
+        many("loop {\n"); print "cmp 5, n\nje break\nmov 1, size\ndec n"
+        many("cmp 0, n\n} jg\n"); print "mov size, n"
+    }
     if (k == "preserve") { many("preserve r12 {\n"); print "mov 2, n"; many("}\n") }
     if (k == "(")        { printf "mov "; many("("); printf "2"; many(")"); print ", n" }
     if (k == "-")        { printf "mov "; many("- "); print "2, n" }

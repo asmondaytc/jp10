@@ -196,6 +196,29 @@ const   REG_NONE = -1
         BY_IF = 10           # a test of whole numbers, which has none either
         BY_IF_DECIMAL = 11   # a test of decimals
         SLOT_N = 96
+        # Why a register is empty: see Gap.
+        WAY_OLD = 0          # there is no one way to name
+        WAY_FALSE = 1        # the if is false, or true
+        WAY_TRUE = 2
+        WAY_SKIPS = 3        # the jump skips its block or goes to its else, or does not
+        WAY_ENTERS = 4
+        WAY_NO_ROUNDS = 5    # the jump at the top of a loop skips it
+        WAY_BREAK = 6
+        WAY_NOT_YET = 7      # no round of the loop has written it yet
+        WAY_FIT = 8          # the value does not fit, from here on
+        WAY_FIT_JE = 9       # and a je with a block and no else comes after the fit
+        WAY_FIT_JNE = 10     # or a jne
+        GAP_NONE = 0
+        GAP_WEAK = 1         # WAY_NOT_YET: any if, jump or break after it is named instead
+        GAP_MAYBE = 2        # a way out of a loop, while no write is known that it skips
+        GAP_FIRM = 3
+        MEET_SIDES = 0       # the two sides of an if or a jump
+        MEET_ROUND = 1       # the end of a loop's body and its continues
+        MEET_TOP = 2         # the way into a loop and the way back
+        MEET_LEAVE = 3       # the ways out of a loop
+        GAPS_SIZE = 8 * SLOT_N
+        ELSE_GOES_ON = 2     # has_else: with an else if, so there is no one else to write in
+        MORE_ROUNDS = 10     # for the notes, once a loop has settled without them
         SETTLED_N = 4096                # one takes 28 KB, and 18 loops need up to 170
         NKEEP = 15
         NGROUPS = 5
@@ -595,6 +618,37 @@ struct  Spot {
             why: Why
             older: *Borrow               # the one noted before it, or 0
         }
+        # Why a register is empty at one point, noted in the second walk only.  It
+        # stays as it was made: more than one state has it.
+        Gap {
+            way: i64
+            firm: i64
+            line: i64                    # of the if, the jump, the loop, the break or the fit
+            wrote: i64                   # the line of the write on the other way,
+            name: reads *u8              # and what it writes
+            jump: reads *u8              # the word of a jump, or 0
+            has_else: i64
+            head: i64                    # of an else if: the line its chain begins on,
+            head_is: reads *u8           # and with what: "if" or "jump"
+            top: i64                     # only a write before this line helps, or 0:
+            top_is: reads *u8            # the outermost "if", "jump" or "loop"
+            round_of: *Stmt              # WAY_NOT_YET: the loop
+            before: *Gap                 # GAP_MAYBE: the note it had before
+            jump_line: i64               # WAY_FIT: the line of the jump after the fit
+        }
+        # An if, a jump or a loop where two ways meet, for the notes.
+        Meeting {
+            kind: i64
+            stmt: *Stmt
+            line: i64
+            has_else: i64
+            jump: reads *u8              # as in Gap
+            head: i64
+            head_is: reads *u8
+            top: i64                     # what a Gap gets when both sides are empty
+            top_is: reads *u8
+            lost: *Gap                   # RegWalk.old_words
+        }
         # One register, or one stack number or pointer, at one point.
         RegInfo {
             kind: i64
@@ -631,7 +685,8 @@ struct  Spot {
             saved: RegInfo[REG_N]
             saved_stamp: i64[REG_N]
             last_plain: *Stmt
-        }
+            gaps: **Gap                  # the second walk: why each empty one is, or 0.
+        }                                # States share it: see set_gap
         # A loop the walk is inside.  breaks and cont_at are heap states.
         LoopState {
             head: *Stmt
@@ -724,6 +779,11 @@ struct  Spot {
             local_regs: *i64
             nlocals: i64
             borrows: *Borrow             # the last line that borrowed r11, for a message
+            explain: i64                 # the second walk, which notes why a register is empty
+            old_words: *Gap              # its note for WAY_OLD
+            chain_if: *Stmt              # the else if that comes next,
+            chain_line: i64              # the line its chain begins on,
+            chain_is: reads *u8          # and with what
         }
 
 data    syscall_file : *u8 = 0
@@ -896,6 +956,10 @@ buffers gasb : StrBuf
         stat_lib : u64[18]
 
 text    t_dotj = ".j10"
+        t_if_is = "if"
+        t_else_if = "else if"
+        t_jump_is = "jump"
+        t_loop_is = "loop"
         t_jmp = "jmp"
         t_shift_count = "shift count "
         t_lines_are = " lines are"
@@ -1409,12 +1473,14 @@ functions
     note_params(rdi d: *Decl, rsi locs: *Local)
         returns rax nout: i64
         changes rcx, rdx, rsi, rdi, r8, r11
-    note_regs(rdi p: *Prog, rsi f: *FuncDef, rdx locs: *Local, rcx nloc: i64)
+    taken_name(rdi path: *u8, rsi d: *Decl, rdx nm: reads *u8, rcx line: i64, r8 first: i64, r9 reg: i64)
+        returns never
+    note_regs(rdi p: *Prog, rsi f: *FuncDef, rdx locs: *Local, rcx nloc: i64, r8 d: *Decl)
         returns rax nout: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes working
         uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
-    note_slots(rdi p: *Prog, rsi f: *FuncDef, rdx locs: *Local, rcx nloc: i64)
+    note_slots(rdi p: *Prog, rsi f: *FuncDef, rdx locs: *Local, rcx nloc: i64, r8 d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
         uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
@@ -2329,6 +2395,69 @@ functions
         changes rcx, rdx, rsi, rdi, r11
     merge_reg(rdi a: *RegInfo, rsi b: *RegInfo, rdx out: *RegInfo)
         changes rax, rcx, rdx, rsi, rdi, r11, r8, r9, r10
+    new_gap()
+        returns rax out: *Gap
+        changes rcx, rdx, rsi, rdi, r8-r11
+    copy_gap(rdi from: *Gap)
+        returns rax out: *Gap
+        changes rcx, rdx, rsi, rdi, r8-r11
+    gap_at(rdi st: *State, rsi i: i64)
+        returns rax out: *Gap
+    own_gaps(rdi st: *State)
+        returns rax table: **Gap
+        changes rcx, rdx, rsi, rdi, r8-r11
+    set_gap(rdi st: *State, rsi i: i64, rdx gap: *Gap)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    gap_firm(rdi gap: *Gap)
+        returns rax firm: i64
+    same_gap(rdi a: *Gap, rsi b: *Gap)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r11
+    same_gaps(rdi a: *State, rsi b: *State)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r11
+    make_meet(rdi w: *RegWalk, rsi s: *Stmt, rdx kind: i64)
+        returns rax out: *Meeting
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    jumps
+    note_chain(rdi w: *RegWalk, rsi s: *Stmt, rdx meet: *Meeting)
+        changes rax, rcx, rdi, r11
+    raise_top(rdi made: *Gap, rsi line: i64, rdx word: reads *u8)
+    carry_top(rdi made: *Gap, rsi gap: *Gap)
+        changes rdx, rsi, rdi
+    side_gap(rdi meet: *Meeting, rsi in_block: i64, rdx wrote: i64, rcx name: reads *u8, r8 gap: *Gap)
+        returns rax out: *Gap
+        changes rcx, rdx, rsi, rdi, r8-r11
+    round_gap(rdi meet: *Meeting, rsi wrote: i64, rdx name: reads *u8, rcx gap: *Gap)
+        returns rax out: *Gap
+        changes rcx, rdx, rsi, rdi, r8-r11
+    firm_gap(rdi gap: *Gap, rsi meet: *Meeting, rdx wrote: i64, rcx name: reads *u8)
+        returns rax out: *Gap
+        changes rcx, rdx, rsi, rdi, r8-r11
+    before_meeting(rdi gap: *Gap, rsi meet: *Meeting)
+        returns rax out: *Gap
+        changes rcx, rdx, rsi, rdi, r8-r11
+    one_empty(rdi gap: *Gap, rsi meet: *Meeting, rdx good: *RegInfo, rcx in_block: i64)
+        returns rax out: *Gap
+        changes rcx, rdx, rsi, rdi, r8-r11
+    both_empty(rdi one: *Gap, rsi two: *Gap, rdx meet: *Meeting)
+        returns rax out: *Gap
+        changes rcx, rdx, rsi, rdi, r8-r11
+    meet_gaps(rdi a: *State, rsi b: *State, rdx out: *State, rcx meet: *Meeting)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    mark_leaving(rdi w: *RegWalk, rsi st: *State, rdx way: i64, rcx ls: *LoopState, r8 line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    outside_loop(rdi w: *RegWalk, rsi ls: *LoopState, rdx gap: *Gap)
+        returns rax yes: i64
+        changes rsi, rdi, r11
+    drop_maybes(rdi st: *State)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    fit_gaps(rdi s: *Stmt, rsi in: *State, rdx taken: *State, rcx fall: *State)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    tell_empty(rdi gap: *Gap, rsi name: reads *u8, rdx path: *u8, rcx line: i64)
+        returns never
+    walk_again(rdi w: *RegWalk)
+        returns never
     merge_flags(rdi a: *RegFlags, rsi b: *RegFlags, rdx out: *RegFlags)
         changes rax, rdx, rsi, rdi, r11
     merge_state(rdi a: *State, rsi b: *State, rdx out: *State, rcx mark: *Stmt)
@@ -2400,7 +2529,7 @@ functions
         changes r11
     block_at(rdi base: *OpenBlock, rsi i: i64)
         returns rax out: *OpenBlock
-    put_back(rdi w: *RegWalk, rsi st: *State, rdx r: i64, rcx copy: *RegInfo, r8 copy_stamp: i64, r9 line: i64)
+    put_back(rdi w: *RegWalk, rsi st: *State, rdx r: i64, rcx copy: *RegInfo, r8 copy_stamp: i64, r9 line: i64, r10 saver: *Stmt)
         changes rax, rdx, rsi, rdi, r11
         uses    word_names, word_kinds
     close_block(rdi w: *RegWalk, rsi st: *State, rdx b: *OpenBlock, rcx line: i64)
@@ -2540,7 +2669,7 @@ functions
     kept_state(rdi n: i64, rsi st: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
-    merged(rdi a: *State, rsi b: *State, rdx w: *RegWalk)
+    merged(rdi a: *State, rsi b: *State, rdx w: *RegWalk, rcx meet: *Meeting)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
     walk_jump(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
@@ -2629,7 +2758,7 @@ functions
         changes noted, nnoted, working
         uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, instrs, jumps
         uses    left_out, foreign_jumps
-    regcheck_function(rdi prog: *Prog, rsi fn: *FuncDef, rdx d: *Decl, rcx m: *Member)
+    regcheck_function(rdi prog: *Prog, rsi fn: *FuncDef, rdx d: *Decl, rcx m: *Member, r8 explain: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted, working
@@ -9119,6 +9248,47 @@ function note_params {
     }
 }
 
+# A name in regs or stack that a parameter, the result or an entry before it has.  reg
+# is REG_NONE for one in stack.
+function taken_name {
+    regs rbx path0 : *u8
+          r12 d0 : *Decl
+          r13 name0 : reads *u8
+          r14 line0 : i64
+          r15 first0 : i64
+          rbp reg0 : i64
+          rax yes : i64
+          rax spelled : reads *u8
+
+    mov path, path0
+    mov d, d0
+    mov nm, name0
+    mov line, line0
+    mov first, first0
+    mov reg, reg0
+    mov 0, yes
+    if d0.has_result != 0 && d0.result_name != 0 { mov eq(d0.result_name, name0), yes }
+    if yes = 0 {
+        call eprint(path0, ":", line0, ": error: ", name0, " is already declared, on line ", first0, "\n    Give one of them another name.\n")
+        call leave(1)
+    }
+    mov reg_name(d0.result_reg), spelled
+    call eprint(path0, ":", line0, ": error: ", name0, " is already the name of the result, in ", spelled, "\n    ")
+    if reg0 = d0.result_reg {
+        mov reg_name(reg0), spelled
+        call eprint("Remove ", name0, " from regs: returns ", spelled, " ", name0, " on line ", first0, " names it.\n")
+        call leave(1)
+    }
+    if reg0 = REG_NONE {
+        call eprint("This one is on the stack")
+    } else {
+        mov reg_name(reg0), spelled
+        call eprint("This one is in ", spelled)
+    }
+    call eprint(", so the two are different values.  Give one of them another name.\n")
+    call leave(1)
+}
+
 function note_regs {
     regs rbx prog : *Prog
           r12 f0 : *FuncDef
@@ -9139,10 +9309,12 @@ function note_regs {
           ptr : reads *u8
           note : reads *u8
           rnm : reads *u8
+          d0 : *Decl
 
     preserve rbx, rbp, r12-r15 {
         mov p, prog
         mov f, f0
+        mov d, d0
         mov locs, locs0
         mov nloc, at
         mov prog.path, path0
@@ -9174,10 +9346,7 @@ function note_regs {
                 call leave(1)
             }
             mov local_taken(locs0, at, nm), taken
-            if taken != 0 {
-                call eprint(path0, ":", line, ": error: ", nm, " is already declared, on line ", taken, "\n    Give one of them another name.\n")
-                call leave(1)
-            }
+            if taken != 0 { call taken_name(path0, d0, nm, line, taken, reg) }
             call note_local(locs0, at, nm, line, reg)
             inc at
             inc i
@@ -9205,10 +9374,12 @@ function note_slots {
           taken : i64
           y : i64
           fname : reads *u8
+          d0 : *Decl
 
     preserve rbx, rbp, r12-r15 {
         mov p, prog
         mov f, f0
+        mov d, d0
         mov locs, locs0
         mov nloc, at
         mov prog.path, path0 via rax
@@ -9226,10 +9397,7 @@ function note_slots {
             call resolve_type(prog, ty, 1)
             call check_local_name(prog, nm, line, "stack")
             mov local_taken(locs0, at, nm), taken
-            if taken != 0 {
-                call eprint(path0, ":", line, ": error: ", nm, " is already declared, on line ", taken, "\n    Give one of them another name.\n")
-                call leave(1)
-            }
+            if taken != 0 { call taken_name(path0, d0, nm, line, taken, REG_NONE) }
             mov 0, j
             loop {
                 cmp i, j
@@ -9287,8 +9455,8 @@ function collect_locals {
             mov raw as *Local, locs
         }
         mov note_params(d0, locs), nloc
-        mov note_regs(prog, f0, locs, nloc), nloc
-        call note_slots(prog, f0, locs, nloc)
+        mov note_regs(prog, f0, locs, nloc, d0), nloc
+        call note_slots(prog, f0, locs, nloc, d0)
     }
 }
 
@@ -18888,7 +19056,7 @@ function place_funcs {
                 call check_asks(prog, dc, fn, m)
                 mov first, at
                 if at.next = 0 { call warn_asks(prog, m) }
-                call regcheck_function(prog, fn, dc, m)
+                call regcheck_function(prog, fn, dc, m, 0)
                 mov first, at
                 if at.next = 0 {
                     call warn_regs(prog, m)
@@ -25647,6 +25815,902 @@ function same_state {
     }
 }
 
+# ----- why a name has no value -----
+# When a name without a value is read, the function is walked once more, and that
+# walk notes where the ways with and without a value parted: a Gap for each empty
+# register.  The first walk knows none of it, so a right program pays nothing.
+# src/regcheck.c has the same rules: the two name the same place.
+
+function new_gap {
+    regs rbx made : *Gap
+          rax raw : *u8
+
+    preserve rbx {
+        mov heap_alloc(sizeof(Gap)), raw
+        if raw = 0 { call stop() }
+        mov raw as *Gap, made
+        call zero_bytes(made as *u8, sizeof(Gap))
+        mov made, out
+    }
+}
+
+function copy_gap {
+    regs rbx made : *Gap
+          r12 from0 : *Gap
+
+    preserve rbx, r12 {
+        mov from, from0
+        mov new_gap(), made
+        call copy_bytes(made as *u8, from0 as *u8, sizeof(Gap))
+        mov made, out
+    }
+}
+
+# The note of register i in a state, or 0.
+function gap_at {
+    regs rax base : **Gap
+
+    mov 0, out
+    if st.gaps = 0 { return }
+    mov st.gaps, base
+    mov base[i], out
+}
+
+# Copies of a state share its table, so whoever changes it makes one of its own first.
+function own_gaps {
+    regs rbx st0 : *State
+          r12 made : *u8
+          rax raw : *u8
+
+    preserve rbx, r12 {
+        mov st, st0
+        mov heap_alloc(GAPS_SIZE), raw
+        if raw = 0 { call stop() }
+        mov raw, made
+        call zero_bytes(made, GAPS_SIZE)
+        if st0.gaps != 0 { call copy_bytes(made, st0.gaps as *u8, GAPS_SIZE) }
+        mov made as **Gap, table
+        mov table, st0.gaps
+    }
+}
+
+function set_gap {
+    regs r12 i0 : i64
+          r13 gap0 : *Gap
+          rax table : **Gap
+
+    preserve r12, r13 {
+        mov i, i0
+        mov gap, gap0
+        mov own_gaps(st), table
+        mov gap0, table[i0]
+    }
+}
+
+# How firm the note is: GAP_NONE when there is none.
+function gap_firm {
+    mov GAP_NONE, firm
+    if gap != 0 { mov gap.firm, firm }
+}
+
+# Do two notes say the same?
+function same_gap {
+    regs rbx a0 : *Gap
+          r12 b0 : *Gap
+
+    preserve rbx, r12 {
+        mov a, a0
+        mov b, b0
+        mov 1, yes
+        if a0 = b0 { return }
+        mov 0, yes
+        if a0 = 0 || b0 = 0 { return }
+        if a0.way != b0.way || a0.firm != b0.firm || a0.line != b0.line { return }
+        if a0.wrote != b0.wrote || a0.has_else != b0.has_else || a0.round_of != b0.round_of { return }
+        if a0.head != b0.head || a0.top != b0.top || a0.jump_line != b0.jump_line { return }
+        mov equal_text(a0.name, b0.name), yes
+        if yes = 0 { return }
+        mov equal_text(a0.jump, b0.jump), yes
+        if yes = 0 { return }
+        mov equal_text(a0.head_is, b0.head_is), yes
+        if yes = 0 { return }
+        mov equal_text(a0.top_is, b0.top_is), yes
+        if yes = 0 { return }
+        mov same_gap(a0.before, b0.before), yes
+    }
+}
+
+# Have all the empty registers of two states the same notes?
+function same_gaps {
+    regs rbx a0 : *State
+          r12 b0 : *State
+          r13 i : i64
+          r14 one : *RegInfo
+          r15 two : *RegInfo
+          rax gap1 : *Gap
+    stack gap2 : *Gap
+
+    preserve rbx, r12-r15 {
+        mov a, a0
+        mov b, b0
+        mov 1, yes
+        if a0.gaps = b0.gaps { return }
+        mov 0, i
+        loop {
+            cmp SLOT_N, i
+            jge break
+            lea a0.notes, one
+            mov reg_at(one, i), one
+            lea b0.notes, two
+            mov reg_at(two, i), two
+            if one.kind = R_EMPTY && two.kind = R_EMPTY {
+                mov gap_at(b0, i), gap1
+                mov gap1, gap2
+                mov gap_at(a0, i), gap1
+                mov same_gap(gap1, gap2), yes
+                if yes = 0 { return }
+            }
+            inc i
+        }
+        mov 1, yes
+    }
+}
+
+# What meets at an if, a jump or a loop.  0 in the first walk.
+function make_meet {
+    regs rbx w0 : *RegWalk
+          r12 s0 : *Stmt
+          r13 kind0 : i64
+          r14 made : *Meeting
+          rax raw : *u8
+          rax n : i64
+          rax inner : *Stmt
+          rax word : reads *u8
+          rax spelled : reads *Jump
+          rcx id : i64
+
+    preserve rbx, r12-r14 {
+        mov w, w0
+        mov s, s0
+        mov kind, kind0
+        mov 0, out
+        if w0.explain = 0 { return }
+        mov heap_alloc(sizeof(Meeting)), raw
+        if raw = 0 { call stop() }
+        mov raw as *Meeting, made
+        call zero_bytes(made as *u8, sizeof(Meeting))
+        mov kind0, made.kind
+        mov w0.old_words, made.lost via rax
+        mov s0, made.stmt
+        mov s0.line, n
+        mov n, made.line
+        mov n, made.top
+        mov s0.has_else, n
+        mov n, made.has_else
+        mov chain_next(s0), inner
+        if inner != 0 {
+            if inner.line = s0.else_line { mov ELSE_GOES_ON, made.has_else }
+        }
+        lea t_loop_is, word
+        if s0.kind = S_IF { lea t_if_is, word }
+        if s0.kind = S_JUMP { lea t_jump_is, word }
+        mov word, made.top_is
+        if s0.kind = S_JUMP {
+            mov s0.jump_id, id
+            lea jumps[id], spelled
+            mov spelled.name, word
+            mov word, made.jump
+        }
+        if w0.chain_if = s0 {
+            mov w0.chain_line, n
+            mov n, made.head
+            mov n, made.top
+            mov w0.chain_is, word
+            mov word, made.head_is
+            mov word, made.top_is
+        }
+        mov made, out
+    }
+}
+
+# An else if is an if that is all there is in an else, on the line of that else.
+# Nothing can be written before it, so it is told what its chain begins with.
+function note_chain {
+    regs rbx w0 : *RegWalk
+          r12 s0 : *Stmt
+          r13 meet0 : *Meeting
+          rax inner : *Stmt
+          rcx n : i64
+          rcx word : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov w, w0
+        mov s, s0
+        mov meet, meet0
+        if meet0 = 0 { return }
+        mov chain_next(s0), inner
+        if inner = 0 { return }
+        if inner.line != s0.else_line { return }
+        mov inner, w0.chain_if
+        mov meet0.top, n
+        mov n, w0.chain_line
+        mov meet0.top_is, word
+        mov word, w0.chain_is
+    }
+}
+
+# Only what comes before the outermost of two places helps.
+function raise_top {
+    if line = 0 { return }
+    if made.top != 0 && made.top <= line { return }
+    mov line, made.top
+    mov word, made.top_is
+}
+
+# gap is what was known of the empty side before.  Where a round of a loop may bring a
+# value along, a write in the loop would go over it: only one before the loop helps.
+function carry_top {
+    regs rbx made0 : *Gap
+          r12 from : *Gap
+          rdx word : reads *u8
+
+    preserve rbx, r12 {
+        mov made, made0
+        mov gap, from
+        if from = 0 { return }
+        if from.firm = GAP_MAYBE { mov from.before, from }
+        if from = 0 { return }
+        if from.firm != GAP_WEAK { return }
+        call raise_top(made0, from.top, from.top_is)
+        lea t_loop_is, word
+        call raise_top(made0, from.line, word)
+    }
+}
+
+# The note of an if or a jump: the side of its block lacks the value, or the other.
+function side_gap {
+    regs rbx meet0 : *Meeting
+          r12 lacks : i64
+          r13 wrote0 : i64
+          r14 name0 : reads *u8
+          r15 made : *Gap
+          rax n : i64
+          rax word : reads *u8
+
+    stack gap0 : *Gap
+
+    preserve rbx, r12-r15 {
+        mov gap, gap0
+        mov meet, meet0
+        mov in_block, lacks
+        mov wrote, wrote0
+        mov name, name0
+        if name0 = 0 {
+            mov meet0.lost, out
+            return
+        }
+        mov new_gap(), made
+        mov GAP_FIRM, made.firm
+        mov meet0.line, n
+        mov n, made.line
+        mov wrote0, made.wrote
+        mov name0, made.name
+        mov meet0.has_else, n
+        mov n, made.has_else
+        mov meet0.jump, word
+        mov word, made.jump
+        mov meet0.head, n
+        mov n, made.head
+        mov meet0.head_is, word
+        mov word, made.head_is
+        if meet0.jump = 0 {
+            mov WAY_FALSE, made.way
+            if lacks != 0 { mov WAY_TRUE, made.way }
+        } else {
+            mov WAY_SKIPS, made.way
+            if lacks != 0 { mov WAY_ENTERS, made.way }
+        }
+        call carry_top(made, gap0)
+        mov made, out
+    }
+}
+
+# The note of a loop none of whose rounds has written the value yet.
+function round_gap {
+    regs rbx meet0 : *Meeting
+          r12 wrote0 : i64
+          r13 name0 : reads *u8
+          r14 made : *Gap
+          rax n : i64
+          rax loop0 : *Stmt
+    stack gap0 : *Gap
+
+    preserve rbx, r12-r14 {
+        mov meet, meet0
+        mov gap, gap0
+        mov wrote, wrote0
+        mov name, name0
+        if name0 = 0 {
+            mov meet0.lost, out
+            return
+        }
+        mov new_gap(), made
+        mov WAY_NOT_YET, made.way
+        mov GAP_WEAK, made.firm
+        mov meet0.line, n
+        mov n, made.line
+        mov meet0.stmt, loop0
+        mov loop0, made.round_of
+        mov wrote0, made.wrote
+        mov name0, made.name
+        call carry_top(made, gap0)
+        mov made, out
+    }
+}
+
+# A way out of a loop that turned out to skip a write: it keeps its own words.
+function firm_gap {
+    regs rbx gap0 : *Gap
+          r12 meet0 : *Meeting
+          r13 wrote0 : i64
+          r14 name0 : reads *u8
+          r15 made : *Gap
+
+    preserve rbx, r12-r15 {
+        mov gap, gap0
+        mov meet, meet0
+        mov wrote, wrote0
+        mov name, name0
+        if name0 = 0 {
+            mov meet0.lost, out
+            return
+        }
+        mov copy_gap(gap0), made
+        mov GAP_FIRM, made.firm
+        mov 0, made.round_of
+        mov 0, made.before
+        mov wrote0, made.wrote
+        mov name0, made.name
+        call carry_top(made, gap0)
+        mov made, out
+    }
+}
+
+# A copy of the note, with the place where two empty sides met: only a write before
+# that one helps on both.
+function before_meeting {
+    regs rbx meet0 : *Meeting
+          r12 made : *Gap
+
+    preserve rbx, r12 {
+        mov meet, meet0
+        mov copy_gap(gap), made
+        call raise_top(made, meet0.top, meet0.top_is)
+        mov made, out
+    }
+}
+
+# One side has a value, the other has none, and gap is its note, or 0.  in_block: it
+# is the first of the two that has none.
+function one_empty {
+    regs rbx gap0 : *Gap
+          r12 meet0 : *Meeting
+          r13 good0 : *RegInfo
+          r14 lacks : i64
+          r15 kind0 : i64
+
+    preserve rbx, r12-r15 {
+        mov gap, gap0
+        mov meet, meet0
+        mov good, good0
+        mov in_block, lacks
+        mov gap0, out
+        if gap0 != 0 {
+            if gap0.firm = GAP_FIRM { return }
+        }
+        mov meet0.kind, kind0
+        if kind0 = MEET_SIDES {
+            mov side_gap(meet0, lacks, good0.line, good0.name, gap0), out
+            return
+        }
+        if kind0 = MEET_LEAVE && gap0 != 0 {
+            mov firm_gap(gap0, meet0, good0.line, good0.name), out
+            return
+        }
+        if kind0 = MEET_TOP && lacks = 0 {
+            mov meet0.lost, out             # the way in has the value
+            return
+        }
+        mov round_gap(meet0, good0.line, good0.name, gap0), out
+    }
+}
+
+# Neither side has a value.  one and two are their notes, or 0.
+function both_empty {
+    regs rbx one0 : *Gap
+          r12 two0 : *Gap
+          r13 meet0 : *Meeting
+          r14 firm1 : i64
+          r15 firm2 : i64
+          rbp kind0 : i64
+          rax yes : i64
+          rax made : *Gap
+    stack lower : *Gap
+          kept : *Gap
+
+    preserve rbx, rbp, r12-r15 {
+        mov one, one0
+        mov two, two0
+        mov meet, meet0
+        mov same_gap(one0, two0), yes
+        if yes != 0 {
+            mov one0, out
+            return
+        }
+        mov gap_firm(one0), firm1
+        mov meet0.kind, kind0
+        if kind0 = MEET_TOP {
+            mov one0, out
+            if firm1 = GAP_FIRM || two0 = 0 { return }
+            mov round_gap(meet0, two0.wrote, two0.name, one0), out
+            return
+        }
+        mov gap_firm(two0), firm2
+        # Of two alike, the one on the smaller line.
+        mov one0, lower
+        if one0 = 0 {
+            mov two0, lower
+        } else if two0 != 0 {
+            if two0.line < one0.line { mov two0, lower }
+        }
+        if firm1 = GAP_FIRM && firm2 = GAP_FIRM {
+            mov lower, out
+            if out.way = WAY_OLD { return }
+            # Both places count: the note of the other one may have an outer one.
+            mov before_meeting(lower, meet0), out
+            mov out, kept
+            call raise_top(kept, one0.top, one0.top_is)
+            call raise_top(kept, two0.top, two0.top_is)
+            mov kept, out
+            return
+        }
+        if kind0 = MEET_SIDES && firm1 = GAP_FIRM {
+            mov side_gap(meet0, 0, one0.wrote, one0.name, two0), made
+            mov made, kept
+        } else if kind0 = MEET_SIDES && firm2 = GAP_FIRM {
+            mov side_gap(meet0, 1, two0.wrote, two0.name, one0), made
+            mov made, kept
+        } else if kind0 = MEET_LEAVE && firm1 = GAP_FIRM && two0 != 0 {
+            mov firm_gap(two0, meet0, one0.wrote, one0.name), made
+            mov made, kept
+        } else if kind0 = MEET_LEAVE && firm2 = GAP_FIRM && one0 != 0 {
+            mov firm_gap(one0, meet0, two0.wrote, two0.name), made
+            mov made, kept
+        } else {
+            # None of them is firm, or it is the way back of a loop: the firmer one.
+            # (GAP_WEAK and GAP_MAYBE never meet with the weak one first.)
+            mov lower, out
+            if firm1 = GAP_MAYBE && firm2 = GAP_MAYBE {
+                mov before_meeting(lower, meet0), out
+                return
+            }
+            if firm1 = firm2 { return }
+            mov one0, out
+            if firm1 = GAP_FIRM { return }
+            if two0 != 0 { mov two0, out }
+            return
+        }
+        mov kept, out
+        if out.way = WAY_OLD { return }
+        mov before_meeting(out, meet0), out
+        mov out, kept
+        if firm1 = GAP_FIRM {
+            call raise_top(kept, one0.top, one0.top_is)
+        } else {
+            call raise_top(kept, two0.top, two0.top_is)
+        }
+        mov kept, out
+    }
+}
+
+# Where two states met: the notes of what is empty in out, which merge_state made.
+function meet_gaps {
+    regs rbx a0 : *State
+          r12 b0 : *State
+          r13 out0 : *State
+          r14 meet0 : *Meeting
+          r15 i : i64
+          rbp one : *RegInfo
+          rax found : *Gap
+          rax slots : **Gap
+          rcx one_gap : *Gap
+    stack two : *RegInfo
+          kind1 : i64
+          kind2 : i64
+          gap1 : *Gap
+          gap2 : *Gap
+          last1 : *Gap                   # what both_empty was asked last, and its answer
+          last2 : *Gap
+          last : *Gap
+          table : **Gap                  # out's own, once it has one
+
+    preserve rbx, rbp, r12-r15 {
+        mov a, a0
+        mov b, b0
+        mov out, out0
+        mov meet, meet0
+        if a0.reachable = 0 || b0.reachable = 0 { return }
+        mov 0, table
+        mov 0, last1
+        mov 0, last2
+        mov 0, last
+        mov 0, i
+        loop {
+            cmp SLOT_N, i
+            jge break
+            lea out0.notes, one
+            mov reg_at(one, i), one
+            if one.kind = R_EMPTY {
+                lea b0.notes, one
+                mov reg_at(one, i), one
+                mov one, two
+                mov one.kind, kind2
+                lea a0.notes, one
+                mov reg_at(one, i), one
+                mov one.kind, kind1
+                mov gap_at(b0, i), found
+                mov found, gap2
+                mov gap_at(a0, i), found
+                mov found, gap1
+                if kind1 = R_LOST || kind2 = R_LOST {
+                    mov meet0.lost, found
+                } else if kind1 = R_GOOD {
+                    mov one_empty(gap2, meet0, one, 0), found
+                } else if kind2 = R_GOOD {
+                    mov one_empty(gap1, meet0, two, 1), found
+                } else {
+                    # Most registers are empty for one reason: it is worked out once.
+                    if gap1 != last1 || gap2 != last2 {
+                        mov gap1, last1
+                        mov gap2, last2
+                        mov both_empty(gap1, gap2, meet0), found
+                        mov found, last
+                    }
+                    mov last, found
+                }
+                if found != gap1 {
+                    mov found, gap2
+                    if table = 0 {
+                        mov own_gaps(out0), slots
+                        mov slots, table
+                    }
+                    mov table, slots
+                    mov gap2, one_gap
+                    mov one_gap, slots[i]
+                }
+            }
+            inc i
+        }
+    }
+}
+
+# A way out of the loop at ls: what is empty on it may be what skips a write.  Known
+# once it meets a way with a value; until then the note is GAP_MAYBE.
+function mark_leaving {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 way0 : i64
+          r14 ls0 : *LoopState
+          r15 i : i64
+          rbp ri : *RegInfo
+          rax firm : i64
+          rax old : *Gap
+          rcx made : *Gap
+          rax n : i64
+          rax slots : **Gap
+          rdx i_at : i64
+    stack line0 : i64
+          left : i64
+          at : i64
+          was : *Gap
+          kept : *Gap
+          plain : *Gap                   # the note of a register that had none
+          table : **Gap                  # the own one of st, once it has one
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov way, way0
+        mov ls, ls0
+        mov line, line0
+        if st0.reachable = 0 { return }
+        mov 0, plain
+        mov 0, table
+        mov 0, i
+        loop {
+            cmp SLOT_N, i
+            jge break
+            lea st0.notes, ri
+            mov reg_at(ri, i), ri
+            mov i, at
+            inc i
+            if ri.kind != R_EMPTY { continue }
+            mov gap_at(st0, at), old
+            mov old, was
+            mov gap_firm(was), firm
+            if firm > GAP_WEAK { continue }
+            mov 0, left
+            if firm = GAP_WEAK {
+                mov outside_loop(w0, ls0, was), left
+                if way0 = WAY_NOT_YET && left != 0 { continue }
+            }
+            if way0 = WAY_BREAK && left != 0 {
+                mov copy_gap(was), old
+                mov old, made
+                mov GAP_FIRM, made.firm
+                mov 0, made.round_of
+                mov 0, made.top
+                mov 0, made.top_is
+                mov made, kept
+                call carry_top(kept, was)
+                mov kept, made
+            } else if was = 0 && plain != 0 {
+                mov plain, made             # as the one before it
+            } else {
+                mov new_gap(), old
+                mov old, made
+                mov GAP_MAYBE, made.firm
+                mov was, old
+                mov old, made.before
+            }
+            mov way0, made.way
+            mov line0, n
+            mov n, made.line
+            mov made, kept
+            if was = 0 { mov made, plain }
+            if table = 0 {
+                mov own_gaps(st0), slots
+                mov slots, table
+            }
+            mov table, slots
+            mov kept, made
+            mov at, i_at
+            mov made, slots[i_at]
+        }
+    }
+}
+
+# Is the loop of the note no loop around the one at ls?
+function outside_loop {
+    regs rbx w0 : *RegWalk
+          r12 ls0 : *LoopState
+          r13 gap0 : *Gap
+          r14 i : i64
+          r15 cur : *LoopState
+          rax base : *LoopState
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov ls, ls0
+        mov gap, gap0
+        mov 0, i
+        loop {
+            mov 1, yes
+            if i >= w0.nloops { return }
+            mov w0.loops, base
+            mov loop_at(base, i), cur
+            inc i
+            mov 1, yes
+            if cur = ls0 { return }
+            mov 0, yes
+            if cur.head = gap0.round_of { return }
+        }
+    }
+}
+
+# The loop is over: a way out that met no write is what it was before.
+function drop_maybes {
+    regs rbx st0 : *State
+          r12 i : i64
+          r13 ri : *RegInfo
+          rax old : *Gap
+          rax slots : **Gap
+          rcx before : *Gap
+          rdx i_at : i64
+    stack at : i64
+          kept : *Gap
+          table : **Gap                  # the own one of st, once it has one
+
+    preserve rbx, r12, r13 {
+        mov st, st0
+        mov 0, table
+        mov 0, i
+        loop {
+            cmp SLOT_N, i
+            jge break
+            lea st0.notes, ri
+            mov reg_at(ri, i), ri
+            mov i, at
+            inc i
+            if ri.kind != R_EMPTY { continue }
+            mov gap_at(st0, at), old
+            if old = 0 { continue }
+            if old.firm != GAP_MAYBE { continue }
+            mov old.before, old
+            mov old, kept
+            if table = 0 {
+                mov own_gaps(st0), slots
+                mov slots, table
+            }
+            mov table, slots
+            mov kept, before
+            mov at, i_at
+            mov before, slots[i_at]
+        }
+    }
+}
+
+# The jump s after a fit: where the value did not fit, what fit writes is empty.
+function fit_gaps {
+    regs rbx s0 : *Stmt
+          r12 in0 : *State
+          r13 bare : *State
+          r14 i : i64
+          r15 ri : *RegInfo
+          rbp good : *RegInfo
+          rax firm : i64
+          rax n : i64
+          rax word : reads *u8
+          rax old : *Gap
+          rcx made : *Gap
+    stack way0 : i64
+          at : i64
+          was : *Gap
+          kept : *Gap
+
+    preserve rbx, rbp, r12-r15 {
+        mov s, s0
+        mov in, in0
+        mov taken, bare
+        if s0.jump_id = JMP_JE { mov fall, bare }
+        mov WAY_FIT, way0
+        if s0.kind = S_JUMP && s0.has_else = 0 {
+            mov WAY_FIT_JNE, way0
+            if s0.jump_id = JMP_JE { mov WAY_FIT_JE, way0 }
+        }
+        mov 0, i
+        loop {
+            cmp SLOT_N, i
+            jge break
+            lea bare.notes, ri
+            mov reg_at(ri, i), ri
+            lea in0.notes, good
+            mov reg_at(good, i), good
+            mov i, at
+            inc i
+            if ri.kind != R_EMPTY || good.kind != R_GOOD { continue }
+            mov gap_at(bare, at), old
+            mov old, was
+            mov gap_firm(was), firm
+            if firm = GAP_FIRM { continue }
+            mov new_gap(), old
+            mov old, made
+            mov way0, n
+            mov n, made.way
+            mov GAP_FIRM, made.firm
+            mov good.line, n
+            mov n, made.line
+            mov n, made.wrote
+            mov good.name, word
+            mov word, made.name
+            mov s0.line, n
+            mov n, made.jump_line
+            mov made, kept
+            call carry_top(kept, was)
+            call set_gap(bare, at, kept)
+        }
+    }
+}
+
+# The message, and the end of the run.  gap is the note of the empty register.
+function tell_empty {
+    regs rbx gap0 : *Gap
+          r12 name0 : reads *u8
+          r13 way0 : i64
+          r14 path0 : *u8
+          r15 word : reads *u8
+          rbp line0 : i64
+          rax yes : i64
+
+    mov gap, gap0
+    mov name, name0
+    mov path, path0
+    mov line, line0
+    if gap0 = 0 {
+        call eprint(path0, ":", line0, ": error: ", name0, " has no value here\n    Nothing writes ", name0, " before this line.\n")
+        call leave(1)
+    }
+    mov equal_text(gap0.name, name0), yes
+    if yes = 0 {
+        call eprint(path0, ":", line0, ": error: ", name0, " has no value here\n    Nothing writes ", name0, " before this line on at least one path to it.\n")
+        call leave(1)
+    }
+    mov gap0.way, way0
+    call eprint(path0, ":", line0, ": error: ", name0, " has no value here when ")
+    if way0 = WAY_FALSE || way0 = WAY_TRUE {
+        lea t_if_is, word
+        if gap0.head != 0 { lea t_else_if, word }
+        call eprint("the ", word, " on line ", gap0.line, " is ")
+        if way0 = WAY_FALSE { call eprint("false") } else { call eprint("true") }
+    } else if way0 = WAY_SKIPS {
+        call eprint("the ", gap0.jump, " on line ", gap0.line)
+        if gap0.has_else = 0 { call eprint(" skips its block") } else { call eprint(" goes to its else") }
+    } else if way0 = WAY_ENTERS {
+        call eprint("the ", gap0.jump, " on line ", gap0.line, " does not skip its block")
+    } else if way0 = WAY_NO_ROUNDS {
+        call eprint("the loop on line ", gap0.line, " runs no times")
+    } else if way0 = WAY_BREAK {
+        call eprint("the break on line ", gap0.line, " leaves the loop")
+    } else if way0 = WAY_NOT_YET {
+        call eprint("no round of the loop on line ", gap0.line, " has written it yet")
+    } else {
+        call eprint("the value does not fit, on line ", gap0.line)
+    }
+    if way0 >= WAY_FIT {
+        call eprint("\n    fit writes ", name0, " only when the value fits.  ")
+        if way0 = WAY_FIT_JNE {
+            call eprint("The block of the jne on line ", gap0.jump_line, " runs when it does.  Make the block the case where it does not: write je, end the block in exit, return or trap, and put what needs ", name0, " after the block.\n")
+            call leave(1)
+        }
+        if gap0.top = 0 {
+            call eprint("Write ", name0, " before the fit")
+            if way0 = WAY_FIT_JE { call eprint(", or in the block of the je too") }
+            call eprint(".\n")
+            call leave(1)
+        }
+    } else {
+        call eprint("\n    Nothing writes ", name0, " on that path.  A test of another variable does not prove that the write on line ", gap0.wrote, " ran.  ")
+    }
+    if gap0.top != 0 {
+        call eprint("Write ", name0, " before the ", gap0.top_is)
+        if gap0.top != gap0.line { call eprint(" on line ", gap0.top) }
+        call eprint(".\n")
+        call leave(1)
+    }
+    if way0 = WAY_NO_ROUNDS || way0 = WAY_NOT_YET || way0 = WAY_BREAK {
+        call eprint("Write ", name0, " before the loop")
+        if way0 = WAY_BREAK { call eprint(", or before the break") }
+        call eprint(".\n")
+        call leave(1)
+    }
+    lea t_if_is, word
+    if gap0.jump != 0 { lea t_jump_is, word }
+    if gap0.head != 0 { mov gap0.head_is, word }
+    call eprint("Write ", name0, " before the ", word)
+    if gap0.head != 0 && gap0.head != gap0.line { call eprint(" on line ", gap0.head) }
+    if way0 = WAY_TRUE || way0 = WAY_ENTERS {
+        call eprint(", or in its block too.\n")
+    } else if gap0.has_else = ELSE_GOES_ON {
+        call eprint(".\n")
+    } else if gap0.has_else != 0 {
+        call eprint(", or in the else too.\n")
+    } else {
+        call eprint(", or in an else.\n")
+    }
+    call leave(1)
+}
+
+# A name without a value was read: the same function once more, now with notes.  It
+# comes to the same read, and tell_empty ends the run there.
+function walk_again {
+    regs rbx w0 : *RegWalk
+
+    mov w, w0
+    call regcheck_function(w0.prog, w0.func, w0.decl, w0.mem, 1)
+    call eprint("jp10: error: internal error: the second walk found every value\n    This is a bug in jp10.\n")
+    call leave(1)
+}
+
 # A name is read: its register must hold that name.  The first error wins.
 function read_name {
     regs rbx w0 : *RegWalk
@@ -25655,6 +26719,7 @@ function read_name {
           r14 line0 : i64
           r15 nm0 : reads *u8
           rbp ri : *RegInfo
+          rax why : *Gap
     stack path0 : *u8
           rnm : reads *u8
           held : reads *u8
@@ -25693,8 +26758,9 @@ function read_name {
         mov w0.quiet, quiet
         if quiet > 0 { return }
         if kindk = R_EMPTY {
-            call eprint(path0, ":", line0, ": error: ", nm0, " has no value here\n    Nothing writes ", nm0, " before this line on at least one path to it.\n")
-            call leave(1)
+            if w0.explain = 0 { call walk_again(w0) }
+            mov gap_at(st0, regn), why
+            call tell_empty(why, nm0, path0, line0)
         }
         if kindk = R_GOOD {
             mov ri.name, held
@@ -28248,6 +29314,7 @@ function put_back {
           r13 copy0 : *RegInfo
           r14 ri : *RegInfo
           r15 base : *RegInfo
+          rax held : *Gap
     stack rline : i64
           rstamp : i64
           quiet : i64
@@ -28255,9 +29322,13 @@ function put_back {
           path0 : *u8
           rof : reads *u8
           rnm : reads *u8
+          was : i64
+          state : *State
+          from_line : i64
 
     preserve rbx, r12-r15 {
         mov w, w0
+        mov st, state
         mov r, regn
         mov copy, copy0
         lea st.notes, base
@@ -28279,7 +29350,20 @@ function put_back {
                 call leave(1)
             }
         }
+        mov ri.kind, was
         call copy_reg(ri, copy0)
+        if w0.explain != 0 && ri.kind = R_EMPTY {
+            # It is empty again, whatever was written since the copy: a note made
+            # after the preserve would name a write that does not help.
+            preserve rcx, r8-r10 {
+                mov saver.line, from_line
+                mov gap_at(state, regn), held
+                if held != 0 {
+                    if held.line >= from_line { mov R_GOOD, was }
+                }
+                if was != R_EMPTY { call set_gap(state, regn, w0.old_words) }
+            }
+        }
     }
 }
 
@@ -28308,7 +29392,7 @@ function close_block {
             lea b0.copy, copy0
             mov reg_at(copy0, regn), copy0
             mov b0.stamp, stamp0
-            call put_back(w0, st0, regn, copy0, stamp0, line0)
+            preserve r10 { call put_back(w0, st0, regn, copy0, stamp0, line0, b0.stmt) }
             inc i
         }
     }
@@ -28512,7 +29596,7 @@ function do_restore {
                     lea st0.saved, base
                     mov reg_at(base, regn), copy0
                     mov st0.saved_stamp[regn], stamp0
-                    call put_back(w0, st0, regn, copy0, stamp0, line0)
+                    preserve r10 { call put_back(w0, st0, regn, copy0, stamp0, line0, st0.saved_by[regn]) }
                 }
             }
             inc i
@@ -30980,14 +32064,17 @@ function merged {
           r13 w0 : *RegWalk
           r14 out0 : *State
           r15 mark0 : *Stmt
+          rbp meet0 : *Meeting
 
-    preserve rbx, r12-r15 {
+    preserve rbx, rbp, r12-r15 {
         mov a, a0
         mov b, b0
         mov w, w0
+        mov meet, meet0
         mov w0.mixed, mark0
         mov fresh_state(), out0
         call merge_state(a0, b0, out0, mark0)
+        if meet0 != 0 { call meet_gaps(a0, b0, out0, meet0) }
         mov out0, out
     }
 }
@@ -31006,6 +32093,8 @@ function walk_jump {
           where0 : reads *u8
           left : *State
           right : *State
+          fitted : i64
+          meet : *Meeting
 
     preserve rbx, rbp, r12-r15 {
         mov w, w0
@@ -31018,22 +32107,26 @@ function walk_jump {
         mov jump_where(s0), where0
         call note_jump(w0, line0, in0, jump0, where0)
         call check_jump(w0, jump0, line0, in0)
+        mov w0.fit_pending, fitted
         call jump_sides(w0, jump0, in0, taken, fall)
+        mov make_meet(w0, s0, MEET_SIDES), meet
+        if meet != 0 && fitted != 0 { call fit_gaps(s0, in0, taken, fall) }
         # The other side runs first.  gcc evaluates merge's second
         # argument before the first, and the first note on a line wins.
         mov fresh_state(), right
         mov s0.has_else, y
         if y != 0 {
+            call note_chain(w0, s0, meet)
             lea s0.other, bp
             mov walk_body(w0, bp, taken), right
         }
         lea s0.body, bp
         mov walk_body(w0, bp, fall), left
         if y != 0 {
-            mov merged(left, right, w0), left
+            mov merged(left, right, w0, meet), left
         }
         if y = 0 {
-            mov merged(left, taken, w0), left
+            mov merged(left, taken, w0, meet), left
         }
         mov left, out
     }
@@ -31056,6 +32149,8 @@ function walk_leave {
           nb : i64
           where0 : reads *u8
           edge : *State
+          fitted : i64
+          meet : *Meeting
 
     preserve rbx, rbp, r12-r15 {
         mov w, w0
@@ -31070,7 +32165,9 @@ function walk_leave {
             mov leave_where(s0, ls), where0
             call note_jump(w0, line0, in0, jump0, where0)
             call check_jump(w0, jump0, line0, in0)
+            mov w0.fit_pending, fitted
             call jump_sides(w0, jump0, in0, taken, fall)
+            if w0.explain != 0 && fitted != 0 { call fit_gaps(s0, in0, taken, fall) }
         }
         mov 0, y
         if ls != 0 {
@@ -31083,11 +32180,14 @@ function walk_leave {
             mov s0.kind, k
             mov 0, edge
             if k = S_BREAK {
-                mov merged(ls.breaks, taken, w0), edge
+                if w0.explain != 0 { call mark_leaving(w0, taken, WAY_BREAK, ls, line0) }
+                mov make_meet(w0, ls.head, MEET_LEAVE), meet
+                mov merged(ls.breaks, taken, w0, meet), edge
                 call copy_state(ls.breaks, edge)
             }
             if k != S_BREAK {
-                mov merged(ls.cont_at, taken, w0), edge
+                mov make_meet(w0, ls.head, MEET_ROUND), meet
+                mov merged(ls.cont_at, taken, w0, meet), edge
                 call copy_state(ls.cont_at, edge)
             }
         }
@@ -31110,12 +32210,14 @@ function walk_if {
           line0 : i64
           right : *State
           cond : *Cond
+          meet : *Meeting
 
     preserve rbx, r12-r15 {
         mov w, w0
         mov s, s0
         mov st, st0
         mov s0.line, line0
+        mov make_meet(w0, s0, MEET_SIDES), meet
         mov s0.cond, cond
         mov cond.has_call, y via rax
         mov y, w0.if_calls
@@ -31129,16 +32231,17 @@ function walk_if {
         mov fresh_state(), right
         mov s0.has_else, y
         if y != 0 {
+            call note_chain(w0, s0, meet)
             lea s0.other, bp
             mov walk_body(w0, bp, st0), right
         }
         lea s0.body, bp
         mov walk_body(w0, bp, st0), left
         if y != 0 {
-            mov merged(left, right, w0), left
+            mov merged(left, right, w0, meet), left
         }
         if y = 0 {
-            mov merged(left, st0, w0), left
+            mov merged(left, st0, w0, meet), left
         }
         mov left, out
     }
@@ -31488,6 +32591,8 @@ function equal_state {
         if a0.flags.lost_line != b0.flags.lost_line { return }
         mov equal_text(a0.flags.lost_by, b0.flags.lost_by), yes
         if yes = 0 { return }
+        mov same_gaps(a0, b0), yes      # first, as they differ most often
+        if yes = 0 { return }
         mov 0, i
         loop {
             cmp SLOT_N, i
@@ -31707,6 +32812,11 @@ function walk_loop {
           where0 : reads *u8
           base : i64
           known : i64
+          fitted : i64
+          more : i64
+          round : *Meeting
+          way_in : *Meeting
+          way_out : *Meeting
 
     preserve rbx, rbp, r12-r15 {
         mov w, w0
@@ -31720,8 +32830,14 @@ function walk_loop {
             mov loop_top_where(s0), where0
             call note_jump(w0, line0, in0, jump0, where0)
             call check_jump(w0, jump0, line0, in0)
+            mov w0.fit_pending, fitted
             call jump_sides(w0, jump0, in0, taken, fall)
+            if w0.explain != 0 && fitted != 0 { call fit_gaps(s0, in0, taken, fall) }
         }
+        mov make_meet(w0, s0, MEET_ROUND), round
+        mov make_meet(w0, s0, MEET_TOP), way_in
+        mov make_meet(w0, s0, MEET_LEAVE), way_out
+        mov 0, more
         mov w0.nloops, at
         mov at, n
         add 1, n
@@ -31770,10 +32886,16 @@ function walk_loop {
                 mov w0.loops, loops
                 mov loop_at(loops, at), cur
                 mov cur.cont_at, nxt
-                mov merged(endst, nxt, w0), nxt
-                mov merged(fall, nxt, w0), nxt
+                mov merged(endst, nxt, w0, round), nxt
+                mov merged(fall, nxt, w0, way_in), nxt
                 mov w0.mixed, mark
                 mov same_state(nxt, top, mark), y
+                if y != 0 && w0.explain != 0 {
+                    # The notes have to stop changing too.
+                    mov same_gaps(nxt, top), y
+                    if more >= MORE_ROUNDS { mov 1, y }
+                    inc more
+                }
                 if y != 0 { break }
                 call copy_state(top, nxt)
                 call pool_back(base)
@@ -31806,12 +32928,18 @@ function walk_loop {
         }
         mov w0.loops, loops
         mov loop_at(loops, at), cur
+        if w0.explain != 0 {
+            mov s0.line, line0
+            call mark_leaving(w0, taken, WAY_NO_ROUNDS, cur, line0)
+            if s0.bottom_id >= 0 { call mark_leaving(w0, endst, WAY_NOT_YET, cur, line0) }
+        }
         mov cur.breaks, nxt
-        mov merged(nxt, taken, w0), nxt
+        mov merged(nxt, taken, w0, way_out), nxt
         mov s0.bottom_id, jump0
         if jump0 >= 0 {
-            mov merged(nxt, endst, w0), nxt
+            mov merged(nxt, endst, w0, way_out), nxt
         }
+        if w0.explain != 0 { call drop_maybes(nxt) }
         mov w0.nloops, t0
         sub 1, t0
         mov t0, w0.nloops
@@ -31937,7 +33065,7 @@ function walk_block {
                 mov warned, y
                 if y = 0 {
                     mov w0.quiet, q
-                    if q = 0 {
+                    if q = 0 && w0.explain = 0 {        # the first walk has said it
                         mov w0.path, path0
                         mov s0.line, line0
                         call note_warn(path0, line0, t_never)
@@ -31994,6 +33122,7 @@ function regcheck_function {
           rbp ri : *RegInfo
           rax borrow : *Borrow
           rcx older : *Borrow
+          rax gap : *Gap
     stack prog0 : *Prog
           f0 : *FuncDef
           d0 : *Decl
@@ -32031,11 +33160,13 @@ function regcheck_function {
           nr : i64
           mark : *Stmt
           m0 : *Member
+          again : i64
 
     preserve rbx, rbp, r12-r15 {
         mov prog, prog0
         mov fn, f0
         mov m, m0
+        mov explain, again
         mov d, d0
         mov prog.path, path0 via rax
         mov sizeof(RegWalk), bytes
@@ -32048,6 +33179,12 @@ function regcheck_function {
         mov f0, w0.func via rax
         mov d0, w0.decl via rax
         mov m0, w0.mem via rax
+        mov again, w0.explain via rax
+        if again != 0 {
+            mov new_gap(), gap
+            mov GAP_FIRM, gap.firm           # WAY_OLD, on line 0
+            mov gap, w0.old_words
+        }
         mov 0, i
         loop {
             cmp REG_N, i
