@@ -69,6 +69,6 @@ fake() {        # xfake's arguments: its number in $fake
     "$D/xfake" "$@" > "$W/fake.display" 2> "$W/fake.err" &
     servers="$servers $!"
     k=0
-    until [ -s "$W/fake.display" ] || [ $k -ge 2000 ]; do k=$((k + 1)); sleep 0.005; done
+    until [ -s "$W/fake.display" ] || [ $k -ge 2000 ] || ! kill -0 $! 2> /dev/null; do k=$((k + 1)); sleep 0.005; done
     fake=$(cat "$W/fake.display")
 }
