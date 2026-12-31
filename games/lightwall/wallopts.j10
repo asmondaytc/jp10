@@ -474,7 +474,7 @@ function key_press {
         sar 2, n                       # 0 to 3: player 1; 4 to 7: player 2
         and 3, key
         fit key, way
-        je { mov UP, way }             # it always fits
+        je { mov UP, way }             # it always fits: skip
         call game_press(n, way)
     }
     mov 0, done

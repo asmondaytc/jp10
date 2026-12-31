@@ -61,7 +61,7 @@ function note {
         imul left, v
         idiv n, v -> v, _
         fit v, out
-        je { mov 0, out }              # it always fits
+        je { mov 0, out }              # it always fits: skip
         mov out, to[0]
         add 2, to
         dec swing
@@ -102,7 +102,7 @@ function noise {
         idiv n, v -> v, _
         sar 7, v                       # level was up to 128
         fit v, out
-        je { mov 0, out }              # it always fits
+        je { mov 0, out }              # it always fits: skip
         mov out, to[0]
         add 2, to
         dec left

@@ -198,7 +198,7 @@ function wait_frame {
     imul 1000, due
     div speed, due -> ms, _
     fit ms, wait
-    je { return }                      # it always fits
+    je { return }                      # it always fits: skip
     if wait > 0 { call SDL_Delay(wait) }        # the rest is under a millisecond
 }
 
