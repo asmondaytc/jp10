@@ -6,8 +6,9 @@ instead of labels; `jp10` checks what you wrote and turns it into GNU
 assembly, line for line, with nothing hidden. The newest release is
 2.0.2: code you have written keeps building and keeps doing
 the same. The rare change that affects it is in the release notes, and
-`jp10 upgrade` finds each place (docs/reference.md). 2.0 makes one: system
-calls are written with `ask`.
+`jp10 upgrade` finds each place: see the
+[reference](docs/reference.md#24-commands). 2.0 makes one: system calls are
+written with `ask`.
 
 JP10 should be judged by how well it serves the programmer working close to
 the machine, not by how successfully it imitates the conveniences of a
@@ -31,23 +32,23 @@ functions
 
 code
 function start {
-    regs  rbx n : i64
+    regs  rbx number : i64
 
-    mov 1, n
+    mov 1, number
     loop {
-        call print(n, "\n")
-        inc n
-        cmp 3, n
+        call print(number, "\n")
+        inc number
+        cmp 3, number
     } jle                              # 3 or less: go back
     call exit(0)
 }
 ```
 
-`jp10 run count.j10` prints 1, 2 and 3. Keep `n` in `rcx` instead, and
+`jp10 run count.j10` prints 1, 2 and 3. Keep `number` in `rcx` instead, and
 `jp10` refuses it, because printing destroys `rcx`:
 
-```
-count.j10:14: error: n is in rcx, which print_end on line 13 destroys
+```text
+count.j10:14: error: number is in rcx, which print_end on line 13 destroys
     Put it in a register print_end keeps, such as rbx, or preserve it first.
 ```
 
@@ -57,7 +58,7 @@ count.j10:14: error: n is in rcx, which print_end on line 13 destroys
   `jp10-seed`: it is there to build `jp10`, and the two are tested against
   each other. `as` and `ld` alone can build `jp10` too, from the
   `self/check.s` of a release.
-- **`ask`,** for system calls: `ask write(1, text, n)`. A function lists
+- **`ask`,** for system calls: `ask write(1, text, length)`. A function lists
   those it makes after `asks`, and `jp10 asks FILE` lists those of a whole
   program. `jp10 upgrade FILE` changes a program of 1.x.
 - **`jp10 time FILE`** runs a program and shows which lines took the time.
@@ -92,8 +93,8 @@ for version 2.0".
 - `--check` works on big programs: the heap's guard mode no longer runs into
   Linux's limit on memory mappings. Above 16,000 pieces in use it says what it
   then catches later than on the guilty line.
-- The heap is faster with many pieces: in `bench/heap`, up to 6 times
-  less of the program's own time.
+- The heap is faster with many pieces: in `bench/heap`, the program's own
+  time is down to as little as a sixth.
 - An `if` on two decimals that needs two scratch registers, such as
   `if a[j] < b[j]` with `j` an `i32`, says so; it stopped with an internal
   error.
@@ -160,25 +161,29 @@ What it has that 1.0.1 has not:
   address of a list of `reads` pointers as a pointer without the inner
   `reads`.
 
-**`jp10 learn`** (from 2.1; in 2.0 it is `jp10-seed learn`). `jp10 learn FILE.c [NAME] [-- OPTIONS]` shows each
-function of a C file as gcc compiled it (`-Og`), in JP10, with the C
-beside it: for reading, not a C compiler. It writes whole numbers,
-decimals, pointers, text, structs and arrays of them, `if`, loops,
-`switch`, calls between the functions of the file and calls to the C
-library through `use cstd` and `use cmath`; the lessons in `learn/` show
-it, and [docs/learn.md](docs/learn.md) works through one. It refuses,
-each with its C line, gcc's instruction and the reason, what it cannot
-write exactly: among them structs with no name or given as values,
-global variables, variables on the stack, `main`, and C's silent cut of
-a `long` to an `int`. A refused function gets no JP10, and `jp10 learn`
-then exits with 1.
+**`jp10 learn`** (from 2.1; in 2.0 it is `jp10-seed learn`).
+`jp10 learn FILE.c [NAME] [-- OPTIONS]` shows each function of a C file as
+gcc compiled it (`-Og`), in JP10, with the C beside it: for reading, not a
+C compiler. The lessons in `learn/` show it, and
+[docs/learn.md](docs/learn.md) works through one.
 
-**1.1.1** fixes what running 1.1 on Ubuntu 24.04 with gcc 13 found:
-`jp10 learn` wrote a lea that writes the register it reads, under a new
-name, in a way `jp10 check` refused; and the lessons' expected text,
-which is gcc 16's, is compared only with gcc 16 (with another gcc that
-comparison is skipped, saying both versions, and the rest still runs).
-The notes are in PLAN.md under "Notes for version 1.1.1".
+- It writes whole numbers, decimals, pointers, text, structs and arrays of
+  them, `if`, loops and `switch`. It also writes calls between the functions
+  of the file, and calls to the C library through `use cstd` and `use cmath`.
+- It refuses what it cannot write exactly, and shows the C line, gcc's
+  instruction and the reason. Among these are structs with no name or given
+  as values, global variables, variables on the stack, `main`, and C's
+  silent cut of a `long` to an `int`.
+- A refused function gets no JP10, and `jp10 learn` then exits with 1.
+
+**1.1.1** fixes two things that running 1.1 on Ubuntu 24.04 with gcc 13
+found. The notes are in PLAN.md under "Notes for version 1.1.1".
+
+- `jp10 learn` wrote a `lea` that writes the register it reads, under a new
+  name, in a way `jp10 check` refused.
+- The lessons' expected text is gcc 16's, so it is compared only with
+  gcc 16. With another gcc that comparison is skipped, with a line that
+  names both versions, and the rest still runs.
 
 The tags `v1.0`, `v1.0.1`, `v1.1`, `v1.1.1`, `v1.2`, `v1.3`, `v1.4`,
 `v2.0`, `v2.0.1` and `v2.0.2` are the releases.
@@ -187,15 +192,20 @@ JP10 is free software under the MIT license: see [LICENSE](LICENSE).
 
 [docs/from-the-designer.md](docs/from-the-designer.md) is an introduction
 from JP10's designer. To learn the language, start with
-[docs/getting-started.md](docs/getting-started.md). The
-[reference](docs/reference.md) and the [cheat sheet](docs/cheatsheet.md)
-cover the whole language, [docs/sdl.md](docs/sdl.md) is about windows,
-keys and sound, [docs/gtk.md](docs/gtk.md) about desktop programs,
-[docs/jpterm.md](docs/jpterm.md) about a window with no C at all,
-[docs/why.md](docs/why.md) says why it is the way it is, and
-[PLAN.md](PLAN.md) is the design, with the build history in
-[docs/history.md](docs/history.md). AI agents start with
+[docs/getting-started.md](docs/getting-started.md). AI agents start with
 [docs/ai-start.md](docs/ai-start.md).
+
+| Page | About |
+| --- | --- |
+| [Reference](docs/reference.md) | The whole language, the libraries and the commands |
+| [Cheat sheet](docs/cheatsheet.md) | The same in short |
+| [docs/sdl.md](docs/sdl.md) | Windows, keys and sound |
+| [docs/gtk.md](docs/gtk.md) | Desktop programs |
+| [docs/jpterm.md](docs/jpterm.md) | A window with no C at all |
+| [docs/learn.md](docs/learn.md) | C as gcc compiled it, in JP10 |
+| [docs/why.md](docs/why.md) | Why JP10 is the way it is |
+| [PLAN.md](PLAN.md) | The design |
+| [docs/history.md](docs/history.md) | How it was built |
 
 ## What you need
 
@@ -210,7 +220,7 @@ programs that use C.
 
 ## Building and installing
 
-```
+```text
 make                        # builds jp10-seed and jp10 here; they find their libraries in lib/
 make test                   # every test, before a push (about 45 minutes on a quiet machine)
 make check                  # the quick run, for everyday work (6 to 8 minutes)
@@ -224,13 +234,14 @@ export PATH="$HOME/jp10:$PATH"
 the path built into it. So the folder of `make install DIR=FOLDER` can be moved,
 and the program from a release works in any folder. It takes only a `lib/` of its
 own version. `jp10-seed` knows only the built-in path, and so does the `jp10`
-of 2.0.2: do not move that one. In the project's folder
+of 2.0.2, so leave those two where they are. In the project's folder
 `./jp10` is `self/check`, which `jp10-seed` builds from `self/check.j10`.
 
-Both use every core (`nproc`) where tests can run side by side, but no more
-than one for each 2 GB of memory that is available, and say how many at the
-start; `JP10_JOBS=2 make test` uses at most two, and `JP10_JOBS=1` runs
-everything one after another. Each translator a test starts may take 2 GB.
+`make test` and `make check` use every core (`nproc`) where tests can run
+side by side, but no more than one for each 2 GB of memory that is available:
+each translator a test starts may take 2 GB. They say how many at the start.
+`JP10_JOBS=2 make test` uses at most two, and `JP10_JOBS=1` runs everything
+one after another.
 
 The tests are in numbered sections, and a run stops after the first section
 with a failure. `JP10_FIRST="7 36" make test` runs those two before the rest,
@@ -250,7 +261,7 @@ failure.
 | Xvfb, xdotool and Xlib's headers | The tests of jpterm and its window library. With tmux 3.8 or newer the screen model is compared with it too, and with less and Vim those are typed at in the window | `xvfb xdotool libx11-dev tmux less vim-tiny` |
 | cmark and pandoc | The tests of mdedit's markdown against theirs | `cmark pandoc` |
 
-C's own library and its maths library (`use cstd`, `use cmath`) come with
+C's own library and its math library (`use cstd`, `use cmath`) come with
 gcc and need nothing more.
 
 ## The tests
@@ -259,7 +270,7 @@ gcc and need nothing more.
 not installed is skipped, never counted as a pass, and listed at the end
 with what to install for it:
 
-```
+```text
 996 passed, 0 failed, 16 skipped
 
 Skipped, because something they need is not installed here ...
@@ -269,7 +280,7 @@ Skipped, because something they need is not installed here ...
 
 With `JP10_NO_SKIP=1 make test`, every skip is a failure instead, for a
 computer where everything should run. `make sanitize` runs the same tests
-with a copy of `jp10` built with gcc's address and undefined-behaviour
+with a copy of `jp10` built with gcc's address and undefined-behavior
 sanitizers.
 
 ## C libraries
@@ -277,7 +288,7 @@ sanitizers.
 A C library comes into JP10 as a description file, which
 `jp10 header` writes from the library's header:
 
-```
+```text
 jp10 header zlib zlib.h zlib > zlib.j10
 ```
 
@@ -285,7 +296,7 @@ The file says which version of the library it was made from, and how. If
 the version installed is a different one, a program that uses the file
 gets a warning with the command that makes it again for that version:
 
-```
+```text
 jp10 header --again zlib.j10
 ```
 

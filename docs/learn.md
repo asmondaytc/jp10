@@ -2,7 +2,7 @@
 
 *For `main` (2.1-dev).* **In 2.0.2, write `jp10-seed learn`,** with the same words after it as below. It refuses some functions that 2.1 writes: see the notes for 2.1 in [PLAN.md](../PLAN.md).
 
-`jp10 learn FILE.c` shows each function of a C file as gcc compiled it, written in JP10, with the C line beside the first instruction that came from it. It is for reading: it shows what gcc really did with your C, in a language you can build and change. It is not a C compiler, and nothing it prints is used by the translator. It never runs your C.
+`jp10 learn FILE.c` shows each function of a C file as gcc compiled it, written in JP10, with the C line beside the first instruction that came from it. It is for reading: it shows what gcc really did with your C, in a language you can build and change. It is not a C compiler, and the translator uses nothing it prints. It never runs your C.
 
 It is honest before it is complete. A function it cannot write exactly gets no JP10: only its C line, gcc's instruction and the reason, and the others go on. It never prints what it is not sure of, and never leaves an instruction out without saying so.
 
@@ -22,7 +22,13 @@ Everything after `--` goes to gcc, as you would give it to build the file: `-D`,
 - When it refuses a function, it says so at the end, names them, and the status is 1. Everything it did write is still printed.
 - What it prints is a library, `library count` for `count.c`, as the C has no `start`. It passes `jp10 check` with nothing to say.
 
-gcc's options are chosen so that the code is one JP10 can write without labels: `-Og -fno-jump-tables -fno-if-conversion` and their kin keep the jumps plain, `-fno-inline` keeps each function a function, and `-ffixed-r11 -ffixed-xmm15` keep gcc off JP10's scratch registers. docs/history.md, "jp10 learn", has the whole list and why.
+gcc's options are chosen so that JP10 can write the code without labels:
+
+- `-Og -fno-jump-tables -fno-if-conversion` and others like them keep the jumps plain.
+- `-fno-inline` keeps each function a function.
+- `-ffixed-r11 -ffixed-xmm15` keep gcc off JP10's scratch registers.
+
+[history.md](history.md), under "jp10 learn", has the whole list and the reasons.
 
 ## 2. A lesson worked through: counting a letter
 
@@ -76,7 +82,7 @@ function count_char {
 
 Take it a part at a time.
 
-**The contract.** The C's parameters arrive where the C calling convention puts them, `s` in `rdi` and `c` in `rsi`, and JP10 names those registers in the declaration. `const char *` is `reads *u8`: JP10 will refuse any line that writes through `s`, which is what `const` promised. A `char` is `u8`. The result is a `long` in `rax`. `changes rdx, rdi` is worked out from what the code writes: `n` lives in `rdx`, and `s` moves along in `rdi`. `rax` is not listed, because it holds the result. `jp10 check` checks all of this, so a contract learn got wrong would be refused, not printed.
+**The contract.** The C's parameters arrive where the C calling convention puts them, `s` in `rdi` and `c` in `rsi`, and JP10 names those registers in the declaration. `const char *` is `reads *u8`: JP10 refuses any line that writes through `s`, which is what `const` promised. A `char` is `u8`. The result is a `long` in `rax`. `changes rdx, rdi` is worked out from what the code writes: `n` lives in `rdx`, and `s` moves along in `rdi`. `rax` is not listed, because it holds the result. `jp10 check` checks all of this, so a wrong contract is refused, not printed.
 
 **The registers.** `n` keeps its C name, in the register gcc gave it. The byte read from the text has no name in the C (`*s` is an expression), so learn calls it `v1` and says so. A C name JP10 keeps for itself gets a `_` added, and the comment says that too.
 
@@ -84,9 +90,9 @@ Take it a part at a time.
 
 **Reading a byte.** gcc's `movzbl (%rdi), %eax` reads one byte and fills the rest of the register with zeros. In JP10 that is `mov s[0], v1`, as `v1` is a `u8`; the comment names gcc's instruction, `movzbl`, so you can find it in gcc's own output.
 
-**The `if`.** gcc compares and jumps over the `n++` when the byte is not `c`: `cmpb %sil, %al` then `jne`. JP10's `if v1 = c { add 1, n }` turns into exactly those two instructions, so learn writes the `if`, and puts gcc's two in the comment. Where an `if` would not give gcc's own instructions, learn writes the compare and the jump instead, and a jump that reads backwards gets its meaning in words, such as "only when m is not 2: skip this if it is".
+**The `if`.** gcc compares and jumps over the `n++` when the byte is not `c`: `cmpb %sil, %al` then `jne`. JP10's `if v1 = c { add 1, n }` turns into exactly those two instructions, so learn writes the `if`, and puts gcc's two in the comment. Where an `if` would not give gcc's own instructions, learn writes the compare and the jump instead. A jump that reads backwards gets its meaning in words, such as "only when m is not 2: skip this if it is".
 
-**Building it.** The output is a library you can use. Lesson 1's hand-written `learn/count.j10` has the same instructions; the tests build both, and run `count_char` against the C on 10,000 random texts and letters, in the normal, `--check` and junk builds.
+**Building it.** The output is a library you can use. Lesson 1's hand-written `learn/count.j10` has the same instructions. The tests build both, and compare `count_char` with the C on 10,000 random texts and letters. They do that in three builds: the normal one, one with `--check`, and a test build that fills with junk what a call destroys.
 
 ## 3. What the comments say
 
@@ -101,7 +107,7 @@ Take it a part at a time.
 | `the same bits, read as C's cast to u32 reads them` | C's cast between signed and unsigned, written with `as` |
 | `only when x is 0: skip this if it is not` | What a jump at the top of a block means, where it reads backwards |
 
-Where gcc multiplies to divide by a constant, learn writes a call to JP10's library `wide` for gcc's multiply, says which division it stands for, and gives the JP10 you would write by hand, `div 10, n -> q`. The call destroys more registers than gcc's instruction, so a `preserve` around it keeps those still needed. A C file named `wide.c` that needs it is refused, as its library would have the same name.
+Where gcc multiplies to divide by a constant, learn writes a call to JP10's library `wide` for gcc's multiply. The comment says which division it stands for, and gives the JP10 you would write by hand, `div 10, n -> q`. The call destroys more registers than gcc's instruction, so a `preserve` around it keeps those still needed. A C file named `wide.c` that needs it is refused, as its library would have the same name.
 
 ## 4. When it refuses
 
@@ -125,11 +131,11 @@ What it does not write yet, and why:
 - **A call to C** that neither `use cstd` nor `use cmath` declares.
 - **A few instructions** with no JP10 form, such as `cmov` and `js`.
 
-Calls between the functions of one file work, and a function that calls a refused one is refused too. On JP10's own C source, the most common reasons are structs: a struct with no name alone stops 382 of about 1,100 functions. The full counts are in docs/history.md, "jp10 learn: where it stands".
+Calls between the functions of one file work, and a function that calls a refused one is refused too. On JP10's own C source, the most common reasons are structs: a struct with no name alone stops 382 of about 1,100 functions. The full counts are in [history.md](history.md), under "jp10 learn: where it stands".
 
 ## 5. How it is tested
 
-- Each lesson's output is fixed in `tests/learn/`, builds with nothing to say but that note, and agrees with its C on 10,000 random inputs and the difficult ones, in the three builds.
-- `self/cmdtest.sh` compares `jp10 learn` with `jp10-seed learn`, the one in C, on the lessons, on random functions, and with what gcc and objdump say cut off or damaged. The output, the messages and the status have to be the same there, to the byte.
+- Each lesson's output is fixed in `tests/learn/`, and `jp10 check` has nothing to say about it. It agrees with its C on 10,000 random inputs and the difficult ones, in the three builds.
+- `self/cmdtest.sh` compares `jp10 learn` with `jp10-seed learn`, the one in C. It does so on the lessons, on random functions, and with the output of gcc and objdump cut off or damaged. The output, the messages and the status have to be the same there, to the byte.
 - 500 random C functions, from a fixed seed, use what the lessons use. Each one learn writes agrees with its C; each one it does not write is refused with a reason.
 - learn runs on every file of JP10's own C source without crashing or hanging, and `jp10 check` refuses none of what it writes.

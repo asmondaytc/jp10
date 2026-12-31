@@ -6,7 +6,7 @@ JP10 is source first: `mov from, to`. A jump at the top of a block **skips** it.
 
 ## A file, top to bottom
 
-Sections come in this order, each once. Leave out the ones you don’t need.
+Sections come in this order, each once. Leave out the ones you don't need.
 
 ```
 program tool                         # always the first line
@@ -100,7 +100,7 @@ jp {                             # not a number: skip
 
 ## Jumps
 
-Read `cmp 0, n` then `jg` as “jump if **n** is greater than 0”.
+Read `cmp 0, n` then `jg` as "jump if **n** is greater than 0".
 
 <!-- from jp10 instructions: jumps.  sh self/words.sh writes it. -->
 | After `cmp a, b` | Signed | Unsigned, pointers |
@@ -152,7 +152,7 @@ preserve rcx, rdx { ... }            # put back at every way out
 ```
 
 - A result with no name needs `return VALUE`, or `return f(x)` to pass on a call's result.
-- What each kind of call destroys is in the reference: [what a call destroys](reference.md#what-a-call-destroys). `rbx` `rbp` `r12`-`r15` are safe across `print`, `ask` and C; across a JP10 function, when it does not list them.
+- What each kind of call destroys is in the reference: [what a call destroys](reference.md#what-a-call-destroys). `rbx`, `rbp` and `r12`-`r15` are safe across `print`, `ask` and C; across a JP10 function, when it does not list them.
 - `r11` is the scratch register for memory to memory, so a function that uses it lists it in `changes`.
 - Lists of registers may use ranges: `changes rax, r8-r11, xmm0-xmm3`.
 
@@ -218,7 +218,7 @@ call print(x, " ", places(n, 3), "\n")
 | `mul_high_u64(a, b)`, `mul_high_i64(a, b)` | `use wide`: the high 64 bits of a multiply; `imul` gives the low 64 |
 | `count_bits(x)`, `leading_zeros(x)`, `trailing_zeros(x)` | `use bitops`: how many bits of a `u64` are 1, or 0 above or below all the 1s; 64 zeros in 0 |
 | `bit_test(x, bit)`, `bit_set(x, bit)`, `bit_clear(x, bit)`, `bit_flip(x, bit)` | `use bitops`: bit 0 to 63 of a `u64`; `bit_test` gives 1 or 0, the others the new value |
-| `run_wait(args)`, `run_capture(args, input, length, out, errors)`, `run_forget(args)`, `run_error_text(err)` | `use process`, `use strbuf`, `use files` and `use heap`: another program; `args` ends in 0. Gives its exit status, below 0 if it never started; `run_error_text` says why. `run_exec(args, env)` puts it in this program’s place |
+| `run_wait(args)`, `run_capture(args, input, length, out, errors)`, `run_forget(args)`, `run_error_text(err)` | `use process`, `use strbuf`, `use files` and `use heap`: another program; `args` ends in 0. Gives its exit status, below 0 if it never started; `run_error_text` says why. `run_exec(args, env)` puts it in this program's place |
 
 ## Calling C
 
