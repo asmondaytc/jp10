@@ -33,14 +33,14 @@ is() {      # WHAT WANT GOT
 }
 
 # tests/loudcheck.sh tests what the usage has, and names what it leaves out: that has to
-# be the commands that only the C one has (self/allowed.list), and no more.
+# be the commands that only the C one has (self/allowed.list), and no more: today none.
 . self/allowed.sh
 later=$(allowed_names less)
 said=$(sh tests/loudcheck.sh "$tr" "$t/loud" 2>&1)
 status=$?
 # In one piece with its own way to say that strace is not there.
 has strace "what a first write that fails does, with room for the rest" || said=$(echo "$said" | grep -v '^skip: ')
-is "tests/loudcheck.sh" "0 $(echo "$later" | sed 's/^/left out: jp10 /')" "$status $said"
+is "tests/loudcheck.sh" "0 $(echo "$later" | sed -n 's/^./left out: jp10 &/p')" "$status $said"
 
 # Standard input that is closed cannot be read, and is not an empty file: a program that
 # jp10 run runs is told so, as when it runs by itself.
@@ -98,7 +98,7 @@ if [ $# -eq 0 ]; then
         FNR == 1 { f = "" }
         /^function / { f = $2 }
         f != "leave" && /^[^"#]*call exit\(/ { print FILENAME ":" FNR ": " $0 }
-    ' self/check.j10 self/drive.j10 self/guard.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/scan.j10 self/users.j10 > "$t/exits"
+    ' self/check.j10 self/drive.j10 self/guard.j10 self/header.j10 self/linemap.j10 self/ptree.j10 self/scan.j10 self/users.j10 self/learn.j10 self/learnread.j10 > "$t/exits"
     is "what leaves by exit, and not by leave" "" "$(cat "$t/exits")"
 fi
 

@@ -371,7 +371,7 @@ function show_calls {
                 mov call0.counted_at, number
                 call say(" count at ", number)
                 mov call0.result_reg, number
-                if number = NO_PLACE { mov -1, number }
+                if number = NO_REG { mov -1, number }
                 call say(" gives ", number)
                 mov call0.result, words
                 if words = 0 { lea nothing, words }

@@ -37,6 +37,7 @@ const   SIGINT      = 2
         public TO_HEADER = 3
         public TO_AGAIN = 4
         public TO_USERS = 5
+        public TO_LEARN = 7
         public TO_TIME  = 6
         SYMTAB      = 2                # SHT_SYMTAB
         STT_FILE    = 4
@@ -99,6 +100,7 @@ text    nothing   = ""
         kind_build = "build"
         kind_header = "header"
         kind_users = "users"
+        kind_learn = "learn"
 
 functions
     # The status of a process fork made, as the kernel gives it.
@@ -193,6 +195,11 @@ functions
     public header_work()
         returns rax made: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, work_check
+        uses    stop_set, removable, refused, page
+        asks    mkdir, rt_sigprocmask
+    public learn_work()
+        returns rax made: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
         uses    stop_set, removable, refused, page
         asks    mkdir, rt_sigprocmask
     public make_work(rdi base: reads *u8)
@@ -818,6 +825,7 @@ function start_guard {
             mov 1, removable.keeps
         }
         if to = TO_USERS { lea kind_users, kind }
+        if to = TO_LEARN { lea kind_learn, kind }
         mov joined("jp10-", kind, "-XXXXXX", "", ""), got
         mov got, removable.folder
         if to = TO_RUN || to = TO_TIME { mov 1, removable.runs }
@@ -918,6 +926,10 @@ function make_work {
         mov joined(path, "/", name, ".o", ""), work_o
         mov joined(path, "/check", "", "", ""), work_check
     }
+}
+
+function learn_work {
+    mov own_folder(), made
 }
 
 function header_work {

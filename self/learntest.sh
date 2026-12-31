@@ -3,11 +3,11 @@
 #
 #   sh self/learntest.sh [LEARNSHOW]
 #   sh self/learntest.sh work [LEARNWORK]
+#   sh self/learntest.sh command [TRANSLATOR]
 #   sh self/learntest.sh build        only builds the four, for self/test.sh and self/broken.sh
 #
-# jp10 learn comes to self/ in steps (docs/papers/learn.md, "The order").  So far it has
-# what gcc and objdump say, and of each function the blocks, the values and their types, the
-# shape and the text.
+# With command it is jp10 learn itself, against ./jp10-seed learn: the whole of what it
+# writes.  The other two see what is behind that, so a difference is found where it begins.
 # self/learnshow prints all that was read, and so does self/cparse/learnshow, which is made
 # of src/learn_read.c.  With work it is self/learnwork and self/cparse/learnwork instead,
 # made of src/learn.c, which print what was worked out of it.  Standard output, standard
@@ -33,8 +33,10 @@ fail=0
 short=${JP10_LEARN_SHORT:-}
 pair=learnshow
 [ "${1:-}" != work ] || { pair=learnwork; shift; }
+[ "${1:-}" != command ] || { pair=command; shift; }
 J=$root/self/$pair
 C=$root/self/cparse/$pair
+[ $pair != command ] || J=$root/self/check
 t=$(mktemp -d "$root/self/scratch/learn.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
 only_build=
@@ -91,11 +93,152 @@ both() {
     [ "$js" -le 1 ] || { bad "$name: status $js: $(head -n 2 "$t/j.err")"; return; }
     [ "$cs" -le 1 ] || { bad "$name: the C one ended with $cs"; return; }
     [ "$js" -eq "$cs" ] || { bad "$name: status $js, and $cs in C: $(head -n 2 "$t/j.err")"; return; }
+    # (jp10 learn ends with 1 when it refused a function: the cases for it alone say which)
+    [ "$pair$wanted" != command0 ] || wanted=any
     [ "$wanted" = any ] || [ "$js" -eq "$wanted" ] || bad "$name: status $js, and not $wanted: $(head -n 2 "$t/j.err")"
     cmp -s "$t/c.out" "$t/j.out" || { bad "$name: what was read"; diff "$t/c.out" "$t/j.out" | head -n 6 | cut -c 1-200; }
     cmp -s "$t/c.err" "$t/j.err" || { bad "$name: standard error"; diff "$t/c.err" "$t/j.err" | head -n 6 | cut -c 1-200; }
+    [ $pair != command ] || [ -z "$(ls -A "$t/tmp")" ] || { bad "$name: left in TMPDIR: $(ls -A "$t/tmp")"; rm -rf "$t/tmp"; mkdir "$t/tmp"; }
     return 0
 }
+
+if [ $pair = command ]; then
+# ---- The two get the words the other pairs get: FILE FOLDER OPTIONS
+translator=$J
+for each in "seed $root/jp10-seed" "self $J"; do
+    printf '#!/bin/sh\nfile=$1\nshift 2\n[ $# -eq 0 ] || set -- -- "$@"\nexec "%s" learn "$file" "$@"\n' "${each#* }" > "$t/${each%% *}"
+    chmod +x "$t/${each%% *}"
+done
+C=$t/seed J=$t/self
+# ---- The command line and every message that stops it.  says STATUS WORDS ARGUMENTS...:
+# the same from the two, with that status, and WORDS in what they say
+says() {
+    mine || return 0
+    n=$((n + 1))
+    wanted=$1 words=$2
+    shift 2
+    "$root/jp10-seed" learn "$@" > "$t/c.out" 2> "$t/c.err"
+    cs=$?
+    (ulimit -S -t 20; "$translator" learn "$@") > "$t/j.out" 2> "$t/j.err"
+    js=$?
+    spent "$js" "jp10 learn $*"
+    [ "$js" -eq "$wanted" ] && [ "$cs" -eq "$wanted" ] || bad "jp10 learn $*: status $js, and $cs in C, not $wanted"
+    cat "$t/j.out" "$t/j.err" | grep -qF -e "$words" || bad "jp10 learn $*: nothing says $words"
+    cmp -s "$t/c.out" "$t/j.out" || { bad "jp10 learn $*: what it writes"; diff "$t/c.out" "$t/j.out" | head -n 6; }
+    cmp -s "$t/c.err" "$t/j.err" || { bad "jp10 learn $*: standard error"; diff "$t/c.err" "$t/j.err" | head -n 6; }
+    [ -z "$(ls -A "$t/tmp")" ] || { bad "jp10 learn $*: left in TMPDIR: $(ls -A "$t/tmp")"; rm -rf "$t/tmp"; mkdir "$t/tmp"; }
+}
+cd "$t/work" || exit 2
+for name in count 1count a-count loop "it's" _count9; do cp "$root/learn/count.c" "$name.c"; done
+cp count.c .c
+cp count.c count.txt
+: > empty.c
+echo 'long f(' > open.c
+printf '%s\n' 'long after(long a) { return a + 1; }' 'int main(void) { return after(0); }' > start.c
+# one that is refused, those that call it, and one that calls none of them
+cat > chain.c << 'END'
+#include <stdio.h>
+long first(long a);
+long third(long a) { return first(a) * 3; }
+long bad(const char *s) { perror(s); return 1; }
+long first(long a) { return bad("x") + a; }
+long free_of_it(long a, long b) { return a * b; }
+long itself(long a) { if (a < 2) return a; return itself(a - 1) + 1; }
+long there(long a);
+long back(long a) { if (a < 1) return a; return there(a - 1); }
+long there(long a) { return back(a) + a / 3; }
+END
+# functions that call each other: gcc puts one before what it calls, so what is said of the
+# one has to be passed on more than once
+cat > circle.c << 'END'
+#include <stdio.h>
+long bad(const char *s) { perror(s); return 1; }
+long there(long a);
+long back(long a) { if (a < 1) return bad("x"); return there(a - 1); }
+long there(long a) { return back(a) * 3; }
+long back2(long a);
+long there2(long a) { if (a < 1) return bad("x"); return back2(a - 1); }
+long back2(long a) { return there2(a) * 3; }
+long turnb_1(long a);
+long turnc_1(long a);
+long turna_1(long a) { if (a < 1) return a; return turnb_1(a - 1) + a / 3; }
+long turnb_1(long a) { if (a < 2) return a; return turnc_1(a - 1); }
+long turnc_1(long a) { if (a < 3) return a; return turna_1(a - 1); }
+long turnb_2(long a);
+long turnc_2(long a);
+long turna_2(long a) { if (a < 1) return a; return turnb_2(a - 1); }
+long turnb_2(long a) { if (a < 2) return a; return turnc_2(a - 1) + a / 3; }
+long turnc_2(long a) { if (a < 3) return a; return turna_2(a - 1); }
+long turnb_3(long a);
+long turnc_3(long a);
+long turna_3(long a) { if (a < 1) return a; return turnb_3(a - 1); }
+long turnb_3(long a) { if (a < 2) return a; return turnc_3(a - 1); }
+long turnc_3(long a) { if (a < 3) return a; return turna_3(a - 1) + a / 3; }
+END
+# structs with room C leaves free, in the middle, twice and at the end, and one with arrays
+cat > room.c << 'END'
+struct one { char a; long b; char c; int d; short e; };
+struct two { int n; };
+struct all { char name[12]; struct one *up; struct two in; double x[3]; unsigned char last; };
+struct none_free { long a; long b; };
+long sums(struct one *p) { return p->b + p->d + p->e; }
+long sums2(struct all *p) { return p->up->b + p->last; }
+long sums3(struct none_free *p) { return p->a - p->b; }
+END
+printf '%s\n' '#include <math.h>' 'double root(double a) { return sqrt(a); }' > maths.c
+printf '%s\n' '#include <math.h>' '#include <stdlib.h>' 'double root(double a) { return sqrt(a); }' 'int less(int a) { return abs(a); }' \
+    'unsigned long top(unsigned long a, unsigned long b) { return (unsigned __int128)a * b >> 64; }' 'long none(long a) { return a; }' > three.c
+says 1 "usage: jp10 learn FILE.c [NAME] [-- OPTIONS]"
+says 1 "usage: jp10 learn FILE.c [NAME] [-- OPTIONS]" a.c b c
+says 1 "usage: jp10 learn FILE.c [NAME] [-- OPTIONS]" --
+says 1 "usage: jp10 learn FILE.c [NAME] [-- OPTIONS]" -- count.c
+says 1 "usage: jp10 learn FILE.c [NAME] [-- OPTIONS]" count.c a b -- -DX
+says 1 "count.txt is not a C file" count.txt
+says 1 ".c is not a C file" .c
+says 1 "cannot open none.c" none.c
+says 1 "a ' in the file name" "it's.c"
+says 1 "a ' in the gcc option -DX='a'" count.c -- -std=c99 "-DX='a'"
+says 1 "1count is not a JP10 name" 1count.c
+says 1 "a-count is not a JP10 name" a-count.c
+says 1 "loop is a JP10 word" loop.c
+says 1 "gcc could not compile open.c" open.c
+says 1 "gcc could not compile count.c" count.c -- -fno-such-option
+says 1 "has no function nobody" count.c nobody
+says 0 "library _count9" _count9.c
+says 0 "library empty" empty.c
+says 0 "learn count.c count_char, from" count.c count_char
+says 0 "learn count.c, from" count.c --
+says 0 "learn count.c -- -DX=1 -std=c99, from" count.c -- -DX=1 -std=c99
+says 0 "learn count.c count_char -- -O2, from" count.c count_char -- -O2
+says 1 "1 of 2 functions not written in JP10: main" start.c
+says 1 "1 of 1 function not written in JP10: main" start.c main
+says 0 "function after {" start.c after
+says 1 "it calls first, which is not written in JP10" chain.c
+says 1 "1 of 1 function not written in JP10: third" chain.c third
+says 0 "function there {" chain.c there
+says 0 "function itself {" chain.c itself
+says 1 "it calls back, which is not written in JP10" circle.c
+says 1 "name:  u8[12]" room.c
+says 0 "_pad3:" room.c sums
+says 0 "use cmath" maths.c
+says 0 "use wide" three.c
+says 0 "use cstd" three.c less
+says 0 "function none {" three.c none
+if mine; then
+    n=$((n + 1))
+    # only what the function shown needs, and in the order cmath, cstd, wide
+    "$translator" learn three.c > "$t/j.out" 2>&1
+    [ "$(grep '^use ' "$t/j.out" | tr '\n' ' ')" = "use cmath use cstd use wide " ] || bad "the libraries of three.c: $(grep '^use ' "$t/j.out")"
+    "$translator" learn three.c none > "$t/j.out" 2>&1
+    ! grep -q '^use ' "$t/j.out" || bad "libraries for a function that needs none: $(grep '^use ' "$t/j.out")"
+    # a debugging word, and a TMPDIR that is not there
+    [ "$(JP10_LEARN_DEBUG=1 "$translator" learn count.c 2>&1 > /dev/null | head -n 1)" = "---- jp10 learn, before the check:" ] \
+        || bad "JP10_LEARN_DEBUG shows nothing"
+    TMPDIR=$t/no-folder "$translator" learn count.c > "$t/j.out" 2>&1
+    [ $? = 1 ] && grep -q '^jp10: error: cannot make a folder in ' "$t/j.out" || bad "a TMPDIR that is not there: $(head -n 2 "$t/j.out")"
+fi
+cd "$root" || exit 2
+fi
 
 if [ $pair = learnwork ]; then
 cd "$t/work" || exit 2
@@ -634,7 +777,7 @@ for f in learn/*.c tests/learn/*.c; do
     mine && both "$f" "$status" "$f"
 done
 for seed in 1 2 3 4; do
-    [ $pair$short != learnwork1 ] || [ $seed -le 1 ] || break
+    [ "${pair#learn}$short" != work1 ] && [ $pair$short != command1 ] || [ $seed -le 1 ] || break
     for kind in "" copies; do
         mine || continue
         mkdir "$t/r$seed$kind"
@@ -683,7 +826,7 @@ int times(int c) { return c * 100; }
 END
 if mine; then
     both "an inline function, whose own entry has no name" 0 inline.c
-    [ "$(grep -c '^function .*"\(steep\|outer\|third\)"' "$t/j.out")" -ge 3 ] || bad "an inline function without its name: $(grep '^function' "$t/j.out" | tr '\n' ' ')"
+    [ $pair = command ] || [ "$(grep -c '^function .*"\(steep\|outer\|third\)"' "$t/j.out")" -ge 3 ] || bad "an inline function without its name: $(grep '^function' "$t/j.out" | tr '\n' ' ')"
 fi
 # gcc's clone of a function has its name, and another address
 cat > clone.c << 'END'
@@ -900,7 +1043,7 @@ unsigned long top(unsigned long a, unsigned long b) { return (unsigned __int128)
 END
 mine && both "a name of the library wide" any highs.c
 # A library whose last line has no end
-if mine; then
+if [ $pair != command ] && mine; then
     mkdir lib
     for each in "$root"/lib/*.j10; do
         case $each in */gtk3.j10 | */sdl2.j10) ;; *) printf %s "$(cat "$each")" > "lib/${each##*/}" ;; esac
@@ -1108,6 +1251,7 @@ if mine; then
     # (each has to be there whole, in what the two said)
     for each in "$near" "${near}x" "${near}sx" "$far" "$(letters n 250)" "${tag}a" "${tag}b" ".rodata.$far"; do
         [ $pair = learnwork ] && [ "$each" = ".rodata.$far" ] && continue
+        [ $pair != command ] || break
         grep -qF "\"$each\"" "$t/c.out" || bad "long names: the C one does not say $each"
     done
 fi
@@ -1387,7 +1531,7 @@ if mine; then
     # (learnwork has only the one with code)
     need=2
     [ $pair != learnwork ] || need=1
-    [ "$(grep -c first_entry "$t/j.out")" -ge $need ] || bad "a function did not get its name from where its entry points"
+    [ $pair = command ] || [ "$(grep -c first_entry "$t/j.out")" -ge $need ] || bad "a function did not get its name from where its entry points"
 fi
 # (two values with an empty name: none is taken)
 cp "$t"/real/* "$t/odd/"
@@ -1521,7 +1665,7 @@ mkdir "$t/cut"
 for kind in info loc code data lines; do
     size=$(wc -c < "$t/real/$kind")
     k=0
-    while [ "$k" -lt 24 ] && [ $pair$short != learnwork1 ]; do
+    while [ "$k" -lt 24 ] && [ "${pair#learn}$short" != work1 ] && [ $pair$short != command1 ]; do
         k=$((k + 1))
         mine || continue
         cp "$t"/real/* "$t/cut/"
@@ -1550,7 +1694,8 @@ END {
 }
 END
 seed=0
-while [ "$seed" -lt "${JP10_LEARN_SEEDS:-80}" ] && [ $pair$short != learnwork1 ]; do
+[ $pair != command ] || : "${JP10_LEARN_SEEDS:=20}"        # the other two have more
+while [ "$seed" -lt "${JP10_LEARN_SEEDS:-80}" ] && [ "${pair#learn}$short" != work1 ] && [ $pair$short != command1 ]; do
     seed=$((seed + 1))
     for kind in info loc code data lines; do
         mine || continue

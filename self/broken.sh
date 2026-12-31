@@ -50,7 +50,7 @@ export TMPDIR=self/scratch
 # wasc self/otest.sh, samples self/ztest.sh, readmap self/maptest.sh,
 # report self/reptest.sh, find self/findtest.sh, time self/timetest.sh,
 # and learnread self/learntest.sh, whose copy is of learnshow.j10, and learn the same with work, of
-# learnwork.j10: check.j10 does not use learnread.j10 and learn.j10 yet.
+# learnwork.j10.  learncmd is self/cmdtest.sh, of jp10 learn itself.
 # grid is a ninth of self/grid.sh.  guard:PART is that part of self/jtest.sh.  FUNCTION is in self/check.j10, or in self/drive.j10,
 # self/scan.j10, self/users.j10, self/guard.j10, self/samples.j10, self/readmap.j10, self/report.j10,
 # self/time.j10, self/findlib.j10, self/linemap.j10 or self/header.j10.
@@ -74,7 +74,7 @@ rows() {
     row learnread word_length 'if letter = '"'"' '"'"' || letter = '"'"'\t'"'"' { mov 0, good }' 'if letter > 127 { mov 0, good }'
     row learnread split_operands 'if j = 0 && count = 0 { return 0 }' 'if j = 0 && count = 0 { return 0 } ~~ if j > 79 { mov 79, j }'
     row learnread spell 'mov spelled.p, made' 'mov spelled.p, made ~~ mov spelled.length, one ~~ if one > 159 { mov 0, made[159] }'
-    row learnread read_insn 'mov piece(here, length), name' 'if length > 199 { mov 199, length } ~~ mov piece(here, length), name'
+    row learnread read_insn 'mov text_piece(here, length), name' 'if length > 199 { mov 199, length } ~~ mov text_piece(here, length), name'
     row learnread read_relocation 'FOR_SYMBOL, ANY_LENGTH' 'FOR_SYMBOL, 99'
     row learnread read_jump 'FOR_SYMBOL, ANY_LENGTH' 'FOR_SYMBOL, 99'
     row learnread function_line 'FOR_FUNCTION, ANY_LENGTH' 'FOR_FUNCTION, 199'
@@ -103,7 +103,7 @@ rows() {
     row learnread build_function '} else if entry.tag = TAG_VAR && entry.name != 0 {' '} else if entry.tag = TAG_VAR {'
     row learnread reg_named 'if letter = '"'"'w'"'"' { mov 16, size }' ''
     row learnread reg_named 'add XMM_FIRST, short' ''
-    row learnread read_operand 'if reg = NO_PLACE || reg = RIP { mov OP_NONE, to.kind }' 'if reg = NO_PLACE { mov OP_NONE, to.kind }'
+    row learnread read_operand 'if reg = NO_REG || reg = RIP { mov OP_NONE, to.kind }' 'if reg = NO_REG { mov OP_NONE, to.kind }'
     row learnread read_operand 'if value = 0 { mov OP_NONE, to.kind }' ''
     row learnread read_operand 'if letter != 0 && letter != '"'"' '"'"' { mov OP_NONE, to.kind }' ''
     row learnread read_indirect 'if comma != 0 && comma < found {' 'if comma != 0 {'
@@ -780,6 +780,72 @@ rows() {
     row learn small_block 'if skips[i] = 0 && insn.has_target = 0 {' 'if insn.has_target = 0 {'
     row learn write_call 'if call0.counted_at >= 0 {' 'if call0.counted_at > 0 {'
     row learn read_decls 'if next[0] = 0 || next[0] = '"'"'\n'"'"' {' 'if next[0] = '"'"'\n'"'"' {'
+
+    # jp10 learn, the whole file: the structs, the contracts, the check and the command
+    row learncmd field_row 'if size > wide { mov size, wide }' 'if size > wide { mov wide, wide }'
+    row learncmd field_row 'inc many' ''
+    row learncmd field_row 'sub size, many' 'sub 1, many'
+    row learncmd pad_row 'if place = 1 {' 'if place = 2 {'
+    row learncmd pad_row 'inc place' 'mov 1, place'
+    row learncmd struct_rows 'inc npads' ''
+    row learncmd struct_rows 'add bare.size, at' 'add 1, at'
+    row learncmd struct_rows 'if bare.kind = LT_ARRAY {' 'if bare.kind = 99 {'
+    row learncmd struct_rows '} else if bare.kind = LT_STRUCT {' '} else if bare.kind = 99 {'
+    row learncmd struct_rows 'mov type1.size, bytes' 'mov at, bytes'
+    row learncmd put_struct 'if place = 0 {' 'if place = 1 {'
+    row learncmd put_struct 'mov struct_rows(0, its, 0), wide' 'mov 0, wide'
+    row learncmd refuse_callers 'if callee.refused = 0 { continue }' 'if callee.refused != 0 { continue }'
+    row 152:learncmd refuse_callers 'if one.refused != 0 { break }' 'if one.refused = 0 { break }'
+    row learncmd refuse_callers 'mov 1, again' 'mov 0, again'
+    row learncmd contract_of 'if work.uses_r11 != 0 {' 'if work.uses_r11 = 5 {'
+    row learncmd contract_of 'or work.wide_changes, all' ''
+    row learncmd contract_of 'if work.uses_c != 0 {          # all that C destroys' 'if work.uses_c = 5 {'
+    row learncmd contract_of 'if work.has_result != 0 {' 'if work.has_result = 5 {'
+    row learncmd contract_of 'and result, all' ''
+    row learncmd contract_of 'cmp work.npushed, i' 'cmp 0, i'
+    row learncmd contracts 'if callee = 0 || callee = one { continue }' 'continue'
+    row learncmd contracts 'if callee.refused != 0 { continue }' 'if callee.refused = 0 { continue }'
+    row learncmd contracts 'mov callee, one' ''
+    row learncmd contracts 'mov 1, again' 'mov 0, again'
+    row learncmd line_to_come '{ inc number }' '{ inc i }'
+    row learncmd line_to_come 'mov i, text_seen' 'mov 0, text_seen'
+    row learncmd space_out 'if same = 0 {' 'if same = 5 {'
+    row learncmd space_out 'if same = 0 {' 'if same != 5 {'
+    row learncmd put_refused 'if number > 0 {' 'if number > 1000000 {'
+    row learncmd put_refused 'if which >= 0 && which < work.ninsns {' 'if which >= 0 && which < 0 {'
+    row learncmd whole_text 'if only1 != 0 {' 'if only1 = 0 {'
+    row learncmd whole_text 'if shown_options != 0 {' 'if shown_options = 0 {'
+    row learncmd whole_text 'test 2, uses_c1' 'test 1, uses_c1'
+    row learncmd whole_text 'test 1, uses_c1' 'test 2, uses_c1'
+    row learncmd whole_text 'if uses_wide1 != 0 {' 'if uses_wide1 = 5 {'
+    row learncmd whole_text 'if place > 0 {' 'if place > 1 {'
+    row learncmd whole_text 'mov 0, one.declared_to' ''
+    row learncmd whole_text 'call space_out(into)' ''
+    row learncmd is_asked 'if only != 0 {' 'if only = 0 {'
+    row learncmd cut_message 'if ends = 1 && from[i + 1] = '"' '"' {' 'if ends = 1 && from[i + 1] = 0 {'
+    row learncmd cut_message 'if found[0] != 0 { add 1, found }' ''
+    row learncmd check_text 'if status0 = 0 && whole[0] = 0 {' 'if status0 = 1 && whole[0] = 0 {'
+    row learncmd check_text 'if line >= one.declared_from && line < one.declared_to { break }' 'if line >= one.declared_from && line <= one.declared_to { break }'
+    row learncmd check_text 'if line >= one.written_from && line < one.written_to { break }' ''
+    row learncmd check_text 'if made != 0 {' 'if made = 0 {'
+    row learncmd gcc_options 'if found != 0 {' 'if found = 0 {'
+    row learncmd gcc_options 'if made = 0 {' 'if made != 0 {'
+    row learncmd gcc_options 'if shown = 0 {' 'if shown != 0 {'
+    row learncmd check_base "if yes = 0 || (base0[0] >= '0' && base0[0] <= '9') {" "if yes = 0 {"
+    row learncmd check_base "if yes = 0 || (base0[0] >= '0' && base0[0] <= '9') {" "if base0[0] >= '0' && base0[0] <= '9' {"
+    row learncmd check_base 'if yes != 0 {' 'if yes = 5 {'
+    row learncmd learn_run 'if left < 3 || left > 4 {' 'if left < 3 || left > 5 {'
+    row learncmd learn_run 'if left < 3 || left > 4 {' 'if left < 2 || left > 4 {'
+    row learncmd learn_run 'if left >= 3 {' 'if left >= 2 {'
+    row learncmd learn_run 'if dashes = 4 { mov words[3], only1 }' ''
+    row learncmd learn_run 'if found = 0 {' 'if found != 0 {'
+    row learncmd learn_run 'if why[0] = 0 { break }' 'break'
+    row learncmd learn_run 'call refuse_callers()' ''
+    row learncmd learn_run 'call contracts()' ''
+    row learncmd learn_run 'if only1 != 0 { mov 1, left }' ''
+    row learncmd learn_run 'if left = 1 { lea no_text, why }' ''
+    row learncmd learn_run 'if refused1 > 0 {' 'if refused1 > 1 {'
+    row learncmd learn_run 'mov same_text(first, "main"), same' 'mov 0, same'
 
     # jp10 time: starting the program, and what it needs for that
     row time get_map 'if st = -ENOMEM { call no_memory() }' ''
@@ -2201,6 +2267,11 @@ agree() {
             timeout 90 sh self/learntest.sh work "$1" > "$3/test.said" 2>&1
         return $?
     fi
+    if [ "$2" = learncmd ]; then
+        JP10_LEARN_SHORT=1 JP10_LEARN_SEEDS=1 JP10_BUILT=1 DTEST_FIRST=1 JP10_PART= \
+            timeout 90 sh self/cmdtest.sh "$1" > "$3/test.said" 2>&1
+        return $?
+    fi
     if [ "$2" = learnread ]; then
         JP10_LEARN_SHORT=1 JP10_LEARN_SEEDS=12 JP10_BUILT=1 DTEST_FIRST=1 JP10_PART= \
             timeout 90 sh self/learntest.sh "$1" > "$3/test.said" 2>&1
@@ -2294,7 +2365,7 @@ if [ "${1:-}" = fit ]; then
                 if (func_of[i] == "send_signal") why = "no copy may have that one broken"
                 else if (test[i] ~ /^first:/) { if (name !~ /^[0-4]$/) why = "self/ytest.sh has no part " name }
                 else if (test[i] ~ /^(152:)?guard:/) { if (!(name in part)) why = "self/jtest.sh has no part " name }
-                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|grid|samples|readmap|report|time|find|learnread|learn)$/ && (getline line < t) < 0) why = "there is no test " t
+                else if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists|loud|wasc|grid|samples|readmap|report|time|find|learnread|learn|learncmd)$/ && (getline line < t) < 0) why = "there is no test " t
                 if (why != "") ;
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if ((test[i] ~ /^first:/) != (func_of[i] in in_sh)) why = "a test first:PART is for self/first.sh, and no other is"

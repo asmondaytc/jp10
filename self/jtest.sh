@@ -137,7 +137,7 @@ stops() {
         "$STOPAT" child kill $n "$J" "$@" > out 2> err
         # gcc has files of its own in TMPDIR, cc and six letters.  Stopped between making one
         # and noting it, gcc leaves it: changeover.md, December 27, "gcc leaves".
-        [ "$1" != header ] || rm -f tmp/cc??????.*
+        case $1 in header | learn) rm -f tmp/cc??????.* ;; esac
         case $(state good) in none|new) ;; old) [ "$old" = 1 ] || is "$what, killed at call $n" "" old ;;
             *) is "$what, killed at call $n: $(tail -n 1 err)" "nothing is left" "$(state good)" ;; esac
         [ -z "$(ls -d .jp10-* 2> /dev/null)" ] || is "$what, killed at call $n" "no .jp10-" "it is there"
@@ -159,6 +159,7 @@ part_stops() {
 part_header() {
     (place h1; stops header 0 header ctypes ctype.h) &
     (place h2; "$C" header ctypes ctype.h > again; cp again z.j10; stops "header --again" 0 header --again z.j10) &
+    (place h3; echo 'long one(long a) { return a + 1; }' > one.c; stops learn 0 learn one.c) &
     wait
 }
 
@@ -897,8 +898,9 @@ part_refused() {
         place dirs
         : > file
         mkdir shut && cp good.j10 shut/ && chmod 555 shut
+        echo 'long one(long a) { return a + 1; }' > one.c
         for one in "$p/nowhere" "$p/file" "$p/shut" ""; do
-            for what in "build good.j10" "header ctypes ctype.h" "users nosuch ."; do
+            for what in "build good.j10" "header ctypes ctype.h" "users nosuch ." "learn one.c"; do
                 # shellcheck disable=SC2086
                 is "TMPDIR is [${one#"$p/"}], $what" "$(TMPDIR=$one "$C" $what 2>&1; echo "$?")" "$(TMPDIR=$one "$J" $what 2>&1; echo "$?")"
             done

@@ -11,7 +11,7 @@
 # self/xtest.sh, self/btest.sh, self/stest.sh, self/wtest.sh, self/otest.sh, self/ytest.sh, self/ztest.sh,
 # self/maptest.sh, self/reptest.sh, self/timetest.sh, self/wordtest.sh,
 # self/allowtest.sh, self/findtest.sh, self/learntest.sh, self/worktest.sh,
-# self/jtest.sh, self/gtest.sh, self/grid.sh,
+# self/cmdtest.sh, self/jtest.sh, self/gtest.sh, self/grid.sh,
 # self/ttest.sh, self/ctest.sh and self/atest.sh.  The last five take their files in
 # parts, and JP10_JOBS parts run at once: 4 if not set, and fewer when there is little
 # memory (self/jobs.sh).  The parts are the same for
@@ -44,7 +44,7 @@ if [ -n "${JP10_BUILD_CHECK:-}" ]; then
 else
     ./jp10-seed build self/check.j10 || exit 2
 fi
-# (jp10 learn is not in self/check yet: its parts have two programs of their own, and two in C)
+# (the parts of jp10 learn have two programs of their own, and two in C)
 sh self/learntest.sh build || exit 2
 export JP10_BUILT=1
 # And what the parts need of the tests' own tools.  Each builds what it needs, for when it
@@ -92,6 +92,7 @@ export parts
     while [ "$k" -lt "$LPARTS" ]; do
         echo "learntest $k $LPARTS"
         echo "worktest $k $LPARTS"
+        echo "cmdtest $k $LPARTS"
         k=$((k + 1))
     done
     k=0
@@ -234,6 +235,8 @@ echo "what learn reads of a C file"
 report learntest "$LPARTS"
 echo "what learn works out of it"
 report worktest "$LPARTS"
+echo "jp10 learn"
+report cmdtest "$LPARTS"
 echo "trap"
 report ttest "$TPARTS"
 # Against ./jp10-seed check, where, public and regs.

@@ -165,6 +165,7 @@ names h.j10
 where h.j10 11 start
 header mine stdio.h
 header --again h.j10
+learn t.c
 users read .
 users --check read .
 public h.j10

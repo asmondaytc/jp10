@@ -37,7 +37,7 @@ const   public LT_VOID = 0             # kinds of types: as in src/learn.h
         public OP_IMM  = 2             # a number
         public OP_MEM  = 3
 
-        public NO_PLACE = -1           # no register
+        public NO_REG = -1             # no register
         public RIP      = -2           # %rip, only in an address
         XMM_FIRST   = 16               # xmm0, after the 16 for whole numbers
 
@@ -112,7 +112,7 @@ struct  public LearnMember {
         public LearnRange {            # where a variable lives over [low, high)
             low:     u64
             high:    u64
-            reg:     i64               # or NO_PLACE, when not in a register
+            reg:     i64               # or NO_REG, when not in a register
         }
         public LearnVar {
             name:    *u8               # or 0
@@ -130,7 +130,7 @@ struct  public LearnMember {
             reg:     i64
             bits:    i64               # of a register: 8, 16, 32, 64, 128, or 0
             number:  i64               # OP_IMM, as objdump wrote it
-            base:    i64               # OP_MEM: registers, or NO_PLACE
+            base:    i64               # OP_MEM: registers, or NO_REG
             index:   i64
             scale:   i64
             offset:  i64
@@ -300,7 +300,7 @@ functions
         returns rax length: i64
         changes rcx, r8
     # length bytes of s, as a text of its own
-    public piece(rdi chars: reads *u8, rsi length: i64)
+    public text_piece(rdi chars: reads *u8, rsi length: i64)
         returns rax made: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
     # Room for one item more, all 0, after count items of size bytes
@@ -709,7 +709,7 @@ function word_length {
     }
 }
 
-function piece {
+function text_piece {
     regs  rbx from  : reads *u8
           r12 size  : i64
           rdi room  : i64
@@ -851,35 +851,35 @@ function location_reg {
         mov place, where
         mov find_words(where, "DW_OP_reg"), found
         if found = 0 {
-            mov NO_PLACE, reg
+            mov NO_REG, reg
             return
         }
         mov found, name
         mov begins(name, "DW_OP_regx"), yes
         if yes = 1 {
-            mov NO_PLACE, reg
+            mov NO_REG, reg
             return
         }
         # Only a plain register: not one among others, and not a value
         mov find_words(where, "DW_OP_stack_value"), found
         if found != 0 {
-            mov NO_PLACE, reg
+            mov NO_REG, reg
             return
         }
         mov find_words(where, "DW_OP_piece"), found
         if found != 0 {
-            mov NO_PLACE, reg
+            mov NO_REG, reg
             return
         }
         mov find_words(where, "DW_OP_entry_value"), found
         if found != 0 {
-            mov NO_PLACE, reg
+            mov NO_REG, reg
             return
         }
         add 9, name
         mov number_of(name), count
         mov count, at
-        mov NO_PLACE, reg
+        mov NO_REG, reg
         if at >= 0 && at <= 15 {
             mov by_dwarf[at], reg
         } else if at >= 17 && at <= 32 {
@@ -920,7 +920,7 @@ function attribute_name {
             }
         }
         mov str_length(from), size
-        mov piece(from, size), name
+        mov text_piece(from, size), name
     }
 }
 
@@ -936,7 +936,7 @@ function which_tag {
     preserve rbx, r12 {
         mov chars, from
         preserve rdi { mov word_length(from, FOR_TAG, 47), size }
-        mov piece(chars, size), made
+        mov text_piece(chars, size), made
         mov made, name
         mov 0, i
         loop {
@@ -1092,7 +1092,7 @@ function fill_entry {
             mov 1, to.declared
         } else if which = AT_LOCATION {
             mov str_length(value), size
-            mov piece(value, size), name
+            mov text_piece(value, size), name
             mov name, to.location
         } else if which = AT_MEMBER {
             mov signed_number(value, 0), number
@@ -1187,7 +1187,7 @@ function add_range {
         mov rest, here
         mov str_length(here), size
         if size > MOST_PLACE { mov MOST_PLACE, size }
-        mov piece(here, size), where
+        mov text_piece(here, size), where
         mov where, here
         mov lists, list
         mov nlists, count
@@ -1741,7 +1741,7 @@ function reg_named {
             lea name1[1], after
             mov number_of(after), count
             mov count, number1
-            if number1 < 8 || number1 > 15 { return NO_PLACE }
+            if number1 < 8 || number1 > 15 { return NO_REG }
             mov number1, i
             loop {
                 add 1, name1
@@ -1754,7 +1754,7 @@ function reg_named {
             if letter = 'w' { mov 16, size }
             if letter = 'b' { mov 8, size }
             mov size, to[0]
-            if size = 0 { return NO_PLACE }
+            if size = 0 { return NO_REG }
             return i
         }
         mov begins(name1, "xmm"), same
@@ -1768,7 +1768,7 @@ function reg_named {
                 return short
             }
         }
-        return NO_PLACE
+        return NO_REG
     }
 }
 
@@ -1785,8 +1785,8 @@ function read_operand {
     preserve rbx, r12 {
         mov operand, to
         mov chars, here
-        mov NO_PLACE, to.base
-        mov NO_PLACE, to.index
+        mov NO_REG, to.base
+        mov NO_REG, to.index
         loop {
             cmp ' ', here[0]
             jne break
@@ -1798,7 +1798,7 @@ function read_operand {
             lea to.bits, bits
             mov reg_named(after, bits), reg
             mov reg, to.reg
-            if reg = NO_PLACE || reg = RIP { mov OP_NONE, to.kind }
+            if reg = NO_REG || reg = RIP { mov OP_NONE, to.kind }
             return
         }
         if here[0] = '$' {
@@ -1855,12 +1855,12 @@ function read_indirect {
             lea here[1], first
             mov word_length(first, FOR_REG, 15), size
             mov size, length
-            mov piece(first, length), name
+            mov text_piece(first, length), name
             mov name, first
             lea unused, unused_at
             mov reg_named(first, unused_at), reg
             mov reg, to.base
-            if reg = NO_PLACE { return 0 }
+            if reg = NO_REG { return 0 }
         }
         # A comma in front of the )
         mov find_letter(here, ','), found
@@ -1873,12 +1873,12 @@ function read_indirect {
                 lea here[1], first
                 mov word_length(first, FOR_REG, 15), size
                 mov size, length
-                mov piece(first, length), name
+                mov text_piece(first, length), name
                 mov name, first
                 lea unused, unused_at
                 mov reg_named(first, unused_at), reg
                 mov reg, to.index
-                if reg = NO_PLACE { return 0 }
+                if reg = NO_REG { return 0 }
             }
             mov find_letter(here, ','), found
             if found != 0 {
@@ -1920,7 +1920,7 @@ function split_operands {
                 mov start, from
                 mov j, length
                 lea start[j + 1], start
-                mov piece(from, length), made
+                mov text_piece(from, length), made
                 mov made, to[count]
                 inc count
                 if count = 3 { return -1 }
@@ -1931,7 +1931,7 @@ function split_operands {
         if j = 0 && count = 0 { return 0 }
         mov start, from
         mov j, length
-        mov piece(from, length), made
+        mov text_piece(from, length), made
         mov made, to[count]
         inc count
         return count
@@ -2103,7 +2103,7 @@ function read_relocation {
         }
         mov word_length(here, FOR_SYMBOL, ANY_LENGTH), size
         mov size, length
-        mov piece(here, length), name
+        mov text_piece(here, length), name
         mov name, to.callee
         mov str_length(name), size
         lea here[size], here
@@ -2150,7 +2150,7 @@ function read_jump {
                 mov first, here
                 mov word_length(first, FOR_SYMBOL, ANY_LENGTH), size
                 mov size, length
-                mov piece(here, length), name
+                mov text_piece(here, length), name
                 mov name, to.callee
             }
         }
@@ -2206,7 +2206,7 @@ function read_insn {
         mov word_length(start, FOR_WORD, MOST_NAME), size
         mov size, count
         mov size, length
-        mov piece(start, length), name
+        mov text_piece(start, length), name
         mov name, to.name
         lea here[count], here
         loop {
@@ -2216,7 +2216,7 @@ function read_insn {
         }
         mov str_length(here), size
         mov size, length
-        mov piece(here, length), name
+        mov text_piece(here, length), name
         mov name, rest
         mov find_letter(rest, '\t'), found
         if found != 0 {
@@ -2304,7 +2304,7 @@ function function_line {
         mov word_length(here, FOR_FUNCTION, ANY_LENGTH), size
         if size = 0 { return 0 }
         mov size, length
-        mov piece(here, length), made
+        mov text_piece(here, length), made
         mov made, name
         mov 0, to[0]
         mov file1.funcs, func
@@ -2580,7 +2580,7 @@ function read_sections {
                 mov word_length(title, FOR_SECTION, ANY_LENGTH), size
                 if size = 0 { continue }
                 mov size, length
-                mov piece(title, length), made
+                mov text_piece(title, length), made
                 mov made, name
                 mov 0, current
                 mov begins(name, ".rodata"), yes
@@ -2698,7 +2698,7 @@ function read_line_table {
             mov word_length(here, FOR_WORD, 299), size
             if size = 0 { continue }
             mov size, length
-            mov piece(here, length), made
+            mov text_piece(here, length), made
             mov made, word
             mov str_length(made), size
             lea here[size], first
@@ -2707,7 +2707,7 @@ function read_line_table {
             mov word_length(here, FOR_WORD, 31), size
             if size = 0 { continue }
             mov size, length
-            mov piece(here, length), made
+            mov text_piece(here, length), made
             mov made, digits
             mov str_length(made), size
             lea here[size], here
@@ -2860,7 +2860,7 @@ function learn_read {
         preserve rdi { mov str_length(first), size }
         if size > 2 && first[size - 2] = '.' && first[size - 1] = 'c' { sub 2, size }
         mov size, length
-        mov piece(first, length), made
+        mov text_piece(first, length), made
         mov made, file1.base
         lea bytes, out
         lea count, size_at

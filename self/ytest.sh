@@ -61,8 +61,11 @@ part_0() {
     is "it has the folder of lib/ in one line" 1 "$(grep '^	\.asciz	' "$t/tr.s" | grep -cF "\"$root/lib/")"
     # What is set in the environment does not get in.  This is all that jp10 reads there: a
     # new one has to be cleared by first.sh, or not to matter.
-    is "what jp10 reads in the environment" "JP10_NO_GUARD JP10_SYSCALLS JP10_TEST_BUILD PWD TMPDIR" \
+    is "what jp10 reads in the environment" "JP10_LEARN_DEBUG JP10_NO_GUARD JP10_SYSCALLS JP10_TEST_BUILD PWD TMPDIR" \
         "$(sed -n 's/^[^#]*env_text("\([A-Z_0-9]*\)").*/\1/p' self/*.j10 | sort -u | tr '\n' ' ' | sed 's/ $//')"
+    # Only jp10 learn reads this one, so it does not matter, and first.sh leaves it.
+    is "write with JP10_LEARN_DEBUG=1" "0 " "$(JP10_LEARN_DEBUG=1 sh "$t/old/self/first.sh" write "$tr" 2>&1; echo "$? ")"
+    is "write with JP10_LEARN_DEBUG=1: the same .s" "" "$(cmp "$t/old/self/check.s" "$t/tr.s" 2>&1)"
     for set in $settings; do
         is "write with $set" "$unused ${set%%=*} 0" "$(echo $(env "$set" sh "$t/old/self/first.sh" write "$tr" 2>&1; echo $?))"
         is "write with $set: the same .s" "" "$(cmp "$t/old/self/check.s" "$t/tr.s" 2>&1)"
