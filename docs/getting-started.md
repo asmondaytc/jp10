@@ -2,7 +2,7 @@
 
 *For JP10 2.0.2 and for `main` (2.1-dev).*
 
-This guide builds eleven programs, each adding a few ideas. It assumes you have seen some assembly language before, but not JP10. It goes with the version of JP10 it comes with (`jp10 --version`); older ones refuse some of it, such as `ask` and a call in a test. What you write here keeps building with later versions; the [reference](reference.md) says what happens when a change does affect it.
+This page builds eleven programs, each adding a few ideas. It assumes you have seen some assembly language before, but not JP10. It goes with the version of JP10 it comes with (`jp10 --version`); older ones refuse some of it, such as `ask` and a call in a test. What you write here keeps building with later versions; the [reference](reference.md) says what happens when a change does affect it.
 
 The longer programs are not all printed here: the text names their files, such as `tests/cat.j10`. They are in the project's folder and in the source tarball of a release (`jp10-VERSION-source.tar.gz`). The tarball of the program alone (`x86_64-linux`) does not have them, and `make install` does not copy them.
 
@@ -31,7 +31,7 @@ Run it with `jp10 run hello.j10`.
 - **`functions`** lists every function in the file. `start` is where a program begins.
 - **`code`** holds the functions themselves.
 - **`ask`** is how a program asks Linux for something: a system call. `write` is one. The 1 means standard output. It also needs a length, and JP10 fills it in from the string.
-- **`mov ask ..., _`** says that you do not want the answer, which is how many bytes were written. A plain `ask write(...)` does the same, with a warning that nothing checks the result. Program 5 does check it.
+- **`mov ask ..., _`** says that you do not want the answer, which is how many bytes were written. A plain `ask write(...)` does the same, with a warning that nothing checks the result. Section 5 does check it.
 - **`call exit(0)`** ends the program. `call` is for functions, and `exit` goes with them.
 - **`start` must end the program itself.** Leave out `call exit(0)` and you get an error instead of a crash.
 
@@ -52,14 +52,14 @@ functions
 
 code
 function start {
-    regs  r12 n : i64
+    regs  r12 number : i64
 
-    mov 1, n
+    mov 1, number
     loop {
-        add n, total
-        inc n
-        cmp LAST, n
-    } jle                      # n is 100 or less: go back
+        add number, total
+        inc number
+        cmp LAST, number
+    } jle                      # 100 or less: go back
 
     cmp 5050, total
     je { call exit(1) }        # right answer: skip the error
@@ -67,22 +67,22 @@ function start {
 }
 ```
 
-**Everything goes from, to.** `mov 1, n` puts 1 into `n`, and `add n, total` adds `n` to `total`.
+**Everything goes from, to.** `mov 1, number` puts 1 into `number`, and `add number, total` adds `number` to `total`.
 
-**Registers get names.** `regs r12 n : i64` says that `r12` is called `n` here and holds a signed 64-bit number. From then on you write `n`. You never write a size such as `movq`, because the type already says it.
+**Registers get names.** `regs r12 number : i64` says that `r12` is called `number` here and holds a signed 64-bit number. From then on you write `number`. You never write a size such as `movq`, because the type already says it.
 
-**Compare, then jump.** `cmp LAST, n` compares `n` with `LAST`. Read the jump as being about the second one: `jle` jumps if `n` is less than or equal to 100.
+**Compare, then jump.** `cmp LAST, number` compares `number` with `LAST`. Read the jump as being about the second one: `jle` jumps if `number` is less than or equal to 100.
 
 ### Where a jump goes
 
 This is the one rule to learn by heart:
 
 - **At the bottom** of a block, the jump goes back to the top. `loop { ... } jle` goes round again while it is true.
-- **At the top** of a block, the jump goes past it. `je { call exit(1) }` **skips** the exit when the two are equal.
+- **At the top** of a block, the jump goes past it. `je { call exit(1) }` skips the exit when the two are equal.
 
-So at the top, name the case where you do *not* want the block. The programs here put a comment on each one, such as “right answer: skip the error”. It is a good habit.
+So at the top, name the case where you do *not* want the block. The programs here put a comment on each one, such as "right answer: skip the error". It is a good habit.
 
-**`if` is the opposite.** `if` names when its block **runs**; a jump names when it is **skipped**. These two do the same thing:
+**`if` is the opposite.** `if` names when its block runs; a jump names when it is skipped. These two do the same thing:
 
 ```
     if toolong = 1 {
@@ -97,7 +97,7 @@ So at the top, name the case where you do *not* want the block. The programs her
     }
 ```
 
-`if` may have one test, or several joined with `&&` and `||`. Jumps before a block stay as they are: use whichever reads better, and remember they are opposites.
+`if` may have one test, or several joined with `&&` and `||`. Jumps before a block stay as they are: use whichever reads better, but the two are opposites.
 
 In `je { call exit(1) }` the jump is not going to code somewhere else. It is only going past the next little block. Here are the last lines of `sum` beside the same thing in plain assembly, as `jp10 asm` shows it. The assembly needs a label after the exit, for the jump to land on; JP10's `}` is that label:
 
@@ -116,7 +116,7 @@ call exit(0)                  movl  $0, %edi
 
 When the two are equal, `je` jumps to the label, past the exit, and the program goes on with `call exit(0)`. When they differ, it does not jump, and the exit inside the block runs.
 
-**The editor says it in words.** Put the cursor on a jump in Lite XL, and the register panel adds one row saying what the jump will do. For the `je` above it says `je: skips the rest of line 21 when total is 5050`; for the `jle` at the bottom of the loop, `jle: goes back to line 15 when n is LAST or less`. The words come from `jp10`, worked out from the compare that set the flags, never from your comment, so when the two disagree, believe the panel. While debugging, stopped on the jump, the row also says whether it will happen this time.
+**The editor says it in words.** Put the cursor on a jump in Lite XL, and the register panel adds one row saying what the jump will do. For the `je` above it says `je: skips the rest of line 21 when total is 5050`; for the `jle` at the bottom of the loop, `jle: goes back to line 15 when number is LAST or less`. The words come from `jp10`, worked out from the compare that set the flags, never from your comment, so when the two disagree, believe the panel. While debugging, stopped on the jump, the row also says whether it will happen this time.
 
 ## 3. Bits: a small real tool
 
@@ -132,10 +132,10 @@ functions
 
 code
 function start {
-    regs  rbx n     : u64
-          r12 bit   : u64
-          r13 count : i64
-          rsi at    : *u64
+    regs  rbx number : u64
+          r12 bit    : u64
+          r13 count  : i64
+          rsi at     : *u64
     stack value : u64
 
     cmp 2, argc
@@ -155,10 +155,10 @@ function start {
         }
         call exit(1)
     }
-    mov value, n
+    mov value, number
     mov 63, count
     loop {
-        mov n, bit
+        mov number, bit
         shr count, bit                  # this bit, down in the low place
         and 1, bit
         je { call print_text("*") } else { call print_text(".") }
@@ -173,17 +173,17 @@ function start {
 }
 ```
 
-**Arguments.** `argc` is how many words were typed, counting the program’s own name. `argv[1]` is the first word after it.
+**Arguments.** `argc` is how many words were typed, counting the program's own name. `argv[1]` is the first word after it.
 
 **Libraries.** `use print` and `use strings` bring in functions written in JP10. Only the ones your program reaches end up in it.
 
-**`else`, and `else if`.** `} else {` goes on one line. With more than two ways, `} else if n = 2 {` asks the next question, and only the first block whose test is true runs.
+**`else`, and `else if`.** `} else {` goes on one line. With more than two ways, `} else if number = 2 {` asks the next question, and only the first block whose test is true runs.
 
 **A place on the stack.** `str_to_u64` has two things to give back: whether it worked, and the number. The first is its result. The second goes where you point it. `stack value : u64` makes the place, and `lea value, at` takes its address.
 
 **Checking for failure.** Every function that can fail gives a negative number when it does. So the check always looks the same: `cmp 0, count`, then `jge` to skip the error.
 
-**Choosing registers.** A system call destroys `rcx` and `r11`, and printing destroys more. `n`, `bit` and `count` must last across a print, so they sit in `rbx`, `r12` and `r13`. Try moving `count` to `rcx`. The translator refuses and tells you which line destroys it.
+**Choosing registers.** A system call destroys `rcx` and `r11`, and printing destroys more. `number`, `bit` and `count` must last across a print, so they sit in `rbx`, `r12` and `r13`. Try moving `count` to `rcx`. `jp10` refuses it and tells you which line destroys it.
 
 **One write, not eighty.** `print` writes to the screen every time. `print_text` only adds to the line. The last `print` sends the whole row at once.
 
@@ -201,7 +201,7 @@ functions
         uses    rate
         changes rdi, sales
 
-    fact(rdi n: i64)               # gives rdi back as it found it
+    factorial(rdi number: i64)     # gives rdi back as it found it
         returns rax i64
 
     start()
@@ -214,16 +214,16 @@ function add_tax {
     add 1, sales
 }
 
-function fact {
+function factorial {
     regs  rax rest : i64
 
-    cmp 1, n
+    cmp 1, number
     jg { return 1 }                # more than 1: skip the return
     preserve rdi {
-        sub 1, n
-        mov fact(n), rest
+        sub 1, number
+        mov factorial(number), rest
     }
-    imul n, rest                   # n is back to what it was
+    imul number, rest              # number is back to what it was
     return rest
 }
 
@@ -233,7 +233,7 @@ function start {
     mov add_tax(100), answer
     cmp 900, answer
     je { call exit(1) }            # right answer: skip the error
-    mov fact(20), answer
+    mov factorial(20), answer
     cmp 2432902008176640000, answer
     je { call exit(2) }
     cmp 1, sales
@@ -242,15 +242,15 @@ function start {
 }
 ```
 
-**The declaration is a promise.** It says what goes in and in which register, what comes out, and everything the function touches. You write it, and the translator holds you to it. Take `sales` out of the `changes` line and the program is refused.
+**The declaration is a promise.** It says what goes in and in which register, what comes out, and everything the function touches. You write it, and `jp10` holds you to it. Take `sales` out of the `changes` line and the program is refused.
 
-**Callers rely on that promise.** After `add_tax`, the translator knows `rdi` is destroyed, `rax` holds the result, and everything else is safe.
+**Callers rely on that promise.** After `add_tax`, `jp10` knows `rdi` is destroyed, `rax` holds the result, and everything else is safe.
 
-**`preserve` puts registers back.** `fact` calls itself, and the inner call needs `rdi` for its own argument. The block saves `rdi` on the way in and restores it on every way out. Because `rdi` ends as it began, `fact` does not have to list it.
+**`preserve` puts registers back.** `factorial` calls itself, and the inner call needs `rdi` for its own argument. The block saves `rdi` on the way in and restores it on every way out. Because `rdi` ends as it began, `factorial` does not have to list it.
 
-**A result can be tested straight away.** When the number is not needed afterwards, `if fact(5) = 120 { ... }` does without a name for it. `mov` keeps it, as above.
+**A result can be tested straight away.** When the number is not needed afterwards, `if factorial(5) = 120 { ... }` does without a name for it. `mov` keeps it, as above.
 
-**Two kinds of result.** `add_tax` names its result, so you fill it like a variable and the closing brace returns it. `fact` does not, so it says `return rest`.
+**Two kinds of result.** `add_tax` names its result, so you fill it like a variable and the closing brace returns it. `factorial` does not, so it says `return rest`.
 
 ## 5. Cat: files and buffers
 
@@ -284,7 +284,7 @@ function copy {
 
 **`copy` says what it asks for.** Its declaration has a line `asks read, write`, beside `changes`. Leave a name out and `jp10` tells you which.
 
-**An array’s name is its address** when a function expects a pointer. That is why `read` can be given `buf` directly.
+**An array's name is its address** when a function expects a pointer. That is why `read` can be given `buf` directly.
 
 ## 6. Wc: putting it together
 
@@ -313,7 +313,7 @@ function count {
 }
 ```
 
-**`if` says it the other way round.** Its block runs when the test is **true**. It takes one test or more, joined with `&&` or `||`, and one side of a test may be a call. For joined tests and calls it is the only way; for one plain test, a `cmp` and a jump do the same. That is the opposite of a jump at the top, so watch for it.
+**`if` says it the other way round.** Its block runs when the test is true. It takes one test or more, joined with `&&` or `||`, and one side of a test may be a call. For joined tests and calls it is the only way; for one plain test, a `cmp` and a jump do the same. That is the opposite of a jump at the top, so watch for it.
 
 **A small value goes into a larger one by itself.** `at[0]` is a `u8` and `c` is an `i32`. Every `u8` fits in an `i32`, so `mov` extends it. Going the other way needs `fit`. When you know it always fits, write `je { trap }` after it: `trap` stops the program there if you were wrong.
 
@@ -331,28 +331,28 @@ functions
 
 code
 function start {
-    regs  rbx p : *u8
-          r12 q : *u8
-          r13 n : i64
+    regs  rbx piece  : *u8
+          r12 grown  : *u8
+          r13 amount : i64
 
-    mov heap_alloc(10), p
-    cmp 0, p
+    mov heap_alloc(10), piece
+    cmp 0, piece
     jne { call exit(1) }               # got it: skip the exit
-    mov 'J', p[0]
-    mov heap_resize(p, 100000), q
-    cmp 0, q
+    mov 'J', piece[0]
+    mov heap_resize(piece, 100000), grown
+    cmp 0, grown
     jne { call exit(1) }               # it grew: skip the exit
-    mov q, p                           # the old place is gone now
-    mov heap_size(p), n
-    call print("size ", n, ", first byte ", char(p[0]), "\n")
-    call heap_free(p)
-    mov heap_in_use(), n
-    call print("pieces in use: ", n, "\n")
+    mov grown, piece                   # the old place is gone now
+    mov heap_size(piece), amount
+    call print("size ", amount, ", first byte ", char(piece[0]), "\n")
+    call heap_free(piece)
+    mov heap_in_use(), amount
+    call print("pieces in use: ", amount, "\n")
     call exit(0)
 }
 ```
 
-**A function that gives a pointer gives 0 when it fails.** Every other function that can fail gives a negative number, as `read` and `write` do. So after `heap_alloc` the test is `cmp 0, p`, and after `read` it is `cmp 0, got` with `jge` or `jg`.
+**A function that gives a pointer gives 0 when it fails.** Every other function that can fail gives a negative number, as `read` and `write` do. So after `heap_alloc` the test is `cmp 0, piece`, and after `read` it is `cmp 0, got` with `jge` or `jg`.
 
 **`heap_resize` keeps what was in the piece,** up to the smaller size, but the piece may move. Use the pointer it gives back, never the old one. If it fails, it gives 0 and the old piece is untouched.
 
@@ -393,7 +393,7 @@ It notes where each line starts in a second piece, then prints the lines from th
     jge { call exit(1) }               # all written: skip this exit
 ```
 
-**`jp10 build --check` puts the heap in guard mode.** Each piece then ends against a page of memory that cannot be touched, so a loop that writes one item too many crashes on that very line, and gdb shows it. New pieces are filled with junk, so a program that counts on zeros fails early. Guard mode is slow and uses a lot of memory, so it is for testing only. With more than 16,000 pieces in use it says that new small ones share pages: writing past the end of one of those is caught when it is freed instead.
+**`jp10 build --check` puts the heap in guard mode.** Each piece then ends against a page of memory that cannot be touched. So a loop that writes one item too many crashes on that very line, and gdb shows it. New pieces are filled with junk, so a program that counts on zeros fails early. Guard mode is slow and uses a lot of memory, so it is for testing only. With more than 16,000 pieces in use it says that new small ones share pages: writing past the end of one of those is caught when it is freed instead.
 
 ## 8. A menu: full-screen programs
 
@@ -412,7 +412,7 @@ It notes where each line starts in a second piece, then prints the lines from th
 
 **Every way out goes through that one line.** `choose` runs the whole screen and returns a number: the item, or why it stopped. Only after `term_end` does `start` print a message or exit, so the shell is always left as it was. From deep inside, `term_exit` and `term_fail` put the terminal back first, then exit.
 
-**Keys are numbers.** A letter is its own code. The arrows and the other special keys have names, such as `KEY_UP` and `KEY_F1`. Ctrl+C is not a signal here, just the key `KEY_CTRL_C`, so the loop can clean up:
+**Keys are numbers.** A letter is its own code. The arrows and the other special keys have names, such as `KEY_UP` and `KEY_F1`. Ctrl+C is not a signal here but the key `KEY_CTRL_C`, so the loop can clean up:
 
 ```
         cmp KEY_ENTER, key
@@ -424,7 +424,7 @@ It notes where each line starts in a second piece, then prints the lines from th
         }
 ```
 
-**Escape alone and an arrow both start with the same byte.** `term_key` waits a tenth of a second after an Escape for more, and up to a second once an arrow has begun, so both come out right over a slow connection too. When the window changes size, `term_key` gives `KEY_RESIZE`, and the menu simply draws again.
+**Escape alone and an arrow both start with the same byte.** `term_key` waits a tenth of a second after an Escape for more, and up to a second once an arrow has begun. So both come out right over a slow connection too. When the window changes size, `term_key` gives `KEY_RESIZE`, and the menu draws itself again.
 
 **Drawing goes out together.** `term_move`, `term_color` and `print_text` only add to print's line. `term_flush` writes the whole screen at once:
 
@@ -480,14 +480,14 @@ functions
 
 code
 function start {
-    regs  r12 p : reads *u8
-          r13 n : i64
+    regs  r12 word  : reads *u8
+          r13 index : i64
 
     call tally_add()
     call tally_add()
-    mov seen, n
-    mov names[n], p
-    call print("seen: ", p, "\n")
+    mov seen, index
+    mov names[index], word
+    call print("seen: ", word, "\n")
     call exit(0)
 }
 ```
@@ -547,9 +547,9 @@ Its whole source is `tests/stats.j10`. Here are the new parts.
     addsd d2, mean                      # through xmm15: mean is in memory
 ```
 
-The result of decimal arithmetic must be in a register. When it is in memory, as `mean` is, JP10 works on it in `xmm15`, the scratch register for decimals, just as `r11` is for whole numbers. So `xmm15` loses its value on that line.
+The result of decimal arithmetic must be in a register. When it is in memory, as `mean` is, JP10 works on it in `xmm15`, the scratch register for decimals, as `r11` is for whole numbers. So `xmm15` loses its value on that line.
 
-**Comparing decimals: `ucomisd`, then `ja` or `jae`.** A decimal can be "not a number", the answer to 0 divided by 0. Compared with anything, it is neither above nor below nor equal. When a value is not a number, no `ja` or `jae` jumps, so **the block after it runs**. That makes these two the safe ones, and JP10 allows `jb`, `jbe`, `je` and `jne` only inside `jp { }`, where both values are known to be numbers.
+**Comparing decimals: `ucomisd`, then `ja` or `jae`.** A decimal can be "not a number", the answer to 0 divided by 0. Compared with anything, it is neither above nor below nor equal. When a value is not a number, no `ja` or `jae` jumps, so the block after it runs. That makes these two the safe ones, and JP10 allows `jb`, `jbe`, `je` and `jne` only inside `jp { }`, where both values are known to be numbers.
 
 ```
     ucomisd least, x
@@ -593,13 +593,13 @@ functions
 
 code
 function start {
-    regs  xmm1 r    : f64
-          xmm2 area : f64
-          rbx  whole : i64
+    regs  xmm1 radius : f64
+          xmm2 area   : f64
+          rbx  whole  : i64
 
-    mov 1.5, r
-    mov r, area
-    mulsd r, area                       # r squared
+    mov 1.5, radius
+    mov radius, area
+    mulsd radius, area                  # radius squared
     mulsd 3.141592653589793, area
     call print("area ", places(area, 2), ", about ", area, "\n")
     fit area, whole
@@ -636,7 +636,7 @@ Its whole source is `tests/csort.j10`. Here are the new parts.
     public c qsort(base: *u8, count: u64, size: u64, compare: callback)
 ```
 
-`lib/cmath.j10` does the same for C's maths library (`sqrt`, `sin`, `pow` and the rest). For any other C library, `jp10 header` writes the description file for you (see the reference).
+`lib/cmath.j10` does the same for C's math library (`sqrt`, `sin`, `pow` and the rest). For any other C library, `jp10 header` writes the description file for you (see the reference).
 
 **Using C changes a few things.** A program that ends up with a description file uses C: `start` becomes C's `main`, `exit` becomes C's `exit` (so `printf`'s buffer is written), `use print` empties C's buffer before it writes, and the program is linked by `gcc`. A program that does not use C is built exactly as before.
 
@@ -650,7 +650,7 @@ Its whole source is `tests/csort.j10`. Here are the new parts.
         call printf("%s\n", e.line)
 ```
 
-**Every C call destroys** `rax`, `rcx`, `rdx`, `rsi`, `rdi`, `r8`-`r11` and every `xmm` register, so a function that calls C lists them in its `changes`, or keeps what it needs in `rbx`, `rbp` and `r12`-`r15`, which C keeps.
+**Every C call destroys** `rax`, `rcx`, `rdx`, `rsi`, `rdi`, `r8`-`r11` and every `xmm` register. So a function that calls C lists them in its `changes`. What it needs after the call goes in `rbx`, `rbp` or `r12`-`r15`, which C keeps.
 
 **A callback is a function C calls.** `qsort` calls `compare` to put two lines in order. `callback` in front of its declaration lets C call it, and its registers must be the ones C uses: `rdi`, `rsi`, `rdx`, `rcx`, `r8` and `r9` for whole numbers and pointers, `xmm0` to `xmm7` for decimals, and the result in `rax` or `xmm0`. It may not change `rbx`, `rbp` or `r12`-`r15`.
 
@@ -681,13 +681,13 @@ functions
 
 code
 function start {
-    regs  rbx  n    : i32
+    regs  rbx  size : i32
           xmm8 long : f64
 
     mov hypot(3.0, 4.0), long
     call printf("the long side is %.1f\n", long)
-    mov abs(-7), n
-    call print("abs gives ", n, "\n")
+    mov abs(-7), size
+    call print("abs gives ", size, "\n")
     call exit(0)
 }
 ```
@@ -698,7 +698,7 @@ For a window, keys and sound, go on with [SDL](sdl.md): it calls C in the same w
 
 ## When something is wrong
 
-**The translator refuses it.** Read the second line of the message as well, which says what to do. It never changes your code.
+**`jp10` refuses it.** Read the second line of the message as well, which says what to do. It never changes your code.
 
 **It builds, but gives the wrong answer.** Try `jp10 build --check`. It stops on a bad index, an overflow, a shift that is too large or a division that cannot work, and names the line.
 
