@@ -73,6 +73,8 @@ function start {
 
 **Compare, then jump.** `cmp LAST, number` compares `number` with `LAST`. Read the jump as being about the second one: `jle` jumps if `number` is less than or equal to 100.
 
+**Indenting.** The braces decide what belongs together, so the translator ignores indenting: tabs, spaces or none. That leaves it free for the reader. Indent the lines inside each pair of braces one step further, and the shape of the program shows at a glance: which lines a loop repeats, and which ones an `if` skips. Tabs or spaces, as you like; nothing is refused for mixing them.
+
 ### Where a jump goes
 
 This is the one rule to learn by heart:

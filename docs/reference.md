@@ -262,6 +262,8 @@ The wrong kind for the type is an error. So is a jump whose flags were destroyed
 | `continue`, `J continue` | Goes to the first line of the loop. It does not run the jump at the bottom |
 | `loop NAME { A }` | A named loop, for `break NAME` and `continue NAME` |
 
+**Indenting.** The braces decide what belongs together, so the translator ignores indenting: tabs, spaces or none. That leaves it free for the reader. Indent the lines inside each pair of braces one step further, and the shape of the program shows at a glance: which lines a loop repeats, and which ones an `if` skips. Tabs or spaces, as you like; nothing is refused for mixing them.
+
 ### if
 
 `if` takes one test, or several joined with `&&` and `||`, and runs its block when the whole test is **true**. It may have an `else`, or an `else if` with a test of its own. Tests use `=` `!=` `<` `<=` `>` `>=`. Mixing `&&` with `||` needs parentheses.
