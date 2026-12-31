@@ -348,6 +348,9 @@ wc_same() {
 }
 
 
+# What a program says on standard error: tests/NAME.stderr, and nothing where there is no such file
+stderr_of() { [ -f "tests/$1.stderr" ] && echo "tests/$1.stderr" || echo /dev/null; }
+
 ok() {
     if [ -s "$HUNG" ]; then
         bad "$1"            # something in it was stopped: the reason is added there
@@ -531,12 +534,14 @@ run_program() {
         bad "$name builds" "$(cat "$OUT/$name.err")"
         return
     fi
-    "./tests/$name" > "$OUT/$name.out"
+    "./tests/$name" > "$OUT/$name.out" 2> "$OUT/$name.stderr"
     status=$?
     if [ "$status" -ne "$want" ]; then
-        bad "$name exits with $want" "it exited with $status"
+        bad "$name exits with $want" "it exited with $status" "$(cat "$OUT/$name.stderr")"
     elif ! cmp -s "$OUT/$name.out" "tests/$name.expected"; then
         bad "$name prints the expected bytes" "$(diff "tests/$name.expected" "$OUT/$name.out")"
+    elif ! cmp -s "$OUT/$name.stderr" "$(stderr_of $name)"; then
+        bad "$name writes the expected bytes to standard error" "$(diff "$(stderr_of $name)" "$OUT/$name.stderr")"
     else
         ok "$name prints the expected bytes and exits with $want"
     fi
@@ -2348,10 +2353,11 @@ check_runs() {
             else
                 $1 build "tests/$name.j10" 2> "$OUT/runs.err" || { why="$name does not build"; return 1; }
             fi
-            "./tests/$name" > "$OUT/runs.out"
+            "./tests/$name" > "$OUT/runs.out" 2> "$OUT/runs.stderr"
             status=$?
             [ "$status" -eq "$want" ] || { why="$name ($build build) exited with $status, not $want"; return 1; }
             cmp -s "$OUT/runs.out" "tests/$name.expected" || { why="$name ($build build) printed something else"; return 1; }
+            cmp -s "$OUT/runs.stderr" "$(stderr_of $name)" || { why="$name ($build build) wrote something else to standard error"; return 1; }
         done
     done
     return 0
