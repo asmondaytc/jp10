@@ -12,9 +12,13 @@
 #   gone   COMMAND BEFORE LINE    a line of the usage that only the C one has, and the
 #                                 line both have that it comes after.  COMMAND is seed for what
 #                                 it says of itself
-#   apart  NAME WHY               a difference that stays, for good, and why.  The other
-#                                 lines are what the C one catches up on, or what ends with
-#                                 it.  self/allowtest.sh has a test for each NAME
+#   apart  NAME WHY               a difference that is no command, stays for good, and why.
+#                                 self/allowtest.sh has a test for each NAME
+#
+# How long a line stays: the C one gets what belongs to the language and its checks, and
+# catches up on those lines at each release.  It never gets a command or other tooling, so
+# those lines stay for good, as those of time do.  The lines of learn, which only the C one
+# has, go when jp10 has learn.
 more	time
 usage	time	       jp10 time FILE    build, run, and show where the time went, line by line
 words	time	names --check x.j10	jp10: error: --check works with build, run, asm, asks and time, not 	jp10: error: --check works with build, run, asm and asks, not 
