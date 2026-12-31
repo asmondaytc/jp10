@@ -69,6 +69,38 @@ Read [docs/ai-start.md](docs/ai-start.md) before you write or change any JP10 (`
 
   **For a failed test, wrong output, a hang or a crash, look first** in `~/.local/share/jp10/gouge.md`: the log by part and by what was seen, with the line that fixed it last time. Read the whole section that fits, before you debug; don't search for one word. Not for a message of the checker: the message is quicker. The paperboy owns that page and adds a row for each new line of the log; the log is the record.
 
+## Release freeze (Ted, Dec 31)
+
+- Once a release's list is approved, it's frozen. Later finds go to the next release's list.
+- Exception: wrong output, a crash, or a security fault may come in, case by case, with Ted's yes. Small repairs only; both translators where the fault is in both.
+- A false all-clear (success reported for something that failed or wasn't checked) counts as wrong output.
+- A fault found while repairing a list item, with the same cause, joins that item's repair if it meets the exception.
+- Before an exception is let in, the finder shows the wrong result with a command that reproduces it, in each translator.
+- Each exception gets a test that fails before the repair and passes after (shown on both commits), and broken copies that sabotage can catch.
+- A side effect that changes behavior is decided by Ted and written in the release notes.
+- Test repairs that enforce an existing rule (time limits, "not tested is a failure", counts) are not new scope: they don't count against the freeze, but still need a round and a guard.
+- Process and docs changes stay outside the list.
+- A fault that can't be reproduced after about 10 runs under the same load doesn't block a push: it goes on changeover.md as "seen once", and every round watches for it.
+
+## Frozen applications (Ted, Dec 31)
+
+- A frozen application gets no changes: no features, cleanups, restyling or speedups.
+- Exception: wrong output, a crash, or a security fault, case by case with Ted's yes. Shown first with a command that reproduces it; repaired with a test that fails before and passes after, and broken copies that sabotage can catch.
+- Changes forced from outside — a language change (jp10 upgrade's mechanical rewrites) or a library interface it uses — are allowed only if behavior stays the same, shown by its tests, with Ted's yes.
+- Its tests keep running in every round. A frozen app that breaks is a finding.
+- Wants for it go to its successor or a new project, never into it (jpterm's mouse went to jpcontrol).
+- Only Ted freezes or unfreezes an application; unfreezing is written here with the reason.
+- This is not the library freeze (library-map.md): a frozen library keeps its interface, but its inside may still change.
+
+### Frozen
+
+| Application | Since  | Why                                                          |
+| ----------- | ------ | ------------------------------------------------------------ |
+| jpterm      | Dec 31 | Does what it was designed to do; Ted's daily terminal. New wants go to jpcontrol. "Paint it red, call it DC gear." |
+| mdedit      | Dec 31 | Made for demonstration and example. Its plans (scratch-pad mode, math, the preview toggle) go to a new editor that doesn't rely on GTK. |
+| lightwall   | Dec 31 | Made for demonstration and example.                          |
+| walltext    | Dec 31 | Made for demonstration and example.                          |
+
 ## The crew
 
 - **jpterm, the plankowner:** the original crew member, aboard since the first commit, "Stage 1: Hello World" (`81388f9`, December 16, 2026). It turned Ted's first ideas for JP10 into code, and today looks after the C translator in `src/` and the terminal in `apps/jpterm`.
