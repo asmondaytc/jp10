@@ -9,6 +9,17 @@ the same. The rare change that affects it is in the release notes, and
 `jp10 upgrade` finds each place (docs/reference.md). 2.0 makes one: system
 calls are written with `ask`.
 
+JP10 should be judged by how well it serves the programmer working close to
+the machine, not by how successfully it imitates the conveniences of a
+high-level language. (from an outside review, Dec 2026)
+
+JP10 is checked assembly, not a memory-safe language. What `jp10` does not
+catch is in [PLAN.md](PLAN.md#2-decisions), chapter 2, under "Known weak
+areas".
+
+This page describes `main`, on the way to 2.1 (`jp10 --version` prints
+`JP10 2.1-dev`), and says where 2.0.2 differs.
+
 Since 2.0 `jp10` is written in JP10 itself: `self/check.j10`. It uses no C.
 
 ```
@@ -55,8 +66,8 @@ count.j10:14: error: n is in rcx, which print_end on line 13 destroys
 - In the language: `else if`, a call on one side of a test, `trap`, and
   starting values for structs.
 - New libraries: `wide` and `bitops`.
-- **`jp10 learn` is not in 2.0.** It comes in 2.1; until then
-  `jp10-seed learn` does the same.
+- **`jp10 learn` is not in 2.0:** there it is `jp10-seed learn`. From 2.1 on
+  `jp10` has it.
 - `asm` blocks are deprecated, and a later release removes them.
 
 What 1.4 built and 2.0 refuses, and all the rest, is in PLAN.md under "Notes
@@ -212,7 +223,8 @@ export PATH="$HOME/jp10:$PATH"
 `jp10` looks for `lib/` beside itself, then in `../share/jp10/lib`, and then in
 the path built into it. So the folder of `make install DIR=FOLDER` can be moved,
 and the program from a release works in any folder. It takes only a `lib/` of its
-own version. `jp10-seed` knows only the built-in path. In the project's folder
+own version. `jp10-seed` knows only the built-in path, and so does the `jp10`
+of 2.0.2: do not move that one. In the project's folder
 `./jp10` is `self/check`, which `jp10-seed` builds from `self/check.j10`.
 
 Both use every core (`nproc`) where tests can run side by side, but no more

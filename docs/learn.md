@@ -1,6 +1,6 @@
 # jp10 learn: C as gcc compiled it, in JP10
 
-**In 2.0, write `jp10-seed learn`.** `jp10` is written in JP10 since then, and gets `learn` in 2.1. Until that the translator in C, which is installed beside it, has it, with the same words after it as below.
+*For `main` (2.1-dev).* **In 2.0.2, write `jp10-seed learn`,** with the same words after it as below. It refuses some functions that 2.1 writes: see the notes for 2.1 in [PLAN.md](../PLAN.md).
 
 `jp10 learn FILE.c` shows each function of a C file as gcc compiled it, written in JP10, with the C line beside the first instruction that came from it. It is for reading: it shows what gcc really did with your C, in a language you can build and change. It is not a C compiler, and nothing it prints is used by the translator. It never runs your C.
 

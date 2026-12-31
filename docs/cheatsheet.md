@@ -1,5 +1,7 @@
 # JP10 cheat sheet
 
+*For `main` (2.1-dev). It says where 2.0.2 differs.*
+
 JP10 is source first: `mov from, to`. A jump at the top of a block **skips** it. A pointer of 0 means something failed; so does a negative number, except from `str_compare`.
 
 ## A file, top to bottom
@@ -257,7 +259,7 @@ use gtk3                                 # windows, buttons, text: docs/gtk.md
 | `jp10 users NAME [FOLDER ...]` | Where a library's public NAME is used |
 | `jp10 public LIBRARY` | A library's public declarations |
 | `jp10 instructions` | Its instructions, jumps and other words, for programs to read |
-| `jp10-seed learn FILE.c` | C as gcc compiled it, in JP10; `jp10` gets it in 2.1 |
+| `jp10 learn FILE.c` | C as gcc compiled it, in JP10. In 2.0.2 it is `jp10-seed learn` |
 | `jp10 header NAME HEADER [PKG]` | A description file for a C library |
 | `jp10 header --again FILE` | That description file again, for the version installed |
 | `jp10 --version` | `JP10 2.0.2` in the newest release, `JP10 2.1-dev` in a build of `main`. Code you have written keeps building; `jp10 upgrade` handles the rare change that affects it |

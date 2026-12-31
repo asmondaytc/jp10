@@ -1,5 +1,7 @@
 # Getting started with JP10
 
+*For JP10 2.0.2 and for `main` (2.1-dev).*
+
 This guide builds eleven programs, each adding a few ideas. It assumes you have seen some assembly language before, but not JP10. It goes with the version of JP10 it comes with (`jp10 --version`); older ones refuse some of it, such as `ask` and a call in a test. What you write here keeps building with later versions; the [reference](reference.md) says what happens when a change does affect it.
 
 ## 1. Hello

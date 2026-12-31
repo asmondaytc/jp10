@@ -1,6 +1,6 @@
 # JP10 reference
 
-This covers JP10 for x86-64 Linux. The newest release is 2.0.2; `main` is on the way to 2.1, and its `jp10 --version` prints `JP10 2.1-dev`. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
+This covers JP10 for x86-64 Linux. The newest release is 2.0.2; `main` is on the way to 2.1, and its `jp10 --version` prints `JP10 2.1-dev`. This page describes `main`, and says where 2.0.2 differs. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
 
 **Code you have written keeps building, and keeps doing the same.** `jp10 --version` says which version you have. A change that affects existing code is rare, and then:
 
@@ -1033,7 +1033,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 upgrade FILE` | Writes `ask` for the system calls in FILE, a program or a library, and the `asks` lines that are then needed (below) |
 | `jp10 asks [--check] FILE` | All a program may ask the kernel for (below). FILE may be a library |
 | `jp10 instructions` | What JP10 knows of its words, for programs to read (below) |
-| `jp10 learn FILE.c [NAME] [-- OPTIONS]` | Each C function as gcc compiled it, in JP10, with its C beside it: for reading. OPTIONS go to gcc. See [learn.md](learn.md). Not in 2.0: it comes in 2.1, and until then `jp10-seed learn` does it |
+| `jp10 learn FILE.c [NAME] [-- OPTIONS]` | Each C function as gcc compiled it, in JP10, with its C beside it: for reading. OPTIONS go to gcc. See [learn.md](learn.md). In 2.0.2 it is `jp10-seed learn` |
 | `jp10 --version` | Prints the version: `JP10 2.0.2` in the newest release, `JP10 2.1-dev` in a build of `main` |
 
 `--check` also works with `run`, `time`, `asm` and `asks`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift and rotate counts, and division, and it puts the heap in guard mode.
@@ -1072,7 +1072,7 @@ wc ran for 0.74 seconds and worked for 0.74: 3413 samples, one for each 1000000 
 - **Read a line together with its neighbours.** The processor works on many instructions at once, so a line's time can show at a line near it. The share of a loop or a function is right: with 1,000 samples, 10% is good to 2%. Below 1,000 the report says that they are too few; give the program more work.
 - **Compare on a quiet computer.** What else runs changes the shares too.
 - **Functions** are shown from 1% on, and lines and loops from 0.1%. `--all` shows every line of each file that has a sample. Libraries have a block of their own, and C's functions stand under their file, such as `libc.so.6`.
-- **Only the program itself is measured,** in its first thread, and no program that it starts. If it started others and waited for them, the first line gives their time by itself: `worked for 0.98, and the programs it started for 0.87`.
+- **Only the program itself is measured,** in its first thread, and no program that it starts. If it started others and waited for them, the first line gives their time by itself: `worked for 0.98, and the programs it started for 0.87`. In 2.0.2 the line gives the sum of the two.
 - **The program is left alone.** Its input and output are its own, and the report goes to standard error after it has ended. Ctrl+C ends the program, and the report still comes.
 - **The exit status** is the program's own, or 128 and the signal's number if a signal ended it, as with `jp10 run`. It is 1 instead in two cases: the program was not run, because the build failed, Linux allows no samples or the program could not be started; or it was run, whatever it ended with, but a warning or the report could not be written whole, as on a full disk or without memory. A 1 can also be the program's own; the message on standard error tells them apart.
 - **With `--check`** the tests are in the times, and the report says so.

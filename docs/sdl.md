@@ -1,5 +1,7 @@
 # SDL: a window, keys and sound
 
+*For JP10 2.0.2 and for `main` (2.1-dev).*
+
 SDL is a C library for games: a window to draw in, the keyboard, sound, a clock. JP10 comes with its description file, `lib/sdl2.j10`, so a program says `use sdl2` and calls it like any C library ([reference](reference.md), section 23). This chapter works through a small program, then shows what a real game does with the rest: lightwall, in `games/lightwall`.
 
 ## 1. What you need

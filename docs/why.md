@@ -4,6 +4,8 @@ JP10 exists to make assembly pleasant to write without hiding the machine. Almos
 
 > A statement only touches registers you named, or ones its published contract lists. Reading a value that something destroyed is an error.
 
+JP10 should be judged by how well it serves the programmer working close to the machine, not by how successfully it imitates the conveniences of a high-level language. (from an outside review, Dec 2026)
+
 The name is a play on “gas”, the GNU assembler, as fuel. JP-10 is a jet fuel.
 
 ## Why that rule
