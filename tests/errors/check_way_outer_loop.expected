@@ -1,0 +1,2 @@
+tests/errors/check_way_outer_loop.j10:23: error: size has no value here when no round of the loop on line 15 has written it yet
+    Nothing writes size on that path.  A test of another variable does not prove that the write on line 24 ran.  Write size before the loop.

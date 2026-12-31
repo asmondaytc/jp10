@@ -1,0 +1,7 @@
+# The advice is a write in the else, though that is an else if.
+file regcheck.c
+old
+           : !s->has_else ? ", or in an else" : goes_on(s) ? "" : ", or in the else too";
+new
+           : !s->has_else ? ", or in an else" : 0 ? "" : ", or in the else too";
+end

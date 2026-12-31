@@ -1,0 +1,22 @@
+# the good side holds another name of the register: no write is named
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+          rcx width : i64
+
+    if count > 0 { mov 1, width }
+    return size
+}
+
+function start {
+    call exit(0)
+}

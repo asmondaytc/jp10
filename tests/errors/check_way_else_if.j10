@@ -1,0 +1,25 @@
+# no arm taken: the last else if, when it is false
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    if count = 1 {
+        mov 1, size
+    } else if count = 2 {
+        mov 2, size
+    }
+    return size
+}
+
+function start {
+    call exit(0)
+}

@@ -1,0 +1,25 @@
+# a loop that may run 0 times: the jump at its top, when true
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    cmp 0, count
+    jle loop {
+        mov 1, size
+        dec count
+    } jnz
+    return size
+}
+
+function start {
+    call exit(0)
+}

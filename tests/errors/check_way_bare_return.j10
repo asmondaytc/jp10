@@ -1,0 +1,17 @@
+# a named result at a bare return: the if, when it is false
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax total: i64
+    start()
+
+code
+function f {
+    if count > 0 { mov 1, total }
+    return
+}
+
+function start {
+    call exit(0)
+}

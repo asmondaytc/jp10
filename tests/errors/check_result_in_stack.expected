@@ -1,0 +1,2 @@
+tests/errors/check_result_in_stack.j10:12: error: total is already the name of the result, in rax
+    This one is on the stack, so the two are different values.  Give one of them another name.

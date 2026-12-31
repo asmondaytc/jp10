@@ -1,0 +1,7 @@
+# A way out of a loop that writes nothing is still named after it.
+file regcheck.c
+old
+            st->r[i].way = st->r[i].way->before;
+new
+            continue;
+end

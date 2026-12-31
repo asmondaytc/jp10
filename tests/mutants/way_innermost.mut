@@ -1,0 +1,13 @@
+# The advice names the inner of two places, where a write does not help.
+file regcheck.c
+old
+    return b->line < a->line ? b : a;
+}
+
+/* The outermost loop whose rounds may bring a value along WAY: a write in it would
+new
+    return b->line < a->line ? a : b;
+}
+
+/* The outermost loop whose rounds may bring a value along WAY: a write in it would
+end

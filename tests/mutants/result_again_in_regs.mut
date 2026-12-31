@@ -1,0 +1,9 @@
+# The name of the result in regs, in its own register, should get another name.
+file check.c
+old
+    if (reg == d->result_reg)
+        error_at(ctx->path, line, "%s is already the name of the result, in %s\n"
+new
+    if (reg == RSP)
+        error_at(ctx->path, line, "%s is already the name of the result, in %s\n"
+end

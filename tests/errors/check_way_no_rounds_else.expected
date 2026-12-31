@@ -1,0 +1,2 @@
+tests/errors/check_way_no_rounds_else.j10:20: error: size has no value here when the loop on line 16 runs no times
+    Nothing writes size on that path.  A test of another variable does not prove that the write on line 17 ran.  Write size before the loop.

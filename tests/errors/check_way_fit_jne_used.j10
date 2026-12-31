@@ -1,0 +1,28 @@
+# a jne after fit whose block uses the value, and a read after it: as 28
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi, r8, r11
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+          r8  small : u8
+
+    mov 0, other
+    fit count, small
+    jne {
+        mov small, other
+        add 100, other
+    }
+    if small = 7 { add 1000, other }
+    return other
+}
+
+function start {
+    call exit(0)
+}

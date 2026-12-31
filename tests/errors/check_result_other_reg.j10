@@ -1,0 +1,20 @@
+# already the name of the result, in rax, and this is another value: another name
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax total: i64
+        changes rcx
+    start()
+
+code
+function f {
+    regs  rcx total : i64
+
+    mov count, total
+    return
+}
+
+function start {
+    call exit(0)
+}

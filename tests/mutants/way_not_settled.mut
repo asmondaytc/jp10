@@ -1,0 +1,7 @@
+# The second walk leaves a loop before its ways have settled.
+file regcheck.c
+old
+        if (same_state(st, top) && (!w->records || same_ways(st, top) || ++extra > MOST_EXTRA))
+new
+        if (same_state(st, top) && (!w->records || same_ways(st, top) || ++extra > 0))
+end

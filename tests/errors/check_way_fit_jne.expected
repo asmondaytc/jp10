@@ -1,0 +1,2 @@
+tests/errors/check_way_fit_jne.j10:18: error: small has no value here when the value does not fit, on line 16
+    fit writes small only when the value fits.  The block of the jne on line 17 runs when it does.  Make the block the case where it does not: write je, end the block in exit, return or trap, and put what needs small after the block.

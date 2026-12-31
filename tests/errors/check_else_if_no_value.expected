@@ -1,2 +1,2 @@
-tests/errors/check_else_if_no_value.j10:19: error: r has no value here
-    Nothing writes r before this line on at least one path to it.
+tests/errors/check_else_if_no_value.j10:19: error: r has no value here when the else if on line 16 is false
+    Nothing writes r on that path.  A test of another variable does not prove that the write on line 17 ran.  Write r before the if on line 14, or in an else.

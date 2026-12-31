@@ -1,0 +1,28 @@
+# a loop whose writing rounds go on: no round has written it yet, after the loop
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    loop {
+        dec count
+        if count > 5 {
+            mov 1, size
+            continue
+        }
+        cmp 0, count
+    } jg
+    return size
+}
+
+function start {
+    call exit(0)
+}

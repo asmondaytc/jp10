@@ -1,0 +1,32 @@
+# two loops, for same_reg (it has to settle): the break, of the inner loop
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    loop {
+        loop {
+            cmp 5, count
+            jle break
+            mov 1, size
+            dec count
+        }
+        add 1, size
+        mov size, other
+        dec count
+        cmp 0, count
+    } jg
+    return other
+}
+
+function start {
+    call exit(0)
+}

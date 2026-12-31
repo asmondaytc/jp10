@@ -1,0 +1,7 @@
+# A break that leaves before the write is not named.
+file regcheck.c
+old
+            if (kind == WAY_BREAK) {        /* of a loop that the break leaves */
+new
+            if (kind == WAY_FIT) {          /* of a loop that the break leaves */
+end

@@ -1,0 +1,2 @@
+tests/errors/check_way_stack.j10:17: error: place has no value here when the if on line 16 is false
+    Nothing writes place on that path.  A test of another variable does not prove that the write on line 16 ran.  Write place before the if, or in an else.

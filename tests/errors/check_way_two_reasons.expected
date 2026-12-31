@@ -1,0 +1,2 @@
+tests/errors/check_way_two_reasons.j10:20: error: size has no value here when the if on line 16 is false
+    Nothing writes size on that path.  A test of another variable does not prove that the write on line 16 ran.  Write size before the if on line 15.

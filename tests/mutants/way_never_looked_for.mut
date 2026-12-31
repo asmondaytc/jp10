@@ -1,0 +1,9 @@
+# The second walk, which finds the way without a value, is left out.
+file regcheck.c
+old
+    if (!w->records)
+        walk_function(w->prog, w->func, 1);
+new
+    if (0)
+        walk_function(w->prog, w->func, 1);
+end

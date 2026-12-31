@@ -1,0 +1,538 @@
+program valueadvice
+use print
+
+# A name read where nothing had written it, and a second entry for the name of
+# the result: each function does what jp10 says when it refuses the line, which
+# is in tests/errors/check_way_*.j10.  77 is the value written for the way that
+# had none, so a 77 where another way wrote is a mistake.
+
+functions
+    if_before(rdi count: i64)
+        returns rax i64
+        changes rcx
+    if_else(rdi count: i64)
+        returns rax i64
+        changes rcx
+    else_too(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx
+    block_too(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx
+    chain_before(rdi count: i64)
+        returns rax i64
+        changes rcx
+    chain_else(rdi count: i64)
+        returns rax i64
+        changes rcx
+    jump_before(rdi count: i64)
+        returns rax i64
+        changes rcx
+    jump_else(rdi count: i64)
+        returns rax i64
+        changes rcx
+    jump_else_too(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx
+    jump_block_too(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx
+    outer_if(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx
+    break_loop(rdi count: i64)
+        returns rax i64
+        changes rcx, rdi
+    break_before(rdi count: i64)
+        returns rax i64
+        changes rcx, rdi
+    no_rounds(rdi count: i64)
+        returns rax i64
+        changes rcx, rdi
+    first_round(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    if_in_loop(rdi count: i64)
+        returns rax i64
+        changes rcx, rdi
+    two_loops(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    on_stack(rdi count: i64)
+        returns rax i64
+    result(rdi count: i64)
+        returns rax total: i64
+    fit_before(rdi count: i64)
+        returns rax i64
+        changes rdx, r8, r11
+    fit_block(rdi count: i64)
+        returns rax i64
+        changes rdx, r8, r11
+    fit_loop(rdi count: i64)
+        returns rax i64
+        changes rdx, rdi, r8, r11
+    fit_leaves(rdi count: i64)
+        returns rax i64
+        changes r8, r11
+    fit_after(rdi count: i64)
+        returns rax i64
+        changes rdx, r8, r11
+    another_name(rdi count: i64)
+        returns rax total: i64
+        changes rcx
+    one_name(rdi count: i64)
+        returns rax total: i64
+    show(rdi got: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    line_of(rdi number: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+
+    start()
+
+code
+
+# an if that is false: written before it
+function if_before {
+    regs  rcx size  : i64
+
+    mov 77, size
+    if count > 0 {
+        mov 1, size
+    }
+    return size
+}
+
+# ... in an else
+function if_else {
+    regs  rcx size  : i64
+
+    if count > 0 {
+        mov 1, size
+    } else {
+        mov 77, size
+    }
+    return size
+}
+
+# ... in the else it has
+function else_too {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    if count > 0 {
+        mov 1, size
+    } else {
+        mov 77, size
+        mov 2, other
+    }
+    return size
+}
+
+# an if that is true: in its block too
+function block_too {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    if count > 0 {
+        mov 77, size
+        mov 2, other
+    } else {
+        mov 1, size
+    }
+    return size
+}
+
+# an else if: before the first if
+function chain_before {
+    regs  rcx size  : i64
+
+    mov 77, size
+    if count = 1 {
+        mov 1, size
+    } else if count = 2 {
+        mov 2, size
+    }
+    return size
+}
+
+# ... in an else
+function chain_else {
+    regs  rcx size  : i64
+
+    if count = 1 {
+        mov 1, size
+    } else if count = 2 {
+        mov 2, size
+    } else {
+        mov 77, size
+    }
+    return size
+}
+
+# a jump that skips its block: before it
+function jump_before {
+    regs  rcx size  : i64
+
+    cmp 0, count
+    mov 77, size
+    jle {
+        mov 1, size
+    }
+    return size
+}
+
+# ... in an else
+function jump_else {
+    regs  rcx size  : i64
+
+    cmp 0, count
+    jle {
+        mov 1, size
+    } else {
+        mov 77, size
+    }
+    return size
+}
+
+# ... in the else it has
+function jump_else_too {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    cmp 0, count
+    jle {
+        mov 1, size
+    } else {
+        mov 77, size
+        mov 2, other
+    }
+    return size
+}
+
+# a jump that does not skip it: in its block too
+function jump_block_too {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    cmp 0, count
+    jle {
+        mov 77, size
+        mov 2, other
+    } else {
+        mov 1, size
+    }
+    return size
+}
+
+# two reasons, an if in an if: before the outer one
+function outer_if {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    mov 77, size
+    if count > 0 {
+        if count > 5 {
+            mov 1, size
+        }
+        mov 2, other
+    }
+    return size
+}
+
+# a break: before the loop, which keeps what a round wrote
+function break_loop {
+    regs  rcx size  : i64
+
+    mov 77, size
+    loop {
+        cmp 0, count
+        je break
+        mov 1, size
+        dec count
+    }
+    return size
+}
+
+# a break of a loop that no round goes on in with a value: before it
+function break_before {
+    regs  rcx size  : i64
+
+    loop {
+        if count = 5 {
+            mov 1, size
+            break
+        }
+        dec count
+        cmp 0, count
+        mov 77, size
+        jle break
+    }
+    return size
+}
+
+# a loop that may run no times: before it
+function no_rounds {
+    regs  rcx size  : i64
+
+    cmp 0, count
+    mov 77, size
+    jle loop {
+        mov 1, size
+        dec count
+    } jnz
+    return size
+}
+
+# read before the write in a loop: before the loop
+function first_round {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    mov 77, size
+    loop {
+        mov size, other
+        dec count
+        cmp 5, count
+        jg continue
+        mov 1, size
+    } jg
+    return other
+}
+
+# an if in a loop, read after it: before the loop
+function if_in_loop {
+    regs  rcx size  : i64
+
+    mov 77, size
+    loop {
+        if count > 5 {
+            mov 1, size
+        }
+        dec count
+        cmp 0, count
+    } jg
+    return size
+}
+
+# ... in two loops: before the outer one
+function two_loops {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    mov 77, size
+    loop {
+        mov 3, other
+        loop {
+            if other = count {
+                mov 1, size
+            }
+            dec other
+        } jnz
+        dec count
+        cmp 0, count
+    } jg
+    return size
+}
+
+# a number on the stack: in an else
+function on_stack {
+    stack place : i64
+
+    if count > 0 {
+        mov 1, place
+    } else {
+        mov 77, place
+    }
+    return place
+}
+
+# a named result: before the if
+function result {
+    mov 77, total
+    if count > 0 {
+        mov 1, total
+    }
+    return
+}
+
+# a value that does not fit: before the fit
+function fit_before {
+    regs  rdx other : i64
+          r8  small : u8
+
+    mov 77, small
+    fit count, small
+    je {
+        mov 1, other
+    }
+    if small = 1 {
+        return 2
+    }
+    return 3
+}
+
+# ... in the block of the je too
+function fit_block {
+    regs  rdx other : i64
+          r8  small : u8
+
+    fit count, small
+    je {
+        mov 77, small
+        mov 1, other
+    }
+    if small = 1 {
+        return 2
+    }
+    return 3
+}
+
+# ... in a loop that carries the value: before the loop
+function fit_loop {
+    regs  rdx other : i64
+          r8  small : u8
+
+    mov 77, small
+    loop {
+        fit count, small
+        je {
+            mov 1, other
+        }
+        if small = 5 {
+            return 2
+        }
+        dec count
+        cmp 0, count
+    } jg
+    return 3
+}
+
+# a jne after fit, whose block runs when it fits: the block for the other case
+function fit_leaves {
+    regs  r8  small : u8
+
+    fit count, small
+    je { return 1 }
+    cmp 1, small
+    je { return 2 }
+    return 3
+}
+
+# ... and what the block did with the value after it
+function fit_after {
+    regs  rdx other : i64
+          r8  small : u8
+
+    mov 0, other
+    fit count, small
+    je { return other }
+    mov small, other
+    add 100, other
+    if small = 7 { add 1000, other }
+    return other
+}
+
+# regs named another register as the result: another name for it
+function another_name {
+    regs  rcx sum : i64
+
+    mov count, sum
+    add 1, sum
+    mov sum, total
+    add count, total
+}
+
+# regs named the result's own register: not in regs
+function one_name {
+    mov count, total
+    add 1, total
+}
+
+function show {
+    preserve rdi { call print_text(" ") }
+    call print_i64(got)
+}
+
+# What each function gives for number, in the order above
+function line_of {
+    regs  rbx i   : i64
+          rax got : i64
+
+    preserve rbx {
+        mov number, i
+        call print_i64(i)
+        call print_text(":")
+        mov if_before(i), got
+        call show(got)
+        mov if_else(i), got
+        call show(got)
+        mov else_too(i), got
+        call show(got)
+        mov block_too(i), got
+        call show(got)
+        mov chain_before(i), got
+        call show(got)
+        mov chain_else(i), got
+        call show(got)
+        mov jump_before(i), got
+        call show(got)
+        mov jump_else(i), got
+        call show(got)
+        mov jump_else_too(i), got
+        call show(got)
+        mov jump_block_too(i), got
+        call show(got)
+        mov outer_if(i), got
+        call show(got)
+        mov break_loop(i), got
+        call show(got)
+        mov break_before(i), got
+        call show(got)
+        mov no_rounds(i), got
+        call show(got)
+        mov first_round(i), got
+        call show(got)
+        mov if_in_loop(i), got
+        call show(got)
+        mov two_loops(i), got
+        call show(got)
+        mov on_stack(i), got
+        call show(got)
+        mov result(i), got
+        call show(got)
+        mov fit_before(i), got
+        call show(got)
+        mov fit_block(i), got
+        call show(got)
+        mov fit_loop(i), got
+        call show(got)
+        mov fit_leaves(i), got
+        call show(got)
+        mov fit_after(i), got
+        call show(got)
+        mov another_name(i), got
+        call show(got)
+        mov one_name(i), got
+        call show(got)
+        call print_text("\n")
+        call print_end()
+    }
+}
+
+function start {
+    regs  rbx i : i64
+
+    mov 1, i
+    loop {
+        call line_of(i)
+        inc i
+        cmp 9, i
+    } jle
+    mov 254, i
+    loop {
+        call line_of(i)
+        inc i
+        cmp 257, i
+    } jle
+    call exit(0)
+}

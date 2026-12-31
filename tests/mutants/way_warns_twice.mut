@@ -1,0 +1,7 @@
+# The second walk gives its warnings again.
+file regcheck.c
+old
+            if (!warned && w->quiet == 0 && !w->records)
+new
+            if (!warned && w->quiet == 0)
+end

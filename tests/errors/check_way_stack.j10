@@ -1,0 +1,22 @@
+# a number on the stack: the if, when it is false
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+    stack place : i64
+
+    if count > 0 { mov 1, place }
+    return place
+}
+
+function start {
+    call exit(0)
+}

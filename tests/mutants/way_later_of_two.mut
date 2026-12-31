@@ -1,0 +1,7 @@
+# Of two ways without a value the later one is named.
+file regcheck.c
+old
+    first = a == NULL || (b != NULL && way_line(b) < way_line(a)) ? b : a;
+new
+    first = a == NULL || (b != NULL && way_line(b) > way_line(a)) ? b : a;
+end

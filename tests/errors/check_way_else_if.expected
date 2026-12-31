@@ -1,0 +1,2 @@
+tests/errors/check_way_else_if.j10:20: error: size has no value here when the else if on line 17 is false
+    Nothing writes size on that path.  A test of another variable does not prove that the write on line 18 ran.  Write size before the if on line 15, or in an else.

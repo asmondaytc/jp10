@@ -1,0 +1,28 @@
+# two breaks before the write: the first, and only before the loop
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    loop {
+        cmp 0, count
+        je break
+        cmp 7, count
+        je break
+        mov 1, size
+        dec count
+    }
+    return size
+}
+
+function start {
+    call exit(0)
+}

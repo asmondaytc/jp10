@@ -1,0 +1,2 @@
+tests/errors/check_way_bottom_in_if.j10:27: error: size has no value here when no round of the loop on line 16 has written it yet
+    Nothing writes size on that path.  A test of another variable does not prove that the write on line 18 ran.  Write size before the loop.

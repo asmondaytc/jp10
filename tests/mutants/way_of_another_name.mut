@@ -1,0 +1,8 @@
+# A write of another name for the register counts as one of this name.
+file regcheck.c
+old
+    if (!w->records || way->kind == WAY_UNSAID || way->name == NULL
+        || strcmp(way->name, name) != 0)
+new
+    if (!w->records || way->kind == WAY_UNSAID || way->name == NULL)
+end

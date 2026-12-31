@@ -1,0 +1,28 @@
+# a break out of two loops
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    loop rows {
+        loop {
+            cmp 0, count
+            je break rows
+            mov 1, size
+            dec count
+        } jnz
+    }
+    return size
+}
+
+function start {
+    call exit(0)
+}

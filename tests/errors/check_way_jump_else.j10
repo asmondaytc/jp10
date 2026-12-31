@@ -1,0 +1,26 @@
+# the jump, when it goes to its else
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    cmp 0, count
+    jle {
+        mov 1, size
+    } else {
+        mov 2, other
+    }
+    return size
+}
+
+function start {
+    call exit(0)
+}

@@ -1,0 +1,7 @@
+# The advice is a write before an else if, where none can stand.
+file regcheck.c
+old
+    return s->chain != NULL ? s->chain : s;
+new
+    return s;
+end

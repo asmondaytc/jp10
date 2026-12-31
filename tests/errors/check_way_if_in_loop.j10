@@ -1,0 +1,25 @@
+# an if in a loop, read after it: the if, when it is false, not the loop
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    loop {
+        if count = 7 { mov 1, size }
+        mov size, other
+        dec count
+    } jnz
+    return other
+}
+
+function start {
+    call exit(0)
+}

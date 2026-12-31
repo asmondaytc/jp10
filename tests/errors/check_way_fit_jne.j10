@@ -1,0 +1,25 @@
+# a jne after fit: the block has to be the case that does not fit, and leave
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi, r8, r11
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+          r8  small : u8
+
+    fit count, small
+    jne { return 1 }
+    cmp 1, small
+    je { return 2 }
+    return 3
+}
+
+function start {
+    call exit(0)
+}

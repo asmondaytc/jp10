@@ -1,0 +1,26 @@
+# as 02, with a second test that seems to prove the write
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    mov 0, other
+    if count > 0 {
+        mov 1, size
+        mov 1, other
+    }
+    if other = 1 { return size }
+    return 0
+}
+
+function start {
+    call exit(0)
+}

@@ -1,0 +1,33 @@
+# read after an inner loop that writes nothing, the write below: no round of the outer loop
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    loop {
+        mov 3, other
+        loop {
+            dec other
+            cmp 1, other
+            je break
+        }
+        cmp 1, count
+        je { return size }
+        mov 1, size
+        dec count
+        cmp 0, count
+    } jg
+    return 0
+}
+
+function start {
+    call exit(0)
+}

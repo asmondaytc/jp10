@@ -1,0 +1,24 @@
+# an if, then a preserve around nothing of it: the if
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    if count > 5 { mov 1, size }
+    preserve rcx {
+        mov 2, other
+    }
+    return size
+}
+
+function start {
+    call exit(0)
+}

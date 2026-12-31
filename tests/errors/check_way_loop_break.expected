@@ -1,0 +1,2 @@
+tests/errors/check_way_loop_break.j10:21: error: size has no value here when the break on line 17 leaves the loop
+    Nothing writes size on that path.  A test of another variable does not prove that the write on line 18 ran.  Write size before the loop on line 15.

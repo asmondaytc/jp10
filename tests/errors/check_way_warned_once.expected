@@ -1,0 +1,4 @@
+tests/errors/check_way_warned_once.j10:17: warning: this line can never run
+    The lines before it always leave the block: a break, a continue, a return, an exit, a trap or a loop that never ends.
+tests/errors/check_way_warned_once.j10:20: error: size has no value here when the if on line 19 is false
+    Nothing writes size on that path.  A test of another variable does not prove that the write on line 19 ran.  Write size before the if, or in an else.

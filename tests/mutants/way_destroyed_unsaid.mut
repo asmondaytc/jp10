@@ -1,0 +1,9 @@
+# A value that was destroyed on another way counts as never written.
+file regcheck.c
+old
+    if (good->kind == R_LOST)
+        return &way_unsaid;
+new
+    if (good->kind == R_LOST)
+        return NULL;
+end

@@ -140,6 +140,7 @@
 /tests/returncall
 /tests/divvia
 /tests/scratchadvice
+/tests/valueadvice
 /tests/signas
 /tests/ucomisdreads
 /tests/tools/timelimit

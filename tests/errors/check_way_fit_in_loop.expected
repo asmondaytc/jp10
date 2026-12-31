@@ -1,0 +1,2 @@
+tests/errors/check_way_fit_in_loop.j10:19: error: small has no value here when the value does not fit, on line 17
+    fit writes small only when the value fits.  Write small before the loop on line 16.

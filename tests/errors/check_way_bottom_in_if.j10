@@ -1,0 +1,32 @@
+# the loop of 49 in an if whose else writes: still the loop, not the if
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    if count > 3 {
+        loop {
+            if count = 5 {
+                mov 1, size
+                break
+            }
+            dec count
+            cmp 4, count
+        } jg
+    } else {
+        mov 2, size
+    }
+    return size
+}
+
+function start {
+    call exit(0)
+}

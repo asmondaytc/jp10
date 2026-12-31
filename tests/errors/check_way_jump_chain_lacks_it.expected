@@ -1,0 +1,2 @@
+tests/errors/check_way_jump_chain_lacks_it.j10:23: error: size has no value here when the jle on line 16 goes to its else
+    Nothing writes size on that path.  A test of another variable does not prove that the write on line 17 ran.  Write size before the jump.

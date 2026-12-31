@@ -1,0 +1,2 @@
+tests/errors/check_way_loop_empty_ways.j10:20: error: size has no value here
+    Nothing writes size before this line.

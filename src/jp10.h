@@ -702,6 +702,8 @@ typedef struct Stmt {
     Cond *cond;
     int in_chain;               /* all there is in the else of another if: an
                                    else if, or one by hand (check.c) */
+    const struct Stmt *chain;   /* of an else if: what its chain starts with, an if
+                                   or a jump (regcheck.c) */
 
     /* Filled in by check.c: */
     Decl *decl;                 /* S_CALL */

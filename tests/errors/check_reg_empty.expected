@@ -1,2 +1,2 @@
-tests/errors/check_reg_empty.j10:17: error: n has no value here
-    Nothing writes n before this line on at least one path to it.
+tests/errors/check_reg_empty.j10:17: error: n has no value here when the jg on line 14 skips its block
+    Nothing writes n on that path.  A test of another variable does not prove that the write on line 15 ran.  Write n before the jump, or in an else.

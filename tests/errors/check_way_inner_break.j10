@@ -1,0 +1,37 @@
+# an inner loop with a write and a break, one without, a write below: the break without
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    loop {
+        mov 3, other
+        loop {
+            if other = count {
+                mov 4, size
+                break
+            }
+            dec other
+            cmp 0, other
+            je break
+        }
+        cmp 1, count
+        je { return size }
+        mov 1, size
+        dec count
+        cmp 0, count
+    } jg
+    return 0
+}
+
+function start {
+    call exit(0)
+}

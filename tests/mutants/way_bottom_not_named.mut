@@ -1,0 +1,6 @@
+# The way out at the bottom of a loop is not named.
+file regcheck.c
+old
+        way_out(w, end, idx, WAY_ROUND, s);
+new
+end

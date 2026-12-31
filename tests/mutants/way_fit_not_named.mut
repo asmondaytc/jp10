@@ -1,0 +1,7 @@
+# A value that does not fit is not named as the way.
+file regcheck.c
+old
+            did_not_fit(w, setter, by);
+new
+            (void)did_not_fit;
+end

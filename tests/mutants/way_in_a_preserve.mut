@@ -1,0 +1,7 @@
+# The advice is a write in a preserve, which is put back too.
+file regcheck.c
+old
+        copy.way = ri->kind != R_EMPTY || (ri->way != NULL && way_line(ri->way) >= by->line)
+new
+        copy.way = ri->kind != R_EMPTY || (ri->way != NULL && way_line(ri->way) < 0)
+end

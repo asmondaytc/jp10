@@ -980,6 +980,26 @@ static void check_functions(Program *prog)
             check_decl(prog, &prog->decls[i]);
 }
 
+/* An entry of regs in REG, or of stack (REG_NONE), with the name of the result:
+ * in the result's own register it is one too many, and elsewhere another value. */
+static void not_the_result(const Ctx *ctx, const char *name, int line, Reg reg)
+{
+    const Decl *d = ctx->decl;
+    const char *result;
+
+    if (!d->has_result || d->result_name == NULL || strcmp(d->result_name, name) != 0)
+        return;
+    result = reg_names[d->result_reg];
+    if (reg == d->result_reg)
+        error_at(ctx->path, line, "%s is already the name of the result, in %s\n"
+                 "Remove %s from regs: returns %s %s on line %d names it.", name, result,
+                 name, result, name, d->result_line);
+    error_at(ctx->path, line, "%s is already the name of the result, in %s\n"
+             "This one is %s%s, so the two are different values.  Give one of them another "
+             "name.", name, result, reg == REG_NONE ? "on the " : "in ",
+             reg == REG_NONE ? "stack" : reg_names[reg]);
+}
+
 /* The register names of one function: its parameters, a named result and
  * its regs.  Two names may share a register (chapter 5). */
 static void collect_locals(Ctx *ctx)
@@ -1019,6 +1039,7 @@ static void collect_locals(Ctx *ctx)
                      "%s.%s", r->name, type_name(r->type), reg_names[r->reg],
                      pointer_to(r->type), array_note(r->type));
         check_local_name(prog, r->name, r->line, "regs");
+        not_the_result(ctx, r->name, r->line, r->reg);
         reg_fits_type(ctx->path, r->line, r->reg, r->type, r->name);
         if (r->reg == RSP)
             error_at(ctx->path, r->line, "rsp cannot be named in regs\n"
@@ -1036,6 +1057,7 @@ static void collect_locals(Ctx *ctx)
 
         resolve_type(prog, b->type, 1, ctx->path);
         check_local_name(prog, b->name, b->line, "stack");
+        not_the_result(ctx, b->name, b->line, REG_NONE);
         for (j = 0; j < ctx->nlocals; j++)
             if (strcmp(ctx->locals[j].name, b->name) == 0)
                 error_at(ctx->path, b->line, "%s is already declared, on line %d\n"

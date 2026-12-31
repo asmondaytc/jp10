@@ -1,0 +1,29 @@
+# an if in two loops: before the outer one
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    loop {
+        mov 3, other
+        loop {
+            if other = count { mov 1, size }
+            dec other
+        } jnz
+        dec count
+        cmp 0, count
+    } jg
+    return size
+}
+
+function start {
+    call exit(0)
+}

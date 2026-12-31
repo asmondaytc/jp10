@@ -1,0 +1,27 @@
+# a loop that never writes, before the only write: no write before the line
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    loop {
+        dec count
+        cmp 0, count
+        jle break
+    }
+    mov size, other
+    mov 1, size
+    return other
+}
+
+function start {
+    call exit(0)
+}

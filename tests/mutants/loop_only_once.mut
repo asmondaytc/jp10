@@ -1,7 +1,7 @@
 # The check goes round a loop only once.
 file regcheck.c
 old
-        if (same_state(st, top))
+        if (same_state(st, top) && (!w->records || same_ways(st, top) || ++extra > MOST_EXTRA))
             break;
 new
         break;

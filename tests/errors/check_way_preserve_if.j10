@@ -1,0 +1,24 @@
+# an if in a preserve: the general words, as a write before the if is put back too
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+          rbx kept  : i64
+
+    preserve rbx {
+        if count > 5 { mov 1, kept }
+    }
+    return kept
+}
+
+function start {
+    call exit(0)
+}

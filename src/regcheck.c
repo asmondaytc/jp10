@@ -73,6 +73,36 @@ typedef enum {
                        xmm and a whole-number register */
 } LostBy;
 
+/* The way to a line on which nothing writes an empty register: kept only in the
+ * walk that a mistake asks for (Walk.records), so a right program pays nothing. */
+typedef enum {
+    WAY_UNSAID,             /* the way cannot be named: the message stays general */
+    WAY_BODY,               /* into the block of an if or a jump, which does not write it */
+    WAY_OTHER,              /* past that block, or into its else */
+    WAY_FIT,                /* the value did not fit */
+    WAY_NO_ROUNDS,          /* the jump at a loop's top skips the loop */
+    WAY_BREAK,
+    WAY_ROUND               /* no round of the loop has written it yet */
+} WayKind;
+
+typedef enum {
+    WAY_CANDIDATE,          /* a way out of a loop, and no write is known yet */
+    WAY_WEAK,               /* any if, jump or break after it is nearer the mistake */
+    WAY_STRONG
+} WayStrength;
+
+typedef struct Way {
+    WayKind kind;
+    WayStrength strength;
+    const Stmt *at;         /* the if, jump, loop, break or fit */
+    const Stmt *jump;       /* WAY_FIT: the line with the jump after it */
+    const char *name;       /* the name that another way writes, on */
+    int write;              /* this line */
+    const Stmt *outer;      /* only a write before this if, jump or loop helps, and spares
+                               what another round wrote: the outermost, or NULL */
+    const struct Way *before;   /* WAY_CANDIDATE: what to go back to, or NULL */
+} Way;
+
 typedef struct {
     RegKind kind;
     const char *name;       /* R_GOOD: the name it holds; R_LOST BY_NAME: the
@@ -97,6 +127,7 @@ typedef struct {
     int valued;             /* it holds some name's value on every path,
                                though perhaps not the same name's: an asm
                                block may read it */
+    const Way *way;         /* R_EMPTY: how it came here without a value, or NULL */
 } RegInfo;
 
 /* The flags, as the walk sees them. */
@@ -176,6 +207,7 @@ typedef struct {
      * restore can tell whether a result came after its copy. */
     long stamp;
     int *slot_of;           /* each stack name's note, or -1 */
+    int records;            /* the second walk, which finds the way to a mistake */
 } Walk;
 
 /* ------------------------------------------------------------------ */
@@ -400,6 +432,109 @@ static const char *kept_by(const Decl *d)
     return NULL;
 }
 
+/* ------------------------------------------------------------------ */
+/* The way on which nothing writes a name                             */
+/* ------------------------------------------------------------------ */
+
+static void walk_function(Program *prog, FuncDef *f, int records);
+
+/* What to write before, for a write that helps: nothing goes before an else if. */
+static const Stmt *first_of_chain(const Stmt *s)
+{
+    return s->chain != NULL ? s->chain : s;
+}
+
+/* Is there an else if after the block of S?  Then its else is no one block. */
+static int goes_on(const Stmt *s)
+{
+    return s->has_else && s->other.n == 1 && s->other.stmts[0].chain != NULL;
+}
+
+static const char *block_word(const Stmt *s)
+{
+    return s->kind == S_LOOP ? "loop" : s->kind == S_IF ? "if" : "jump";
+}
+
+/* "the if on line 12 is false": what follows "NAME has no value here when" */
+static char *way_text(const Way *way)
+{
+    const Stmt *s = way->at;
+    int other = way->kind == WAY_OTHER;
+
+    switch (way->kind) {
+    case WAY_FIT:
+        return textf("the value does not fit, on line %d", s->line);
+    case WAY_NO_ROUNDS:
+        return textf("the loop on line %d runs no times", s->line);
+    case WAY_BREAK:
+        return textf("the break on line %d leaves the loop", s->line);
+    case WAY_ROUND:
+        return textf("no round of the loop on line %d has written it yet", s->line);
+    default:
+        break;
+    }
+    if (s->kind == S_IF)
+        return textf("the %s on line %d is %s", s->chain != NULL ? "else if" : "if", s->line,
+                     other ? "false" : "true");
+    return textf("the %s on line %d %s", s->jump, s->line,
+                 !other ? "does not skip its block" : s->has_else ? "goes to its else"
+                 : "skips its block");
+}
+
+/* What to write, and where */
+static char *way_advice(const Way *way, const char *name)
+{
+    const Stmt *s = way->at, *first;
+    const char *word, *where;
+
+    if (way->kind == WAY_FIT) {
+        int block = way->jump->kind == S_JUMP && !way->jump->has_else;
+
+        if (block && strcmp(way->jump->jump, "jne") == 0)
+            return textf("The block of the jne on line %d runs when it does.  Make the block "
+                         "the case where it does not: write je, end the block in exit, return "
+                         "or trap, and put what needs %s after the block.",
+                         way->jump->line, name);
+        if (way->outer == NULL)
+            return textf("Write %s before the fit%s.", name,
+                         block ? ", or in the block of the je too" : "");
+    }
+    if (way->outer == NULL && way->kind != WAY_BODY && way->kind != WAY_OTHER)
+        return textf("Write %s before the loop%s.", name,
+                     way->kind == WAY_BREAK ? ", or before the break" : "");
+    first = first_of_chain(way->outer != NULL ? way->outer : s);
+    where = first->line != s->line ? textf(" on line %d", first->line) : "";
+    word = way->outer != NULL ? "" : way->kind == WAY_BODY ? ", or in its block too"
+           : !s->has_else ? ", or in an else" : goes_on(s) ? "" : ", or in the else too";
+    return textf("Write %s before the %s%s%s.", name, block_word(first), where, word);
+}
+
+/* NAME is read, and nothing has written its register R.  The walk that finds
+ * this knows no ways: a second one does, and comes to the same line. */
+static void no_value(Walk *w, const State *st, Reg r, const char *name, int line)
+{
+    const Way *way = st->r[r].way;
+
+    if (!w->records)
+        walk_function(w->prog, w->func, 1);
+    if (w->records && way == NULL)
+        error_at(w->path, line, "%s has no value here\nNothing writes %s before this line.",
+                 name, name);
+    if (!w->records || way->kind == WAY_UNSAID || way->name == NULL
+        || strcmp(way->name, name) != 0)
+        error_at(w->path, line, "%s has no value here\n"
+                 "Nothing writes %s before this line on at least one path to it.",
+                 name, name);
+    if (way->kind == WAY_FIT)
+        error_at(w->path, line, "%s has no value here when %s\n"
+                 "fit writes %s only when the value fits.  %s",
+                 name, way_text(way), name, way_advice(way, name));
+    error_at(w->path, line, "%s has no value here when %s\n"
+             "Nothing writes %s on that path.  A test of another variable does not prove "
+             "that the write on line %d ran.  %s",
+             name, way_text(way), name, way->write, way_advice(way, name));
+}
+
 /* A name is read: its register must hold that name's value. */
 static void read_name(Walk *w, State *st, Reg r, const char *name, int line)
 {
@@ -415,9 +550,7 @@ static void read_name(Walk *w, State *st, Reg r, const char *name, int line)
         return;
 
     if (ri->kind == R_EMPTY)
-        error_at(w->path, line, "%s has no value here\n"
-                 "Nothing writes %s before this line on at least one path to it.",
-                 name, name);
+        no_value(w, st, r, name, line);
 
     if (ri->kind == R_GOOD) {
         if (ri->line == 0)
@@ -627,7 +760,210 @@ static void unreachable(State *st)
     memset(st, 0, sizeof *st);
 }
 
-static RegInfo merge_reg(RegInfo a, RegInfo b)
+/* Where two paths meet, for the walk that keeps ways. */
+typedef enum {
+    MEET_SIDES,             /* past an if or a jump: a went through its block */
+    MEET_TOP,               /* at a loop's top: a comes in, b comes back */
+    MEET_BACK,              /* ways back to a loop's top */
+    MEET_END                /* ways out of a loop */
+} MeetKind;
+
+typedef struct {
+    MeetKind kind;
+    const Stmt *at;
+} Meeting;
+
+static const Way way_unsaid = { WAY_UNSAID, WAY_STRONG, NULL, NULL, NULL, 0, NULL, NULL };
+
+static int is_strong(const Way *way)
+{
+    return way != NULL && way->strength == WAY_STRONG;
+}
+
+static int same_way(const Way *a, const Way *b)
+{
+    if (a == b)
+        return 1;
+    return a != NULL && b != NULL && a->kind == b->kind && a->strength == b->strength
+        && a->at == b->at && a->jump == b->jump && a->write == b->write && a->outer == b->outer
+        && same_way(a->before, b->before)
+        && (a->name == b->name
+            || (a->name != NULL && b->name != NULL && strcmp(a->name, b->name) == 0));
+}
+
+static Way *new_way(WayKind kind, WayStrength strength, const Stmt *at, const char *name,
+                          int write)
+{
+    Way *way = xmalloc(sizeof *way);
+
+    memset(way, 0, sizeof *way);
+    way->kind = kind;
+    way->strength = strength;
+    way->at = at;
+    way->name = name;
+    way->write = write;
+    return way;
+}
+
+/* The one that begins first, which is around the other; NULL is none */
+static const Stmt *outermost(const Stmt *a, const Stmt *b)
+{
+    if (a == NULL || b == NULL)
+        return a != NULL ? a : b;
+    a = first_of_chain(a);
+    b = first_of_chain(b);
+    return b->line < a->line ? b : a;
+}
+
+/* The outermost loop whose rounds may bring a value along WAY: a write in it would
+ * go over that value. */
+static const Stmt *carried_by(const Way *way)
+{
+    if (way != NULL && way->strength == WAY_CANDIDATE)
+        way = way->before;
+    return way != NULL && way->strength == WAY_WEAK ? outermost(way->outer, way->at) : NULL;
+}
+
+static const Way *with_outer(const Way *way, const Stmt *outer)
+{
+    Way *copy;
+
+    if (way->kind == WAY_UNSAID)
+        return way;
+    copy = xmalloc(sizeof *copy);
+    *copy = *way;
+    copy->outer = outermost(way->outer, outer);
+    return copy;
+}
+
+/* The way of the side that has no value, and none or a weak way so far (WAY),
+ * where it meets one that NAME was written on, on line WRITE.  IS_A: it is the
+ * side a of the meeting. */
+static const Way *way_here(const Way *way, const Meeting *m, int is_a, const char *name,
+                           int write)
+{
+    Way *own;
+
+    if (m->kind == MEET_SIDES)
+        own = new_way(is_a ? WAY_BODY : WAY_OTHER, WAY_STRONG, m->at, name, write);
+    else if (m->kind != MEET_END || way == NULL)
+        own = new_way(WAY_ROUND, WAY_WEAK, m->at, name, write);
+    else
+        own = new_way(way->kind, WAY_STRONG, way->at, name, write);
+    own->outer = outermost(carried_by(way), m->kind == MEET_END && way != NULL ? way->outer : NULL);
+    return own;
+}
+
+static int way_line(const Way *way)
+{
+    return way->at != NULL ? way->at->line : 0;
+}
+
+/* Of two different ways to the same place, neither with a value */
+static const Way *merge_ways(const Way *a, const Way *b, const Meeting *m)
+{
+    const Way *known, *first;
+    Way *both;
+
+    if (same_way(a, b))
+        return a;
+    if (m->kind == MEET_TOP) {
+        if (is_strong(a) || b == NULL)
+            return a;
+        if (b->kind == WAY_UNSAID)
+            return b;
+        return way_here(a, m, 1, b->name, b->write);
+    }
+    first = a == NULL || (b != NULL && way_line(b) < way_line(a)) ? b : a;
+    if (is_strong(a) && is_strong(b))
+        return m->kind == MEET_BACK ? first
+               : with_outer(with_outer(first, m->at), first == a ? b->outer : a->outer);
+    if (m->kind == MEET_BACK && (is_strong(a) || is_strong(b)))
+        return is_strong(a) ? a : b;        /* only its write counts, at the top */
+    if (is_strong(a) || is_strong(b)) {
+        known = is_strong(a) ? a : b;
+        if (known->kind == WAY_UNSAID)
+            return known;
+        first = way_here(known == a ? b : a, m, known == b, known->name, known->write);
+        return with_outer(with_outer(first, m->at), known->outer);
+    }
+    if (a == NULL || b == NULL)
+        return a != NULL ? a : b;
+    if (a->strength != b->strength)
+        return a->strength == WAY_WEAK ? a : b;
+    if (a->strength == WAY_WEAK)
+        return first;
+    both = new_way(first->kind, WAY_CANDIDATE, first->at, NULL, 0);
+    both->outer = m->at;
+    both->before = a->before;
+    return both;
+}
+
+/* The way of a register that is empty where A and B meet */
+static const Way *meet(const RegInfo *a, const RegInfo *b, const Meeting *m)
+{
+    const RegInfo *empty = a->kind == R_EMPTY ? a : b, *good = empty == a ? b : a;
+
+    if (good->kind == R_EMPTY)
+        return merge_ways(a->way, b->way, m);
+    if (good->kind == R_LOST)
+        return &way_unsaid;
+    if (is_strong(empty->way))
+        return empty->way;
+    if (m->kind == MEET_TOP && empty == b)
+        return &way_unsaid;
+    return way_here(empty->way, m, empty == a, good->name, good->line);
+}
+
+/* Is LOOP one of the first COUNT that the walk is inside? */
+static int is_around(const Walk *w, const Stmt *loop, int count)
+{
+    int i;
+
+    for (i = 0; i < count; i++)
+        if (w->loops[i].loop == loop)
+            return 1;
+    return 0;
+}
+
+/* ST leaves loop number IDX, by the line BY: a break, the jump that skips the
+ * loop, or the loop itself at its bottom. */
+static void way_out(const Walk *w, State *st, int idx, WayKind kind, const Stmt *by)
+{
+    int i;
+
+    for (i = 0; w->records && st->reachable && i < SLOTS; i++) {
+        const Way *way = st->r[i].way;
+        Way *out;
+
+        if (st->r[i].kind != R_EMPTY || is_strong(way))
+            continue;
+        if (way != NULL && way->strength == WAY_WEAK && !is_around(w, way->at, idx)
+            && kind != WAY_NO_ROUNDS) {
+            if (kind == WAY_BREAK) {        /* of a loop that the break leaves */
+                out = new_way(kind, WAY_STRONG, by, way->name, way->write);
+                out->outer = carried_by(way);
+                st->r[i].way = out;
+            }
+            continue;
+        }
+        out = new_way(kind, WAY_CANDIDATE, by, NULL, 0);
+        out->before = way != NULL && way->strength == WAY_CANDIDATE ? way->before : way;
+        st->r[i].way = out;
+    }
+}
+
+/* After a loop: a way out that met no write says no more than before it. */
+static void drop_candidates(const Walk *w, State *st)
+{
+    int i;
+
+    for (i = 0; w->records && i < SLOTS; i++)
+        if (st->r[i].way != NULL && st->r[i].way->strength == WAY_CANDIDATE)
+            st->r[i].way = st->r[i].way->before;
+}
+
+static RegInfo merge_reg(RegInfo a, RegInfo b, const Meeting *m)
 {
     RegInfo out;
 
@@ -649,6 +985,7 @@ static RegInfo merge_reg(RegInfo a, RegInfo b)
     } else {
         out = b;
     }
+    out.way = m != NULL && out.kind == R_EMPTY ? meet(&a, &b, m) : NULL;
     out.original = a.original && b.original;
     out.changed_line = a.changed_line != 0 ? a.changed_line : b.changed_line;
     out.why = a.changed_line != 0 ? a.why : b.why;      /* it goes with its line */
@@ -705,9 +1042,14 @@ static State *new_state(const State *st)
     return copy;
 }
 
-static void merge(State *a, const State *b)
+/* B joins A.  KIND and AT, where they meet, are for the walk that keeps ways. */
+static void merge(const Walk *w, State *a, const State *b, MeetKind kind, const Stmt *at)
 {
+    Meeting meeting;
     int i;
+
+    meeting.kind = kind;
+    meeting.at = at;
 
     if (!b->reachable)
         return;
@@ -718,14 +1060,14 @@ static void merge(State *a, const State *b)
     /* A copy that one path lacks is no copy at all (NULL); copies from
      * different preserve lines are MIXED. */
     for (i = 0; i < SLOTS; i++)
-        a->r[i] = merge_reg(a->r[i], b->r[i]);
+        a->r[i] = merge_reg(a->r[i], b->r[i], w->records ? &meeting : NULL);
     for (i = 0; i < REG_COUNT; i++) {
         if (a->saved_by[i] == NULL || b->saved_by[i] == NULL)
             a->saved_by[i] = NULL;
         else if (a->saved_by[i] != b->saved_by[i])
             a->saved_by[i] = MIXED;
         else if (a->saved_by[i] != MIXED) {
-            a->saved[i] = merge_reg(a->saved[i], b->saved[i]);
+            a->saved[i] = merge_reg(a->saved[i], b->saved[i], NULL);
             if (b->saved_stamp[i] > a->saved_stamp[i])
                 a->saved_stamp[i] = b->saved_stamp[i];
         }
@@ -745,6 +1087,16 @@ static int same_reg(RegInfo a, RegInfo b)
         return 0;
     if (a.kind == R_GOOD)
         return strcmp(a.name, b.name) == 0;
+    return 1;
+}
+
+static int same_ways(const State *a, const State *b)
+{
+    int i;
+
+    for (i = 0; i < SLOTS; i++)
+        if (a->r[i].kind == R_EMPTY && !same_way(a->r[i].way, b->r[i].way))
+            return 0;
     return 1;
 }
 
@@ -1030,9 +1382,10 @@ static void check_jump(Walk *w, const char *jump, int line, const State *st)
 /* preserve and restore                                               */
 /* ------------------------------------------------------------------ */
 
-/* Put a register back from a copy, unless that throws away a result
+/* Put a register back from the copy that BY made, unless that throws away a result
  * stored after the copy was made, which nothing has read since. */
-static void put_back(Walk *w, State *st, Reg r, RegInfo copy, long copy_stamp, int line)
+static void put_back(Walk *w, State *st, Reg r, RegInfo copy, long copy_stamp, const Stmt *by,
+                     int line)
 {
     RegInfo *ri = &st->r[r];
 
@@ -1041,6 +1394,9 @@ static void put_back(Walk *w, State *st, Reg r, RegInfo copy, long copy_stamp, i
                  "from line %d, which nothing has read\n"
                  "Read the result first, or keep it in a register this restore leaves "
                  "alone.", reg_names[r], ri->result_of, ri->result_line);
+    if (w->records && copy.kind == R_EMPTY)
+        copy.way = ri->kind != R_EMPTY || (ri->way != NULL && way_line(ri->way) >= by->line)
+                   ? &way_unsaid : ri->way;     /* (a write after BY is undone too) */
     *ri = copy;
 }
 
@@ -1050,7 +1406,8 @@ static void close_block(Walk *w, State *st, const OpenBlock *b, int line)
     int i;
 
     for (i = 0; i < b->stmt->nsaved; i++)
-        put_back(w, st, b->stmt->saved[i], b->copy[b->stmt->saved[i]], b->stamp, line);
+        put_back(w, st, b->stmt->saved[i], b->copy[b->stmt->saved[i]], b->stamp, b->stmt,
+                 line);
 }
 
 /* Leaving blocks on the way out: close every block from the innermost
@@ -1123,7 +1480,7 @@ static void do_restore(Walk *w, State *st, Stmt *s)
                      reg_names[r]);
         }
         s->from[r] = (Stmt *)by;
-        put_back(w, st, r, st->saved[r], st->saved_stamp[r], s->line);
+        put_back(w, st, r, st->saved[r], st->saved_stamp[r], by, s->line);
     }
 }
 
@@ -1913,14 +2270,34 @@ static LoopState *loop_state(Walk *w, const Stmt *loop)
     return NULL;
 }
 
+/* What the fit SETTER writes has no value where the value did not fit. */
+static void did_not_fit(Walk *w, const Stmt *setter, const Stmt *by)
+{
+    const Place *dst = &setter->places[1];
+    int slot = dst->kind == P_REG ? (int)dst->reg : stack_slot(w, dst);
+    RegInfo *ri;
+    Way *way;
+
+    if (slot < 0)
+        return;
+    ri = &w->fit_old.r[slot];
+    if (ri->kind != R_EMPTY || is_strong(ri->way))
+        return;
+    way = new_way(WAY_FIT, WAY_STRONG, setter, dst->name, setter->line);
+    way->jump = by;
+    way->outer = carried_by(ri->way);
+    ri->way = way;
+}
+
 /*
  * The notes on the two sides of a jump.  Usually both are the same, but
  * straight after fit the path where the value fitted has the destination
- * written and the other does not.
+ * written and the other does not.  BY is the line of the jump.
  */
-static void jump_sides(Walk *w, const char *jump, State *fall, State *taken)
+static void jump_sides(Walk *w, const Stmt *by, State *fall, State *taken)
 {
     const Stmt *setter = fall->flags.setter;
+    const char *jump = by->jump;
 
     *taken = *fall;
     /* After a decimal compare, the side where both values are numbers may
@@ -1935,6 +2312,8 @@ static void jump_sides(Walk *w, const char *jump, State *fall, State *taken)
         Flags flags = fall->flags;
 
         w->fit_pending = 0;
+        if (w->records)
+            did_not_fit(w, setter, by);
         if (strcmp(jump, "je") == 0)
             *fall = w->fit_old;         /* je is taken when it fitted */
         else
@@ -1963,7 +2342,8 @@ static int equal_reg(const RegInfo *a, const RegInfo *b)
         && a->changed_line == b->changed_line && same_text(a->why, b->why)
         && a->result_line == b->result_line
         && same_text(a->result_of, b->result_of) && a->stack_addr == b->stack_addr
-        && a->valued == b->valued && same_asks(a->asks, b->asks);      /* (the stamps: see start_settled) */
+        && a->valued == b->valued && (a->kind != R_EMPTY || same_way(a->way, b->way))
+        && same_asks(a->asks, b->asks);      /* (the stamps: see start_settled) */
 }
 
 static int equal_state(const State *a, const State *b)
@@ -2027,11 +2407,14 @@ static void keep_settled(Walk *w, const Stmt *s, const State *entry, const State
     one->top = *top;
 }
 
+/* Passes over a loop whose notes have settled, for its ways to settle too */
+#define MOST_EXTRA 10
+
 static void walk_loop(Walk *w, Stmt *s, State *st)
 {
     State *taken = new_state(NULL), *fall = new_state(st), *end = new_state(NULL);
     State *last = new_state(NULL), *top;
-    int idx, known;
+    int idx, known, extra = 0;
 
     if (s->jump != NULL) {
         char where[200], lines[100];
@@ -2040,7 +2423,7 @@ static void walk_loop(Walk *w, Stmt *s, State *st)
         snprintf(where, sizeof where, "skips the loop, %s,", lines);
         note_jump(w, s->line, st, s->jump, where);
         check_jump(w, s->jump, s->line, st);
-        jump_sides(w, s->jump, fall, taken);
+        jump_sides(w, s, fall, taken);
     }
 
     w->loops = xrealloc(w->loops, (w->nloops + 1) * sizeof *w->loops);
@@ -2060,11 +2443,11 @@ static void walk_loop(Walk *w, Stmt *s, State *st)
         *st = *top;
         walk_block(w, &s->body, st);
         *last = *st;
-        merge(st, &w->loops[idx].continues);
+        merge(w, st, &w->loops[idx].continues, MEET_BACK, s);
         *end = *st;
         *st = *fall;
-        merge(st, end);
-        if (same_state(st, top))
+        merge(w, st, end, MEET_TOP, s);
+        if (same_state(st, top) && (!w->records || same_ways(st, top) || ++extra > MOST_EXTRA))
             break;
         *top = *st;
     }
@@ -2092,9 +2475,13 @@ static void walk_loop(Walk *w, Stmt *s, State *st)
 
     *end = *st;
     *st = w->loops[idx].breaks;
-    merge(st, taken);                   /* the jump at the top skipped it */
-    if (s->bottom != NULL)
-        merge(st, end);                 /* the jump at the bottom was not taken */
+    way_out(w, taken, idx, WAY_NO_ROUNDS, s);
+    merge(w, st, taken, MEET_END, s);   /* the jump at the top skipped it */
+    if (s->bottom != NULL) {
+        way_out(w, end, idx, WAY_ROUND, s);
+        merge(w, st, end, MEET_END, s); /* the jump at the bottom was not taken */
+    }
+    drop_candidates(w, st);
     w->nloops--;
     free(taken);
     free(fall);
@@ -2108,10 +2495,15 @@ static void walk_loop(Walk *w, Stmt *s, State *st)
  * and self/check does the same. */
 static void walk_sides(Walk *w, Stmt *s, State *st, State *taken)
 {
-    if (s->has_else)
+    if (s->has_else) {
+        Stmt *inner = s->other.n == 1 ? &s->other.stmts[0] : NULL;
+
+        if (inner != NULL && inner->kind == S_IF && inner->line == s->else_line)
+            inner->chain = first_of_chain(s);
         walk_body(w, &s->other, taken);
+    }
     walk_body(w, &s->body, st);
-    merge(st, taken);
+    merge(w, st, taken, MEET_SIDES, s);
     free(taken);
 }
 
@@ -2152,7 +2544,7 @@ static void walk_stmt(Walk *w, Stmt *s, State *st)
         }
         note_jump(w, s->line, st, s->jump, where);
         check_jump(w, s->jump, s->line, st);
-        jump_sides(w, s->jump, st, taken);
+        jump_sides(w, s, st, taken);
         walk_sides(w, s, st, taken);
         return;
     }
@@ -2177,17 +2569,19 @@ static void walk_stmt(Walk *w, Stmt *s, State *st)
                          lp != NULL && lp->body.n > 0 ? lp->body.stmts[0].line : s->line);
             note_jump(w, s->line, st, s->jump, where);
             check_jump(w, s->jump, s->line, st);
-            jump_sides(w, s->jump, st, edge);
+            jump_sides(w, s, st, edge);
         } else {
             unreachable(st);
         }
         /* Leaving preserve blocks inside the loop puts their registers back. */
         if (ls != NULL && edge->reachable) {
             close_blocks(w, edge, ls->nblocks, s->line);
-            if (s->kind == S_BREAK)
-                merge(&ls->breaks, edge);
-            else
-                merge(&ls->continues, edge);
+            if (s->kind == S_BREAK) {
+                way_out(w, edge, (int)(ls - w->loops), WAY_BREAK, s);
+                merge(w, &ls->breaks, edge, MEET_END, ls->loop);
+            } else {
+                merge(w, &ls->continues, edge, MEET_BACK, ls->loop);
+            }
         }
         free(edge);
         return;
@@ -2249,6 +2643,7 @@ static void walk_stmt(Walk *w, Stmt *s, State *st)
             for (i = 0; i < s->nsaved; i++) {
                 st->saved_by[s->saved[i]] = s;
                 st->saved[s->saved[i]] = st->r[s->saved[i]];
+                st->saved[s->saved[i]].way = NULL;
                 st->saved_stamp[s->saved[i]] = stamp;
             }
             st->last_plain = s;
@@ -2287,7 +2682,7 @@ static void walk_block(Walk *w, Block *b, State *st)
     for (i = 0; i < b->n; i++) {
         if (!st->reachable) {
             note_never(w, &b->stmts[i]);
-            if (!warned && w->quiet == 0)
+            if (!warned && w->quiet == 0 && !w->records)
                 warning_at(w->path, b->stmts[i].line, "this line can never run\n"
                            "The lines before it always leave the block: a break, a "
                            "continue, a return, an exit, a trap or a loop that never ends.");
@@ -2399,7 +2794,9 @@ void regs_report(const Program *prog, FILE *out)
         report_line(prog, line, out);
 }
 
-void regcheck_function(Program *prog, FuncDef *f)
+/* RECORDS: a name was read that has no value on some way.  This walk comes to
+ * the same line, and can say which way. */
+static void walk_function(Program *prog, FuncDef *f, int records)
 {
     Walk w;
     State st;
@@ -2412,6 +2809,7 @@ void regcheck_function(Program *prog, FuncDef *f)
     w.path = prog->src->path;
     w.func = f;
     w.decl = d;
+    w.records = records;
     for (i = 0; i < REG_COUNT; i++)
         w.all_original[i] = 1;
 
@@ -2477,4 +2875,9 @@ void regcheck_function(Program *prog, FuncDef *f)
     free(w.loops);
     free(w.blocks);
     free(w.slot_of);
+}
+
+void regcheck_function(Program *prog, FuncDef *f)
+{
+    walk_function(prog, f, 0);
 }

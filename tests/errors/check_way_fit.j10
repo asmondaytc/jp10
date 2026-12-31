@@ -1,0 +1,24 @@
+# the jump after fit; fit writes only when it fits
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi, r8, r11
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+          r8  small : u8
+
+    fit count, small
+    je { mov 1, other }
+    if small = 1 { return 2 }
+    return 3
+}
+
+function start {
+    call exit(0)
+}

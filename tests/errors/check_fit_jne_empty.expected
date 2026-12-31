@@ -1,2 +1,2 @@
-tests/errors/check_fit_jne_empty.j10:14: error: small has no value here
-    Nothing writes small before this line on at least one path to it.
+tests/errors/check_fit_jne_empty.j10:14: error: small has no value here when the value does not fit, on line 12
+    fit writes small only when the value fits.  The block of the jne on line 13 runs when it does.  Make the block the case where it does not: write je, end the block in exit, return or trap, and put what needs small after the block.

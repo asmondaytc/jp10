@@ -1,0 +1,27 @@
+# read at the top, before the write: no round of the loop has written it yet
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    loop {
+        mov size, other
+        dec count
+        cmp 5, count
+        jg continue
+        mov 1, size
+    } jg
+    return other
+}
+
+function start {
+    call exit(0)
+}

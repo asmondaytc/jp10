@@ -1,0 +1,2 @@
+tests/errors/check_way_fit_else.j10:22: error: small has no value here when the value does not fit, on line 16
+    fit writes small only when the value fits.  Write small before the fit.

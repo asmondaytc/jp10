@@ -1,0 +1,27 @@
+# the else if, when it is true: the first if of the chain, or in its block too
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    if count = 1 {
+        mov 1, size
+    } else if count = 2 {
+        mov 2, other
+    } else {
+        mov 3, size
+    }
+    return size
+}
+
+function start {
+    call exit(0)
+}

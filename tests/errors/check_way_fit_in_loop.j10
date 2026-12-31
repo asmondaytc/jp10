@@ -1,0 +1,28 @@
+# fit in a loop that carries the value: before the loop
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi, r8, r11
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+          r8  small : u8
+
+    loop {
+        fit count, small
+        je { mov 1, other }
+        if small = 5 { return 2 }
+        dec count
+        cmp 0, count
+    } jg
+    return 3
+}
+
+function start {
+    call exit(0)
+}

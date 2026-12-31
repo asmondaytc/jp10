@@ -1,0 +1,9 @@
+# A read before any round of the loop has written it says that nothing does.
+file regcheck.c
+old
+        if (is_strong(a) || b == NULL)
+            return a;
+new
+        if (is_strong(a) || b == NULL || a == NULL)
+            return a;
+end

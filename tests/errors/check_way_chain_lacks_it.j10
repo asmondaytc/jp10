@@ -1,0 +1,27 @@
+# an if whose else ifs all lack it: before the if only, as there is no one else
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    if count > 7 {
+        mov 1, size
+    } else if count > 5 {
+        mov 2, other
+    } else if count > 3 {
+        mov 3, other
+    }
+    return size
+}
+
+function start {
+    call exit(0)
+}

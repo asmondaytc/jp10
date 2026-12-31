@@ -1,0 +1,2 @@
+tests/errors/check_way_strong_way_in.j10:20: error: size has no value here when the if on line 15 is false
+    Nothing writes size on that path.  A test of another variable does not prove that the write on line 15 ran.  Write size before the if, or in an else.

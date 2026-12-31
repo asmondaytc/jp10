@@ -1,0 +1,7 @@
+# A register that a preserve puts back empty counts as never written.
+file regcheck.c
+old
+                   ? &way_unsaid : ri->way;     /* (a write after BY is undone too) */
+new
+                   ? NULL : ri->way;     /* (a write after BY is undone too) */
+end

@@ -1,0 +1,6 @@
+# A loop that runs no times is not named.
+file regcheck.c
+old
+    way_out(w, taken, idx, WAY_NO_ROUNDS, s);
+new
+end

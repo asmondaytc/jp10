@@ -1,0 +1,7 @@
+# The way into a block and the way past it change places.
+file regcheck.c
+old
+        own = new_way(is_a ? WAY_BODY : WAY_OTHER, WAY_STRONG, m->at, name, write);
+new
+        own = new_way(is_a ? WAY_OTHER : WAY_BODY, WAY_STRONG, m->at, name, write);
+end

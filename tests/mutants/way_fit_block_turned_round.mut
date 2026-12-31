@@ -1,0 +1,7 @@
+# After a jne that follows fit, the advice is not to make its block the other case.
+file regcheck.c
+old
+        if (block && strcmp(way->jump->jump, "jne") == 0)
+new
+        if (block && strcmp(way->jump->jump, "jnz") == 0)
+end

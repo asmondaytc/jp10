@@ -1,0 +1,2 @@
+tests/errors/check_way_bare_return.j10:12: error: total has no value here when the if on line 11 is false
+    Nothing writes total on that path.  A test of another variable does not prove that the write on line 11 ran.  Write total before the if, or in an else.

@@ -1,0 +1,28 @@
+# as 53, after a jump
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    cmp 7, count
+    jle {
+        mov 1, size
+    } else if count > 5 {
+        mov 2, other
+    } else {
+        mov 3, other
+    }
+    return size
+}
+
+function start {
+    call exit(0)
+}

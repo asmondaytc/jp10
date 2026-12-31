@@ -1,0 +1,9 @@
+# The name of the result in regs is to go, though it is in another register.
+file check.c
+old
+    if (reg == d->result_reg)
+        error_at(ctx->path, line, "%s is already the name of the result, in %s\n"
+new
+    if (reg != REG_NONE)
+        error_at(ctx->path, line, "%s is already the name of the result, in %s\n"
+end

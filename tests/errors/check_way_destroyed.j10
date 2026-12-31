@@ -1,0 +1,27 @@
+# written and destroyed on one way, never written on the other: the general words
+program bad
+
+use print
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    start()
+
+code
+function f {
+    regs  rcx size : i64
+
+    if count > 0 {
+        mov 0, count
+    } else {
+        mov 1, size
+        call print("x\n")
+    }
+    return size
+}
+
+function start {
+    call exit(0)
+}

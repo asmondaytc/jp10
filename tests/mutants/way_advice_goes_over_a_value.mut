@@ -1,0 +1,7 @@
+# The advice is a write in the loop, over what another round wrote.
+file regcheck.c
+old
+    return way != NULL && way->strength == WAY_WEAK ? outermost(way->outer, way->at) : NULL;
+new
+    return way != NULL && way->strength == WAY_WEAK ? NULL : NULL;
+end

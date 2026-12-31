@@ -1,0 +1,24 @@
+# an if in an if: the outer one, when it is false, as nothing at all was written there
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+
+    if count > 0 {
+        if count > 5 { mov 1, size }
+        mov 2, other
+    }
+    return size
+}
+
+function start {
+    call exit(0)
+}

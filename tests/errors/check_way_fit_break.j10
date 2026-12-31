@@ -1,0 +1,29 @@
+# fit and jne break: before the fit only
+program bad
+
+functions
+    f(rdi count: i64)
+        returns rax i64
+        changes rcx, rdx, rdi, r8, r11
+    start()
+
+code
+function f {
+    regs  rcx size  : i64
+          rdx other : i64
+          r8  small : u8
+
+    loop {
+        fit count, small
+        jne break
+        dec count
+        cmp 0, count
+    } jg
+    cmp 1, small
+    je { return 2 }
+    return 3
+}
+
+function start {
+    call exit(0)
+}
