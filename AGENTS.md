@@ -13,7 +13,7 @@ Read [docs/ai-start.md](docs/ai-start.md) before you write or change any JP10 (`
 - A full `make test` is required before any push to `main` and any tag. The one exception is text: a commit that changes only text needs section 18 alone (`JP10_SECTIONS=18 make test`), on exactly that commit, also for its push to `main` when the full run was clean on the commit below it. The same goes for a tag: it may stand on a commit that changes only text, with section 18 clean on exactly that commit, when the full round was clean on the commit below it. After Rig's push, every author pulls main into their own folder before starting the next job.
 - A full round means the gate in a fresh clone, all of `broken.sh` and the full `make test`, nothing skipped, on exactly the commit that goes out. Rig's batches and a hotfix's own round are both full rounds.
 - After a reboot, check `perf_event_paranoid` before any round.
-- Use the default job count; don't lower it because another agent is testing. A failure during overlapping tests is rerun alone before it counts.
+- Use the default job count; don't lower it because another agent is testing. One exception: in Rig's rounds `broken.sh` runs with 6 jobs, and the default stays 4 (Ted, December 31, 2026). At the first false alarm in a timing check, one that fails in the round and passes alone, Rig goes back to 4 and tells Ted. A failure during overlapping tests is rerun alone before it counts.
 - **Before you add or change a test,** read "Tests and their tools" in `~/.local/share/jp10/gouge.md`, and:
   - Each check has its own program. Never change a shared one for one check.
   - A limit lies far from both the right and the wrong value.
@@ -86,7 +86,7 @@ Read [docs/ai-start.md](docs/ai-start.md) before you write or change any JP10 (`
   | Quiet | 29: 294, 33: 236, 32: 196, 34: 187, 26: 123 (heavy too), 28: 96, 30: 72, 20: 50, 27: 29 |
   | Light | 5: 71, 24: 66, 23: 61, 21: 44, 6: 36, 13: 27, 16: 25, 22: 25, 9: 20, 37: 17, 36: 15, 35: 8, 11: 7, 7: 5, 18: 5, 8: 5, 10: 5, 39: 4, 2: 2, 1: 2, 38: 1; 3, 4, 14 and 17: under 1 |
 
-  Heavy too: the whole gate (5 min 57 s alone, 8 min 34 s in a round), all of `broken.sh` (42 min 57 s in a round), a full `make test` (40 min 16 s in a round), and `make sabotage` (1 h 53 min 38 s alone: 221 cases, four at once, 2.0 cores). These four and section 12 were measured on e441ec0, December 31, 2026; in a round, `make test` runs beside the gate and then `broken.sh`. `make sabotage` is not part of a round: it is for when the test scripts change. The gate's scripts, with the seconds of their parts added up, each beside three others:
+  Heavy too: the whole gate (5 min 57 s alone, 8 min 42 s in a round), all of `broken.sh` (34 min 55 s in a round, with 6 jobs), a full `make test` (43 min 41 s in a round), and `make sabotage` (1 h 53 min 38 s alone: 221 cases, four at once, 2.0 cores). These four and section 12 were measured on e441ec0, December 31, 2026; in a round, `make test` runs beside the gate and then `broken.sh`, and the whole round took 43 min 41 s, before 51 min 31 s with 4 jobs. `make sabotage` is not part of a round: it is for when the test scripts change. The gate's scripts, with the seconds of their parts added up, each beside three others:
 
   | Label | Gate scripts, with seconds |
   |---|---|
