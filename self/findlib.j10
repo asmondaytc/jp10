@@ -26,14 +26,14 @@ buffers # Where it is looked for, in this order.  Without an answer from Linux
         places : *u8[3]
         answer : u8[PATH_ROOM]         # what Linux says of this program
 
-text    public version = "2.0.1"       # here and nowhere else
+text    public version = "2.1-dev"     # here and nowhere else; -dev until it is released
         this_program = "/proc/self/exe"
         # (no / before these: self/first.sh finds the folder built in by its own)
         beside    = "lib/"
         shared    = "share/jp10/lib/"
         declared  = "syscalls.j10"     # a folder counts when this is in it
         stamp     = "# This lib/ is of JP10 "
-        no_stamp  = "2.0.1 or older"
+        no_stamp  = "2.0.2 or older"
         nothing   = ""
 
 functions
@@ -59,7 +59,7 @@ functions
     after(rdi line: *u8, rsi start: reads *u8)
         returns rax *u8
         changes rcx, rsi, rdi
-    # The version a syscalls.j10 says it is of, or "2.0.1 or older".
+    # The version a syscalls.j10 says it is of, or "2.0.2 or older".
     stamp_of(rdi whole: *u8)
         returns rax name: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11

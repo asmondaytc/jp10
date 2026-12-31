@@ -1762,7 +1762,7 @@ Rename the program's one; the message names it. Only a function clashes with a s
 - Fixed: for `goto *p`, `learn` read outside a table of its own. Now it refuses such a function: a jump out of the function.
 - Fixed: `learn` could write gcc's instruction, the comment beside a line, into memory it had given back, and the comment was lost. The JP10 it wrote was right.
 
-**Notes for version 2.1 (not released yet).**
+**Notes for version 2.1 (not released yet; until then `jp10 --version` prints `JP10 2.1-dev`).**
 
 - **New: `jp10` finds its `lib/` beside itself** (the paper is `docs/papers/lib-beside.md`, approved by Ted, Dec 29, 2026). It looks in `lib/` beside the program, then in `../share/jp10/lib`, and then in the path built in. So the tarball of the program works in any folder, and a folder of `make install DIR=FOLDER` can be moved. `jp10-seed` has only the path built in, for good.
 - **New: `lib/` says which JP10 it belongs to,** in `lib/syscalls.j10`, and `jp10` refuses one of another version, naming both. So a `jp10` copied alone does not work with the libraries of another version in `/usr/local`.

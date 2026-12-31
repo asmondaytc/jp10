@@ -85,10 +85,10 @@ outside() {
     is "and JP10_SYSCALLS is set" "$(other "$t/a/bin/lib" 9.9)" "$(JP10_SYSCALLS=$t/lib/syscalls.j10 said "$a" run h.j10)"
     is "and users" "$(other "$t/a/bin/lib" 9.9)" "$(said "$a" users read .)"
     stamp "$t/a/bin/lib"
-    is "the first does not say" "$(other "$t/a/bin/lib" "2.0.1 or older")" "$(said "$a" run h.j10)"
+    is "the first does not say" "$(other "$t/a/bin/lib" "2.0.2 or older")" "$(said "$a" run h.j10)"
     # What stands below the comment at the head is no stamp
     echo "# This lib/ is of JP10 $version" >> "$t/a/bin/lib/syscalls.j10"
-    is "a stamp that is not at the head" "$(other "$t/a/bin/lib" "2.0.1 or older")" "$(said "$a" run h.j10)"
+    is "a stamp that is not at the head" "$(other "$t/a/bin/lib" "2.0.2 or older")" "$(said "$a" run h.j10)"
     rm -r "$t/a/bin/lib"
     stamp "$t/a/share/jp10/lib" 9.9
     is "the second is of 9.9" "$(other "$t/a/share/jp10/lib" 9.9)" "$(said "$a" run h.j10)"
@@ -138,7 +138,7 @@ inside() {
     stamp "$root/lib" 9.9
     is "the third is of 9.9" "$(other "$root/lib" 9.9)" "$(said "$b" run h.j10)"
     stamp "$root/lib"
-    is "the third does not say" "$(other "$root/lib" "2.0.1 or older")" "$(said "$b" run h.j10)"
+    is "the third does not say" "$(other "$root/lib" "2.0.2 or older")" "$(said "$b" run h.j10)"
 
     rm "$root/lib/syscalls.j10"
     rm -f h h.jplmap
