@@ -4,7 +4,7 @@
 #   sh bench/translate/run.sh                       (or: make bench)
 #   sh bench/translate/run.sh --baseline [COMMIT]   write BASELINE anew
 #
-# jp10 (C) and self/check (JP10) are built from the files as they are now.  What
+# jp10-seed (C) and self/check (JP10) are built from the files as they are now.  What
 # they translate is fixed: self/check.j10, jpterm, mdedit and every test file, and
 # the libraries, as COMMIT has them, which BASELINE names.  So another number
 # comes from the translator, and not from a program that grew.
@@ -22,7 +22,7 @@
 #            test files, the listings.  A warning when one grew, and a note when one
 #            shrank: less is good only if nothing is missing.
 #
-# Do not run it while the computer has other work.  A minute and a half.
+# Do not run it while the computer has other work.  It takes a minute.
 export SHELL=/bin/sh LC_ALL=C
 unset JP10_TEST_BUILD JP10_SYSCALLS JP10_BUILT
 cd "$(dirname "$0")/../.." || exit 2
@@ -47,6 +47,7 @@ mkdir "$W/tmp" "$W/src" "$W/real" "$W/fake"
 gcc -O2 -static -nostdlib -fno-stack-protector -o "$W/measure" bench/measure.c || exit 2
 # In a folder of their own, whose lib/ is then the one of the inputs.
 make -s install DIR="$W/jp10" > "$W/said" 2>&1 || { cat "$W/said" >&2; die "the translators do not build"; }
+for t in jp10-seed self/check; do [ -x "$W/jp10/$t" ] || die "make install left no $t"; done
 git archive "$inputs" lib self apps tests | tar -x -C "$W/src" || exit 2
 rm -rf "$W/jp10/lib"
 mv "$W/src/lib" "$W/jp10/lib"
@@ -73,7 +74,9 @@ END
     chmod +x "$W/real/$tool" "$W/fake/$tool"
 done
 
-who() { if [ "$1" = C ]; then echo "$W/jp10/jp10"; else echo "$W/jp10/self/check"; fi; }
+who() { if [ "$1" = C ]; then echo "$W/jp10/jp10-seed"; else echo "$W/jp10/self/check"; fi; }
+# Or one of them is measured twice, as jp10 was after it became the one in JP10.
+! cmp -s "$(who C)" "$(who JP10)" || die "the two translators are one program"
 # folder CASE: where its program is
 folder() { case $1 in self) echo self ;; *) echo "apps/$1" ;; esac; }
 program() { case $1 in self) echo check ;; *) echo "$1" ;; esac; }

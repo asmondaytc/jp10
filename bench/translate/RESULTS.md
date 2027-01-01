@@ -1,16 +1,37 @@
 # translate: what the two translators cost
 
-`make bench` builds `jp10` (in C) and `self/check` (in JP10) as they are now, lets both translate the same programs, and compares with `BASELINE`. It takes a minute and a half, and wants a computer with nothing else to do. `run.sh` says at its top how each number is made.
+`make bench` builds `jp10-seed` (in C) and `self/check` (in JP10, installed as `jp10`) as they are now, lets both translate the same programs, and compares with `BASELINE`. It takes a minute, and wants a computer with nothing else to do. `run.sh` says at its top how each number is made.
 
 | What | When it is more than the baseline |
 |---|---|
-| Peak memory, the most of 3 runs | over the limit in `BASELINE`, it fails with status 1. The limit is 5% above what was measured, and at least 512 KB above. Between runs it moves by less than 1% |
-| Processor time, the best of 3 | a warning from 10%, on the same computer only. Between runs it moves by up to 4% |
+| Peak memory, the most of 3 runs | over the limit in `BASELINE`, it fails with status 1. The limit is 5% above what was measured, and at least 512 KB above. Between runs it moves by up to 2% |
+| Processor time, the best of 3 | a warning from 10%, on the same computer only. Between runs it moves by up to 4%, and by up to 10% for the C translator on mdedit |
 | Bytes of assembly, code and line map | a warning at the first byte. When one shrinks, a note |
 
 **The programs are fixed.** `BASELINE` names a commit, and `self/check.j10`, jpterm, mdedit, the test files and `lib/` are taken from it. So a new test or a longer `self/check.j10` changes nothing here, and any change is the translator's own. When a language change makes it refuse one of the old programs, it says so; then a new baseline is needed, `sh bench/translate/run.sh --baseline`, with the reason in the commit.
 
 **Only the translator is measured.** `as`, `ld` and `gcc` run once before, and stand-ins then copy what they made. The test files are one run of `jp10 asm` over all of them, those with mistakes too.
+
+## The baseline of January 1, 2027
+
+Before the release of 2.1: the programs and both translators of `c9945e8`, on the same computer, with Linux 7.3.11 and gcc 16.2.0. There are two reasons:
+
+- **The old programs are refused.** The translators of 2.1 want the libraries of 2.1, and the old baseline had those of its own commit.
+- **The C translator has another name.** Since 2.0, `jp10` is the one written in JP10, and the one in C is `jp10-seed`. `run.sh` still took `jp10` for the one in C, so it would have measured the same translator twice. Now it takes `jp10-seed`, and stops when the two are one program.
+
+| Translated | Memory in MB, C | JP10 | Time in ms, C | JP10 | Assembly, bytes | Code and data | Line map |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `self/check.j10` | 447 | 851 | 1,507 | 1,592 | 7,300,410 | 771,844 | 1,648,432 |
+| jpterm | 92 | 175 | 137 | 259 | 1,400,880 | 153,304 | 232,641 |
+| mdedit | 281 | 233 | 782 | 672 | 972,643 | 96,306 | 232,076 |
+| 1,422 test files | 92 | 107 | 2,973 | 4,949 | 1,756,031 |  |  |
+
+The programs are newer than those of December 25, so the two tables differ by the programs and by the translators together.
+
+- **`self/check` is faster on everything,** though every program but mdedit gives more assembly. mdedit went from 7,271 ms to 672: names are no longer looked for one after another.
+- **`jp10-seed` is slower on everything:** 21% on jpterm and 32% on mdedit, whose assembly grew by 2% and by nothing. It also takes 6% and 3% more memory there.
+- **`self/check.j10` gives 38% more assembly.** For it, memory grew by 38% in C and by 47% in JP10.
+- **mdedit's time in C is a high one.** Three more runs gave 732, 763 and 708 ms, so the warning for it comes late.
 
 ## The baseline of December 25, 2026
 
