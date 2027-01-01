@@ -1299,6 +1299,10 @@ rows() {
     # ---- signals
     row guard:two wait_for_child 'mov came, sig' 'mov SIGKILL, sig'
     row guard:two wait_for_child 'call send_signal(who, 0, SIGKILL)' ''
+    # A second Ctrl+C does not hurry this one.  Only one case catches it: "the child stands still,
+    # and TERM, two" in self/jtest.sh.  Keep that case, also when it looks like a double of "one".
+    # One is enough, though it goes by time: this copy always waits the whole 2 s, and the limit is
+    # 1.5 s; the right one needs about 0.3 s.  A busy computer only makes this copy slower.
     row guard:two wait_for_child 'if ms <= 0 || (hurry != 0 && phase = 1) {' 'if ms <= 0 {'
     row guard:closed start 'call hold_closed()' ''
     row guard:start guard_start 'if r = 0 && act.handler != SIG_IGN {' 'if r = 0 {'
