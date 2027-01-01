@@ -24,7 +24,9 @@
  * a place for an answer 8 bytes; a linked list 16 nodes of 16 bytes, each
  * next the number of the node it points to (-1 for none), then the number
  * of the first node (-1 for an empty list).  A decimal result is compared bit for
- * bit; a pointer into an array of items, as the item's number.
+ * bit, but for NaN: C does not say which sign it has, and gcc -O1, which compiles
+ * this, and -Og, which jp10 learn reads, may give two.  So any NaN is written as
+ * nan.  A pointer into an array of items is the item's number.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -175,6 +177,9 @@ static const Spec specs[] = {
 };
 #endif
 #define NSPECS ((int)(sizeof specs / sizeof specs[0]))
+
+/* twice the bits of a decimal, so without its sign: infinity; what is above is NaN */
+#define TWICE_INF "0xFFE0000000000000"
 
 static uint64_t seed = 0x9E3779B97F4A7C15ULL;
 
@@ -465,7 +470,13 @@ static void run_c(const Spec *s, Input *in, FILE *out)
     fprintf(out, "%s", s->name);
     switch (s->result) {
     case R_I32: case R_I64: case R_ITEM: fprintf(out, " %ld", r); break;
-    case R_U32: case R_U64: case R_F64: fprintf(out, " %lu", ur); break;
+    case R_U32: case R_U64: fprintf(out, " %lu", ur); break;
+    case R_F64:
+        if (ur << 1 > strtoul(TWICE_INF, NULL, 16))
+            fprintf(out, " nan");
+        else
+            fprintf(out, " %lu", ur);
+        break;
     case R_PTR_BUF: fprintf(out, " %s", pr == in->text[0] ? "the buffer" : "elsewhere"); break;
     }
     /* the memory it leaves behind */
@@ -707,8 +718,12 @@ static void write_driver(FILE *f, const char *lesson, int *have, const char *jt)
                            "            } else {\n                call print(\"%s elsewhere\")\n            }\n",
                         s->args[0], s->name, s->name);
             } else if (s->result == R_F64) {
-                fprintf(f, "            mov rf as u64, ru64\n"
-                           "            call print(\"%s \", ru64)\n", s->name);
+                fprintf(f, "            mov rf as u64, ru64\n            shl 1, ru64\n"
+                           "            if ru64 > " TWICE_INF " {\n"
+                           "                call print(\"%s nan\")\n            } else {\n"
+                           "                mov rf as u64, ru64\n"
+                           "                call print(\"%s \", ru64)\n            }\n",
+                        s->name, s->name);
             } else if (s->result == R_ITEM) {
                 const char *t = s->args[0] == A_LIST ? "t4" : "t3";
 

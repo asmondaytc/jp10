@@ -5875,6 +5875,7 @@ learn_random() {    # FOLDER WHAT MOST KINDS [COUNT SEED copies]: jp10 check may
 LR="$LE/$1"
 what=$2 most=$3 kinds=$4
 shift 4
+many=${1:-500}
 mkdir -p "$LR"
 rm -f "$LR"/rnd* "$LR"/drive_rnd*
 writes cgen "$LR" "$@"
@@ -5885,11 +5886,11 @@ refused=$(grep -c '^# r[0-9]*: not written in JP10$' "$LR/rnd.j10")
 whys=$(grep -c '^#   why:  ' "$LR/rnd.j10")
 bycheck=$(grep -c "^#   why:  jp10's own check" "$LR/rnd.j10")
 grep -h '^#   why:  ' "$LR/rnd.j10" | learn_reasons > "$LR/reasons"
-if [ $status -le 1 ] && [ $((written + refused)) = 500 ] && [ "$whys" = "$refused" ] \
+if [ $status -le 1 ] && [ $((written + refused)) = "$many" ] && [ "$whys" = "$refused" ] \
    && [ "$written" -gt 0 ] && ! grep -q 'This is a bug in jp10 learn' "$LR/rnd.err"; then
-    ok "learn: 500 $what: $written written, $refused refused, each with a reason"
+    ok "learn: $many $what: $written written, $refused refused, each with a reason"
 else
-    bad "learn: 500 $what" "status $status, $written written, $refused refused, $whys reasons" \
+    bad "learn: $many $what" "status $status, $written written, $refused refused, $whys reasons" \
         "$(tail -3 "$LR/rnd.err" | cut -c1-200)"
 fi
 # learn refuses what it cannot write before jp10 check sees it: the check
@@ -5937,6 +5938,14 @@ fi
 # largest number on the way, and --check stops there, saying so.
 learn_random copies "random functions that change what they copied" 2 "normal junk" 500 1 copies
 learn_random random "random C functions" 0 "normal junk check" 500
+# The last of these 33 gives a NaN, and gcc -O1 and -Og give it two signs.  Neither is
+# wrong, so learnagree takes any two NaNs as the same.
+learn_random nans "random functions, one with a NaN of either sign" 0 normal 33 9004
+if grep -q '^r033 nan$' "$LE/nans/rnd.want" && grep -q '^r033 nan$' "$LE/nans/rnd.got"; then
+    ok "learn: a NaN is there to be compared, in the C and in the JP10"
+else
+    bad "learn: a NaN is there to be compared, in the C and in the JP10" "$(grep -h '^r033' "$LE/nans/rnd.want" "$LE/nans/rnd.got" | sort | uniq -c | head -4)"
+fi
 
 # jp10 learn on JP10's own source, src/ and tests/tools/: it never crashes or
 # hangs (60 s a file), and every function is written and checked, or refused
