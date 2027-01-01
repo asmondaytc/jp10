@@ -232,6 +232,13 @@ prog() {
       if [ "$kind" = functions ]; then for u; do [ "$u" = 'other()' ] || printf 'function same {\n}\n'; done; fi
       printf 'function start {\n    call exit(0)\n}\n'; } > "$D/n/$name.j10"
 }
+# hides FILE USES TOP PARAMETER RESULT LINE: a program with names inside a function
+hides() {
+    { printf 'program hides\n'; for u in $2; do echo "use $u"; done
+      printf '%s\nfunctions\n    start()\n    work(%s)\n        returns rax %s\n\ncode\n' "$3" "$4" "$5"
+      printf 'function start {\n    call exit(0)\n}\nfunction work {\n    %s\n}\n' "$6"; } > "$D/n/$1.j10"
+    same "a name inside a function, $1 ($what_kind)" check "$1.j10"
+}
 many=$(i=0; while [ $i -lt 100 ]; do echo "N$i = $i"; i=$((i + 1)); done)
 twice() {      # SECTION THE-FIRST THE-SECOND
     lib one "$1" "public $2"
@@ -244,6 +251,10 @@ twice() {      # SECTION THE-FIRST THE-SECOND
     same "two of one name, $1, in two libraries" check both.j10
     same "two of one name, $1, in two libraries, the other way" check turned.j10
     same "two of one name, $1, one in a library" check mine.j10
+    # the message names the library's file, also that of the second library
+    what_kind=$1
+    lib other const "public another = 1"
+    hides library "other one" "" "" i64 "regs rcx same : i64"
 }
 twice const 'same = 1' 'same = 2'
 twice struct 'same { a: i64 }' 'same { b: i64 }'
@@ -251,6 +262,14 @@ twice text 'same = "one"' 'same = "two"'
 twice functions 'same()' 'same()'
 twice data 'same : i64 = 1' 'same : i64 = 2'
 twice buffers 'same : i64' 'same : u8[8]'
+# the four places of such a name, one of JP10's own libraries, and a name of the file itself
+what_kind=buffers
+hides parameter one "" "rdi same: i64" i64 "return 1"
+hides result one "" "" "same: i64" "mov 1, same"
+hides stack one "" "" i64 "stack same : i64"
+hides of_jp10 strings "" "" i64 "regs rcx str_length : i64"
+hides syscalls "" "" "" i64 "regs rcx O_RDONLY : i64"
+hides own other "const same = 1" "" i64 "regs rcx same : i64"
 # with so many others that the table grows, and one that is not there
 { printf 'program grown\nconst\n    same = 1\n'; echo "$many" | sed 's/^/    /'; printf '    same = 2\nfunctions\n    start()\n\ncode\nfunction start {\n    call exit(same)\n}\n'; } > "$D/n/grown.j10"
 same "two of one name, and 100 between them" check grown.j10

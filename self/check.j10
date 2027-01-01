@@ -1424,6 +1424,7 @@ functions
         uses    word_names, syscall_file, word_kinds, instrs, jumps, left_out, foreign_jumps
     check_local_name(rdi p: *Prog, rsi nm: reads *u8, rdx ln: i64, rcx what: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r11, r8, r9, r10
+        changes hit_lib
         uses    word_names, word_kinds, instrs, jumps, left_out, foreign_jumps
     check_listed(rdi p: *Prog, rsi d: *Decl, rdx v: *Listed, rcx list: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r11
@@ -1454,6 +1455,7 @@ functions
     check_decl(rdi p: *Prog, rsi d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
+        changes hit_lib
         uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     body_place(rdi p: *Prog, rsi wanted: reads *u8)
         returns rax place: i64
@@ -1479,14 +1481,17 @@ functions
         returns rax nout: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes working
+        changes hit_lib
         uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     note_slots(rdi p: *Prog, rsi f: *FuncDef, rdx locs: *Local, rcx nloc: i64, r8 d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
+        changes hit_lib
         uses    word_names, hold_on, word_kinds, instrs, jumps, left_out, foreign_jumps
     collect_locals(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes working
+        changes hit_lib
         uses    word_names, word_kinds, hold_on, instrs, jumps, left_out, foreign_jumps
     reg_of(rdi nm: reads *u8)
         returns rax r: i64
@@ -8209,6 +8214,16 @@ function check_local_name {
           r14 what0 : reads *u8
           r15 path0 : *u8
           rbp first : i64
+          rdi filep : **u8
+          rsi linep : *i64
+          r8 libp : *reads *u8
+          rcx limit : i64
+          rax found : i64
+          rax own : i64
+          rax in_file : reads *u8
+    stack its_file : *u8                 # of a library, or the one of the system calls
+          its_line : i64
+          its_lib : reads *u8
 
     preserve rbx, rbp, r12-r15 {
         mov p, prog
@@ -8219,6 +8234,18 @@ function check_local_name {
         mov global_line(prog, nm0), first
         call keep_reserved(path0, line, nm0)
         if first != 0 {
+            mov path0, its_file
+            lea its_file, filep
+            lea its_line, linep
+            lea its_lib, libp
+            mov prog.n_child, limit
+            mov seek_name(prog, nm0, limit, filep, linep, libp), found
+            mov eq(its_file, path0), own
+            if own = 0 {
+                mov show_path(its_file), in_file
+                call eprint(path0, ":", line, ": error: ", nm0, " is already declared, in ", in_file, " on line ", first, "\n    A name in ", what0, " cannot hide a const, data or text name, or a function.  Choose another name.\n")
+                call leave(1)
+            }
             call eprint(path0, ":", line, ": error: ", nm0, " is already declared, on line ", first, "\n    A name in ", what0, " cannot hide a const, data or text name, or a function.  Choose another name.\n")
             call leave(1)
         }
