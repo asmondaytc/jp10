@@ -172,7 +172,7 @@ letters() { printf "%0$2d" 0 | tr 0 "$1"; }
 most=1000           # MB
 learns_soon() {
     (
-        case $( (ulimit -v 4000000; "$jp10") 2>&1) in
+        case $( (ulimit -v 4000000; ASAN_OPTIONS= "$jp10") 2>&1) in
             *AddressSanitizer*) export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}hard_rss_limit_mb=$most" ;;
             *) ulimit -v 4000000 ;;
         esac

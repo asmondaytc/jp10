@@ -70,6 +70,10 @@ LIST
     echo "13 tools/nochld only-starts" # the program is started, but CHLD is not ignored
     echo "13 seed other-lack"       # with jp10-seed a check is said to be missing that is not on its list
     echo "13 sanitize no-folder"    # make sanitize, where no folder is made for the scripts that set the limit
+    echo "19 sanitize cut-short"    # make sanitize, where the lines of self/check.j10 after the 5,000th are not read
+    echo "19 sanitize memory-error"  # or a copy of self/guard.j10 has a memory error, which looks like accepted
+    echo "36 later-report unseen"       # or there are reports in section 2, and in section 36 after it
+    echo "19 sanitize one-line-less"    # or jp10 regs says a line less of tests/gtk/gtkshow.j10
     echo "13 seed one-less"         # or one is not run, and nothing is said
     echo "13 broken-copy fewer"     # one broken copy of the translator less, of all there are
     echo "12 broken-copies fewer"   # and one less than checks.count has, where they are tried
@@ -150,6 +154,26 @@ one_case() {    # N SECTION WHAT HOW
             jp10=./jp10-sanitize by="and 2 GB for each translator"
             [ "$(grep -c '^mkdir -p "$OUT/bin"' tests/run_tests.sh)" = 1 ] || unmade="tests/run_tests.sh has not one line that makes tests/out/bin"
             sed -i '/^mkdir -p "$OUT\/bin"/d' tests/run_tests.sh ;;
+        "sanitize cut-short")
+            cp jp10-seed jp10-sanitize
+            jp10=./jp10-sanitize by="self/check.j10: 5000 lines were read"
+            sed -i 's/while (getline(/while (nlines < 5000 \&\& getline(/; s/if (ferror(f) || !feof(f))/if (ferror(f))/' tests/tools/regsagree.c
+            [ "$(grep -c 'nlines < 5000 && getline(\|if (ferror(f)) {' tests/tools/regsagree.c)" = 2 ] \
+                && gcc -std=c99 -O1 -o tests/tools/regsagree tests/tools/regsagree.c || unmade="tests/tools/regsagree.c does not read lines as it did" ;;
+        "sanitize memory-error")
+            printf '#!/bin/sh\n# %s/lib/syscalls.j10\n[ "$1 $2 $3" != "regs --probes self/guard.j10" ] || { log=${ASAN_OPTIONS##*log_path=}; echo "1: ERROR: AddressSanitizer: put in" > "${log%%%%:*}.$$"; }\nexec %s/jp10-seed "$@"\n' "$d" "$d" > jp10-sanitize
+            chmod +x jp10-sanitize
+            jp10=./jp10-sanitize by="1: ERROR: AddressSanitizer: put in" ;;
+        "later-report unseen")
+            sections="2 36"
+            printf '#!/bin/sh\n# %s/lib/syscalls.j10\n[ "$1" != run ] && [ "$1" != names ] || { log=${ASAN_OPTIONS##*log_path=}; echo "1: ERROR: AddressSanitizer: put in" > "${log%%%%:*}.$$"; }\nexec %s/jp10-seed "$@"\n' "$d" "$d" > jp10-sanitize
+            chmod +x jp10-sanitize
+            jp10=./jp10-sanitize by="section 36: no sanitizer reports anything"
+            export JP10_GO_ON=1 ;;      # as make sanitize has it
+        "sanitize one-line-less")
+            printf '#!/bin/sh\n# %s/lib/syscalls.j10\n[ "$*" = "regs tests/gtk/gtkshow.j10" ] && { %s/jp10-seed "$@" | sed "\$d"; exit; }\nexec %s/jp10-seed "$@"\n' "$d" "$d" "$d" > jp10-sanitize
+            chmod +x jp10-sanitize
+            jp10=./jp10-sanitize by="says something else than the normal build" ;;
         "seed one-less")
             jp10=./jp10-seed by="section 13 ran all of its checks"
             [ "$(grep -c '^unheard 0 users ' tests/build-files.sh)" = 1 ] || unmade="tests/build-files.sh has not one line for users"
@@ -220,7 +244,10 @@ END
 
 cases > "$WORK/list"
 if [ $# -gt 0 ]; then
-    for name in "$@"; do awk -v n="$name" 'index($2, n) == 1 || $1 == n' "$WORK/list"; done > "$WORK/some"
+    for name in "$@"; do
+        awk -v n="$name" 'index($2, n) == 1 || $1 == n { print; some = 1 } END { exit !some }' "$WORK/list" \
+            || { echo "sabotage.sh: no case has a name that begins with $name" >&2; exit 1; }
+    done > "$WORK/some"
     mv "$WORK/some" "$WORK/list"
 fi
 total=$(wc -l < "$WORK/list")

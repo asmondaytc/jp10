@@ -2,7 +2,7 @@
  * regsagree.c - check that jp10 regs agrees with the register check
  * (chapter 10).
  *
- *   regsagree JP10 OUT FILE...
+ *   regsagree [--every N] [--start S] [--alone N] [--part K N] JP10 OUT FILE...
  *
  * For every line of every FILE that jp10 regs says runs (a line holding
  * a statement or a closing }, inside a function), it makes a copy of the
@@ -32,14 +32,19 @@
  * does), and its copies checked one run each, as a copy in a file of its
  * own: the two ways must agree.
  *
- * With --every N first, only every Nth line that holds a statement (the
- * first always), and every 50th line (the quick run, make check).
+ * With --every N, only every Nth line that holds a statement, from the Sth
+ * on (--start S, 1 if not given), and every 50th line (the quick run, make
+ * check).  With --alone N, every Nth line is asked on its own and not every
+ * 50th: in a very large file that costs more than all the rest.  --start
+ * moves those lines too.  All N starts together are every statement.
  *
- * With --part K N (after --every, if both), only the lines of part K of
- * N, 1 to N: the parts together are every line, each in one part.  A large
- * file is compared in parts at once that way.
+ * With --part K N, only the lines of part K of N, 1 to N: the parts
+ * together are every line, each in one part.  A large file is compared in
+ * parts at once that way.
  *
- * For each file it also prints "file FILE COUNT", what it compared there.
+ * A file, a line and an answer may be of any length.  For each file it also
+ * prints "file FILE COUNT LINES": what it compared there, and how many lines
+ * it read, for whoever calls it to compare with the file.
  *
  *   regsagree --paths JP10 DIR COUNT
  *
@@ -49,18 +54,18 @@
  * holds its value there, and which line's flags reach it, good for which
  * of je, jne, jl and jg.
  */
-#define _POSIX_C_SOURCE 200809L    /* popen, strtok_r */
+#define _POSIX_C_SOURCE 200809L    /* popen, strtok_r, getline */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_LINES 5000
-
-static char *lines[MAX_LINES];
-static int nlines;
+static char **lines;
+static int nlines, clines;
 static const char *jp10, *out_dir;
 static long compared, refusals, wrong;
 static int every = 1;           /* --every N: only every Nth line (the quick run) */
+static int start = 1;           /* --start S: and from which one on */
+static int alone = 50;          /* --alone N: every Nth line on its own too */
 
 static int part = 1, parts = 1;  /* --part K N */
 
@@ -71,6 +76,12 @@ static int in_part(int line)
     return ((unsigned)line * 2654435761u >> 16) % (unsigned)parts == (unsigned)part - 1;
 }
 
+/* Is LINE asked on its own, and its copies checked one by one, too? */
+static int is_alone(int line)
+{
+    return (line + start - 1) % alone == 0;
+}
+
 static char *dup(const char *s)
 {
     char *d = malloc(strlen(s) + 1);
@@ -79,6 +90,19 @@ static char *dup(const char *s)
         exit(2);
     strcpy(d, s);
     return d;
+}
+
+/* A number of an option, from 1 to MOST */
+static int number_of(const char *option, const char *text, int most)
+{
+    char *end;
+    long n = strtol(text, &end, 10);
+
+    if (*text == '\0' || *end != '\0' || n < 1 || n > most) {
+        fprintf(stderr, "regsagree: %s takes a number from 1 to %d, not %s\n", option, most, text);
+        exit(2);
+    }
+    return (int)n;
 }
 
 /* Run a command and keep what it prints; returns its exit status. */
@@ -242,7 +266,7 @@ static void run_probes(const char *file)
             printf("%s:%d: jp10 regs says %s, but the check %s \"%s\" there\n", file, q->line,
                    q->what, refused ? "refuses" : "accepts", q->text);
         }
-        if (q->line % 50 == 0 && refused_at(q->text, q->line) != refused) {
+        if (is_alone(q->line) && refused_at(q->text, q->line) != refused) {
             wrong++;
             printf("%s:%d: \"%s\" is %s by jp10 regs --probes, but not in a copy of its own\n",
                    file, q->line, q->text, refused ? "refused" : "accepted");
@@ -305,20 +329,33 @@ static void probe(char *text, size_t size, const char *name, const char *type)
 static void one_file(const char *file)
 {
     long before = compared;
-    char *whole;
+    char *whole, *out = NULL, *buf = NULL;
+    size_t room = 0;
     int nstmt = 0;
 
     FILE *f = fopen(file, "r");
-    char buf[4096];
     int line;
 
     if (f == NULL) {
         fprintf(stderr, "regsagree: cannot read %s\n", file);
         exit(2);
     }
-    nlines = 0;
-    while (fgets(buf, sizeof buf, f) != NULL && nlines < MAX_LINES)
+    while (nlines > 0)
+        free(lines[--nlines]);
+    while (getline(&buf, &room, f) > 0) {
+        if (nlines == clines) {
+            clines = clines ? clines * 2 : 4096;
+            lines = realloc(lines, sizeof *lines * (size_t)clines);
+            if (lines == NULL)
+                exit(2);
+        }
         lines[nlines++] = dup(buf);
+    }
+    if (ferror(f) || !feof(f)) {
+        fprintf(stderr, "regsagree: cannot read all of %s\n", file);
+        exit(2);
+    }
+    free(buf);
     fclose(f);
     set_copy_path(file);
     {
@@ -334,19 +371,21 @@ static void one_file(const char *file)
     }
 
     for (line = 1; line <= nlines; line++) {
-        char out[16384], *p, *save, *blk;
+        char *p, *save, *blk;
         int at, found, fline;
         char func[256];
 
         blk = block_of(whole, line);
-        if (line % 50 == 0 && in_part(line)) {
+        if (is_alone(line) && in_part(line)) {
             /* asked on its own, as the editor does: the same answer */
-            char cmd[2048], one[16384], *b1;
+            char cmd[2048], *one, *b1;
+            int st;
 
             snprintf(cmd, sizeof cmd, "%s regs '%s' %d 2>/dev/null", jp10, file, line);
-            capture(cmd, one, sizeof one);
+            one = capture_all(cmd, &st);
             b1 = block_of(one, line);
-            if ((b1 == NULL) != (blk == NULL) || (b1 != NULL && strcmp(b1, blk) != 0)) {
+            free(one);
+            if (st != 0 || (b1 == NULL) != (blk == NULL) || (b1 != NULL && strcmp(b1, blk) != 0)) {
                 wrong++;
                 printf("%s:%d: jp10 regs answers for this line on its own otherwise than for "
                        "every line\n", file, line);
@@ -355,8 +394,8 @@ static void one_file(const char *file)
         }
         if (blk == NULL)
             continue;       /* outside a function */
-        snprintf(out, sizeof out, "%s", blk);
-        free(blk);
+        free(out);
+        out = blk;
         /* the "at" line, after the stackat and data lines */
         {
             const char *a = strncmp(out, "at\t", 3) == 0 ? out : strstr(out, "\nat\t");
@@ -379,21 +418,27 @@ static void one_file(const char *file)
                 || (strncmp(s, "} else { ", 9) == 0 && strchr("#\n", s[9 + strspn(s + 9, " \t")]) == NULL))
                 continue;
         }
-        if (nstmt++ % every != 0 && line % 50 != 0)
-            continue;       /* --every: the first statement, then every Nth */
+        if (nstmt++ % every != start - 1 && !is_alone(line))
+            continue;       /* --every: the Sth statement, then every Nth */
         if (!in_part(line))
             continue;
 
         for (p = strtok_r(out, "\n", &save); p != NULL; p = strtok_r(NULL, "\n", &save)) {
-            char kind[16], f1[256], f2[512], f3[256], f4[256], f5[64];
+            char kind[16], f1[256], f2[8192], f3[256], f4[256], f5[64];
             char text[600], what[700];
+            int n = sscanf(p, "%15[^\t]\t%255[^\t]\t%8191[^\t]\t%255[^\t]\t%255[^\t]\t%63[^\t]",
+                           kind, f1, f2, f3, f4, f5);
 
-            if (sscanf(p, "%15[^\t]\t%255[^\t]\t%511[^\t]\t%255[^\t]\t%255[^\t]\t%63[^\t]",
-                       kind, f1, f2, f3, f4, f5) < 2)
+            if (n < 2)
                 continue;
+            if (strcmp(kind, "reg") == 0 && n < 6) {
+                wrong++;
+                printf("%s:%d: this line of jp10 regs cannot be read: %.200s\n", file, line, p);
+                continue;
+            }
             if (strcmp(kind, "reg") == 0) {
                 /* reg REGISTER NAMES HOLDER TYPE STATE ... */
-                char names[512], *name, *s2;
+                char names[sizeof f2], *name, *s2;
 
                 if (strcmp(f2, "-") == 0)
                     continue;
@@ -434,11 +479,12 @@ static void one_file(const char *file)
         }
     }
     run_probes(file);
+    free(out);
     free(whole);
     /* a file with statements but nothing compared means the test went
      * blind, as it once did when jp10 regs added lines before "at" */
     remove(copy_path);
-    printf("file %s %ld\n", file, compared - before);
+    printf("file %s %ld %d\n", file, compared - before, nlines);
     if (compared == before && parts == 1) {     /* (parts: whoever adds them up) */
         wrong++;
         printf("%s: nothing was compared\n", file);
@@ -567,25 +613,31 @@ int main(int argc, char **argv)
     if (argc >= 2 && strcmp(argv[1], "--paths") == 0)
         return paths(argc, argv);
 
-    if (argc >= 3 && strcmp(argv[1], "--every") == 0) {
-        every = atoi(argv[2]);
-        if (every < 1)
-            every = 1;
+    for (;;) {
+        if (argc >= 3 && strcmp(argv[1], "--every") == 0) {
+            every = number_of(argv[1], argv[2], 1000000);
+        } else if (argc >= 3 && strcmp(argv[1], "--start") == 0) {
+            start = number_of(argv[1], argv[2], 1000000);
+        } else if (argc >= 3 && strcmp(argv[1], "--alone") == 0) {
+            alone = number_of(argv[1], argv[2], 1000000);
+        } else if (argc >= 4 && strcmp(argv[1], "--part") == 0) {
+            parts = number_of(argv[1], argv[3], 1000000);
+            part = number_of(argv[1], argv[2], parts);
+            argc--;
+            argv++;
+        } else {
+            break;
+        }
         argc -= 2;
         argv += 2;
     }
-    if (argc >= 4 && strcmp(argv[1], "--part") == 0) {
-        part = atoi(argv[2]);
-        parts = atoi(argv[3]);
-        if (parts < 1 || part < 1 || part > parts) {
-            fprintf(stderr, "regsagree: no part %s of %s\n", argv[2], argv[3]);
-            return 2;
-        }
-        argc -= 3;
-        argv += 3;
+    if (start > every) {
+        fprintf(stderr, "regsagree: --start %d is above --every %d\n", start, every);
+        return 2;
     }
     if (argc < 4) {
-        fprintf(stderr, "usage: regsagree [--every N] [--part K N] JP10 OUT FILE...\n");
+        fprintf(stderr, "usage: regsagree [--every N] [--start S] [--alone N] [--part K N] "
+                        "JP10 OUT FILE...\n");
         return 2;
     }
     jp10 = argv[1];

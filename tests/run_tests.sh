@@ -121,6 +121,11 @@ DEC_PRINT_VALUES=$(q 10000 100000)
 LEARN_INPUTS=$(q 300 10000)
 RANDOM_INPUTS=$(q 100 1000)     # jp10 learn's random functions: inputs for each
 REGS_EVERY=$(q 20 1)            # the jp10 regs comparison: every Nth line
+REGS_BIG=$(q 1000 200)          # and in make sanitize, self/check.j10: every Nth statement,
+REGS_START=${REGS_START:-}      # from this one on (if not set, another one each day)
+REGS_BIG_MB=5500                # the memory a piece of it may take there: 4,449 MB was measured
+REGS_BIG_JOBS=3                 # how many of those pieces run at once, at most
+REGS_MB=1100                    # and a piece of any other file: 836 MB was measured
 # tests/learn/*.expected are jp10 learn's text from this gcc's major version;
 # with another gcc the code differs, so that comparison is skipped (the
 # agreement with the C and jp10 check still run).  Change it with the files.
@@ -159,8 +164,16 @@ limited() {     # FILE PROGRAM: FILE runs PROGRAM with the limit
     chmod +x "$1"
 }
 mkdir -p "$OUT/bin"     # (section 13 writes there too, also for make sanitize)
+# What a sanitizer finds ends jp10 with status 1, as a mistake in a program does, and many
+# tests want just that, or look at the status alone.  So in make sanitize each report goes to
+# a file, the status is 99, and a section that leaves a report fails (section_end).  The two
+# sanitizers of gcc have their options each.
+REPORTS=$ROOT/$OUT/reports
 case $JP10 in
-    *sanitize*) ;;
+    *sanitize*)
+        mkdir -p "$REPORTS"
+        export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}exitcode=99:log_path=$REPORTS/report"
+        export UBSAN_OPTIONS="${UBSAN_OPTIONS:+$UBSAN_OPTIONS:}print_stacktrace=1:exitcode=99:log_path=$REPORTS/report" ;;
     *)  limited "$OUT/bin/jp10" "$JP10_ABS"
         JP10=./$OUT/bin/jp10
         JP10_ABS=$PWD/$OUT/bin/jp10
@@ -289,6 +302,16 @@ section_end() {
     if [ -s "$HELPERS" ]; then
         bad "section $section_now: every tool of the tests did its work" "$(sort -u "$HELPERS" | head -8 | cut -c1-300)"
         : > "$HELPERS"
+    fi
+    case $JP10 in *sanitize*)
+        [ -d "$REPORTS" ] || { bad "section $section_now: the sanitizers' folder for reports is there" "$REPORTS is gone, so what they found here is lost"; mkdir -p "$REPORTS"; } ;;
+    esac
+    section_reports=$(find "$REPORTS" -type f -name 'report.*' 2> /dev/null | sort)
+    if [ -n "$section_reports" ]; then
+        bad "section $section_now: no sanitizer reports anything" "$(echo "$section_reports" | wc -l) reports, in $OUT/reports.seen; the first ones:" \
+            "$(echo "$section_reports" | head -3 | while read -r each; do head -25 "$each" | cut -c1-200; done)"
+        mkdir -p "$REPORTS.seen"
+        echo "$section_reports" | while read -r each; do mv "$each" "$REPORTS.seen/$section_now.${each##*/}"; done
     fi
     if [ -s "$HUNG" ]; then
         bad "section $section_now: every program in it ended"
@@ -3777,26 +3800,96 @@ done > "$OUT/regs.list"
 ls lib/print.j10 lib/strings.j10 lib/arena.j10 lib/arena_check.j10 lib/heap.j10 \
    lib/heap_check.j10 lib/term.j10 >> "$OUT/regs.list"     # the libraries too
 enough regs-files $(wc -l < "$OUT/regs.list") "the programs jp10 regs is compared on"
+# make sanitize: JP10's own sources in the place of tests/gtk/gtkshow.j10, whose
+# 11,000 C functions make each copy take two minutes there.  jp10 regs runs on it once.
+regs_plain=
+case $JP10 in *sanitize*)
+    regs_plain=tests/gtk/gtkshow.j10
+    [ -n "$REGS_START" ] || REGS_START=$(($(date +%s) / 86400 % REGS_BIG + 1))
+    grep -vxF "$regs_plain" "$OUT/regs.list" > "$OUT/regs.most"
+    ls self/guard.j10 self/check.j10 >> "$OUT/regs.most"
+    mv "$OUT/regs.most" "$OUT/regs.list"
+    echo "      self/check.j10: every ${REGS_BIG}th statement from number $REGS_START on.  The same lines again: REGS_START=$REGS_START"
+esac
 # One regsagree for each file, and for a large one several, each with a share
 # of its lines: a line takes longer the longer its file is.  $JOBS run at
 # once, the largest first, each taking the next piece not yet taken (mkdir is
 # the lock).  Every piece must end, and every file have something compared.
 REGS_PIECE=60               # a file has one piece for every so many lines
+# jp10 regs on FILE once: it ends well, and says what the jp10-seed without sanitizers says
+regs_once() {               # FILE FOLDER
+    regs_within $regs_limit $JP10 regs "$1" > "$2/said" 2> "$2/err"
+    status=$?
+    ./jp10-seed regs "$1" > "$2/want" 2> /dev/null
+    if [ $status != 0 ] || ! grep -q '^at' "$2/said"; then
+        echo "$1: jp10 regs ends with $status (its memory limit is $regs_limit MB, and 137 means it got there): $(head -c 600 "$2/err")"
+    elif ! cmp "$2/said" "$2/want"; then
+        echo "$1: jp10 regs says something else than the normal build"
+    else
+        echo "once $1 $(grep -c '^at' "$2/said")"
+    fi
+    rm -rf "$2"/*
+}
 rm -rf "$OUT/regs"
 mkdir -p "$OUT/regs"
 xargs wc -l < "$OUT/regs.list" | grep -v ' total$' | sort -rn \
-    | awk -v lines=$REGS_PIECE '{ n = int(($1 + lines - 1) / lines); if (n < 1) n = 1
-          for (k = 1; k <= n; k++) print k, n, $2 }' > "$OUT/regs/pieces"
+    | awk -v lines=$REGS_PIECE -v every=$REGS_EVERY -v big="--every $REGS_BIG --start $REGS_START --alone 2000" -v plain="$regs_plain" '
+          BEGIN { if (plain != "") print "plain", 1, plain }
+          { n = int(($1 + lines - 1) / lines); if (n < 1) n = 1
+            how = "--every " every
+            if ($2 == "self/check.j10") { n = 64; how = big }   # (each piece reads all of it first)
+            for (k = 1; k <= n; k++) print k, n, $2, how }' > "$OUT/regs/pieces"
+# In make sanitize each piece has a memory limit of its own, for all it starts together,
+# and as many run at once as leave 6 GB free when each takes all of its limit.
+regs_heavy=$JOBS regs_light=0 regs_limit= regs_room=
+if [ -n "$regs_plain" ]; then
+    regs_room=$(($(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo) - 6144))
+    regs_heavy=$((regs_room / REGS_BIG_MB))
+    [ $regs_heavy -le $REGS_BIG_JOBS ] || regs_heavy=$REGS_BIG_JOBS
+    [ $regs_heavy -le "$JOBS" ] || regs_heavy=$JOBS
+    [ $regs_heavy -ge 0 ] || regs_heavy=0
+    [ $regs_heavy -ge 1 ] \
+        || bad "make sanitize: there is memory for one piece of self/check.j10" "$regs_room MB may be used, with 6144 kept free, and a piece may take $REGS_BIG_MB: it was not compared"
+    regs_light=$(((regs_room - regs_heavy * REGS_BIG_MB) / REGS_MB))
+    [ $regs_light -ge 0 ] || regs_light=0
+    [ $((regs_heavy + regs_light)) -le "$JOBS" ] || regs_light=$((JOBS - regs_heavy))
+    echo "      pieces at once: $regs_heavy of up to $REGS_BIG_MB MB each, and $regs_light of up to $REGS_MB MB; $regs_room MB may be used"
+fi
+# regs_within MB COMMAND...: the kernel ends all of it when it takes more (status 137)
+regs_within() {
+    regs_mb=$1; shift
+    if [ -z "$regs_plain" ]; then "$@"; else
+        systemd-run --user --scope -q --collect -p MemoryMax="${regs_mb}M" -p MemorySwapMax=0 -p OOMPolicy=kill "$@"
+    fi
+}
+if ! regs_said=$(regs_within 64 true 2>&1); then     # never without a limit
+    bad "make sanitize: each piece of this comparison has a memory limit of its own" "systemd-run --user --scope cannot make one here, so nothing was compared: $regs_said"
+    regs_heavy=0 regs_light=0
+fi
 j=1
-while [ $j -le "$JOBS" ]; do
+while [ $j -le $((regs_heavy + regs_light)) ]; do
     (
         i=0
-        while read -r k n f; do
+        while read -r k n f how; do
             i=$((i + 1))
+            regs_limit=$REGS_MB
+            case $f in "$regs_plain"|self/check.j10)
+                [ $j -le "$regs_heavy" ] || continue
+                regs_limit=$REGS_BIG_MB ;;
+            esac
             mkdir "$OUT/regs/$i" 2> /dev/null || continue
-            tests/tools/regsagree --every $REGS_EVERY --part "$k" "$n" "$JP10" "$OUT/regs/$i" "$f" \
+            began=$(date +%s)
+            if [ "$k" = plain ]; then
+                regs_once "$f" "$OUT/regs/$i" > "$OUT/regs/$i.out" 2>&1 < /dev/null
+                echo "$f $(($(date +%s) - began))" >> "$OUT/regs/seconds"
+                continue
+            fi
+            regs_within $regs_limit tests/tools/regsagree $how --part "$k" "$n" "$JP10" "$OUT/regs/$i" "$f" \
                 > "$OUT/regs/$i.out" 2>&1 < /dev/null
-            echo "ended $?" >> "$OUT/regs/$i.out"
+            status=$?
+            echo "ended $status" >> "$OUT/regs/$i.out"
+            [ $status != 137 ] || [ -z "$regs_plain" ] || echo "$f: piece $k of $n was ended at its memory limit of $regs_limit MB, or by someone" >> "$OUT/regs/$i.out"
+            echo "$f $(($(date +%s) - began))" >> "$OUT/regs/seconds"     # (to see what takes long)
             rm -rf "$OUT/regs/$i/copies"
         done < "$OUT/regs/pieces"
     ) &
@@ -3807,14 +3900,43 @@ cat "$OUT"/regs/*.out > "$OUT/regs.out"
 regs_counts=$(awk '/^compared / { c += $2; r += substr($3, 2); d += $NF }
                    END { printf "compared %d (%d where it has no value or the flags are not set), disagreed %d", c, r, d }' "$OUT/regs.out")
 regs_blind=$(awk '$1 == "file" { n[$2] += $3 } END { for (f in n) if (n[f] == 0) print f ": nothing was compared" }' "$OUT/regs.out")
-regs_pieces=$(wc -l < "$OUT/regs/pieces")
-regs_said=$(grep -v '^compared \|^file \|^ended 0$' "$OUT/regs.out")
-if [ -z "$regs_said" ] && [ -z "$regs_blind" ] && [ "${regs_counts##* }" = 0 ] && [ "$regs_pieces" -gt 0 ] \
+# every line of a file was read: none may be longer than the tool can take
+regs_short=$(xargs awk '{ n[FILENAME] = FNR } END { for (f in n) print "lines", f, n[f] }' < "$OUT/regs.list" \
+    | awk '$1 == "lines" { n[$2] = $3; next } $1 == "file" && $4 != n[$2] && !said[$2]++ {
+               print $2 ": " $4 + 0 " lines were read, and it has " n[$2] }' - "$OUT/regs.out")
+regs_pieces=$(grep -vc '^plain ' "$OUT/regs/pieces")
+regs_said=$(grep -v '^compared \|^file \|^ended 0$\|^once ' "$OUT/regs.out")
+regs_also=
+[ -z "$regs_plain" ] || regs_also=" (self/check.j10 on every ${REGS_BIG}th statement from number $REGS_START on; the same again: REGS_START=$REGS_START), and runs on $regs_plain"
+if [ "$(grep -c '^once ' "$OUT/regs.out")" = "$(grep -c '^plain ' "$OUT/regs/pieces")" ] && [ -z "$regs_short" ] \
+   && [ -z "$regs_said" ] && [ -z "$regs_blind" ] && [ "${regs_counts##* }" = 0 ] && [ "$regs_pieces" -gt 0 ] \
    && [ "$(grep -c '^compared ' "$OUT/regs.out")" = "$regs_pieces" ] \
    && [ "$(awk '$1 == "file" { print $2 }' "$OUT/regs.out" | sort -u | wc -l)" = "$(wc -l < "$OUT/regs.list")" ]; then
-    ok "jp10 regs agrees with the register check on $(q "every 20th line" "every line") of $(wc -l < "$OUT/regs.list") programs and libraries, in $regs_pieces pieces: $regs_counts"
+    ok "jp10 regs agrees with the register check on $(q "every 20th line" "every line") of $(wc -l < "$OUT/regs.list") programs and libraries$regs_also, in $regs_pieces pieces: $regs_counts"
 else
-    bad "jp10 regs agrees with the register check on every line" "$(printf '%s\n' "$regs_said" | head -20)" "$regs_blind" "$regs_counts"
+    bad "jp10 regs agrees with the register check on every line$regs_also" "$(printf '%s\n' "$regs_said" | head -20)" "$regs_blind" "$regs_short" "$regs_counts"
+fi
+# The tool itself: what stands behind 6,000 lines, one of them of 5,000 characters, is
+# compared too; and the three starts of every third statement are all of them, each once.
+mkdir -p "$OUT/regslong"
+awk 'BEGIN { print "program long"; print "# " sprintf("%5000s", "") "end"
+             for (i = 0; i < 6000; i++) print "# nothing to compare"
+             print "\nfunctions\n    start()\n\ncode\nfunction start {\n    regs  rbx sum : i64\n\n    mov 1, sum"
+             for (i = 0; i < 9; i++) print "    add " i + 2 ", sum"
+             print "    call exit(0)\n}" }' > "$OUT/regslong/long.j10"
+regs_of() { tests/tools/regsagree "$@" "$JP10" "$OUT/regslong/work" "$OUT/regslong/long.j10" 2>&1; }
+regs_all=$(regs_of --alone 1000000)
+regs_sum=0
+for k in 1 2 3; do
+    regs_third=$(regs_of --every 3 --start $k --alone 1000000 | awk '$1 == "file" { print $3 }')
+    regs_sum=$((regs_sum + ${regs_third:-0}))
+done
+regs_want=$(awk 'END { print NR }' "$OUT/regslong/long.j10")
+if printf '%s\n' "$regs_all" | grep -q "^file .* $regs_sum $regs_want\$" && [ $regs_sum -ge 20 ] \
+   && printf '%s\n' "$regs_all" | grep -q 'disagreed 0$'; then
+    ok "the comparison reaches the end of a file of $regs_want lines, and three starts together are all of it"
+else
+    bad "the comparison reaches the end of a file of $regs_want lines, and three starts together are all of it" "the starts: $regs_sum" "$regs_all"
 fi
 
 # 1,000 random functions: what every path brings to each line, worked

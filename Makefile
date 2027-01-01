@@ -184,10 +184,13 @@ install: $(SOURCES) src/jp10.h src/learn.h $(SELF)
 # sanitizers, and every test run with it.  Leak reports are turned off:
 # jp10 runs once and exits, so it never frees its memory on purpose.  Every section
 # runs, also after failures and after programs that were stopped (JP10_GO_ON=1).
+# (-static-libubsan: gcc's shared one writes to standard error whatever log_path says, and
+# run_tests.sh wants each report in a file.  What is checked is the same.)
 jp10-sanitize: $(SOURCES) src/jp10.h .jp10-folder
-	$(CC) $(CFLAGS) -O0 -fsanitize=address,undefined -fno-sanitize-recover=all \
+	$(CC) $(CFLAGS) -O0 -fsanitize=address,undefined -fno-sanitize-recover=all -static-libubsan \
 	    -DJP10_SYSCALLS='"$(SYSCALLS)"' -o $@ $(SOURCES)
 
-# (jp10-seed: what the broken copies of section 12 may cost is measured against it)
-sanitize: jp10-sanitize jp10-seed $(TOOLS)
+# (jp10-seed: what the broken copies of section 12 may cost is measured against it;
+# and self/where.j10: section 19 reads self/ there)
+sanitize: jp10-sanitize jp10-seed self/where.j10 $(TOOLS)
 	ASAN_OPTIONS=detect_leaks=0 JP10_GO_ON=1 JP10=./jp10-sanitize JP10_SEED=./jp10-sanitize sh tests/run_tests.sh
