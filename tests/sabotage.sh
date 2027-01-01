@@ -72,6 +72,7 @@ LIST
     echo "13 sanitize no-folder"    # make sanitize, where no folder is made for the scripts that set the limit
     echo "19 sanitize cut-short"    # make sanitize, where the lines of self/check.j10 after the 5,000th are not read
     echo "19 sanitize memory-error"  # or a copy of self/guard.j10 has a memory error, which looks like accepted
+    echo "19 late-lines unseen"      # the answers for the lines after the 5,000th are not looked up
     echo "36 later-report unseen"       # or there are reports in section 2, and in section 36 after it
     echo "19 sanitize one-line-less"    # or jp10 regs says a line less of tests/gtk/gtkshow.j10
     echo "13 seed one-less"         # or one is not run, and nothing is said
@@ -160,6 +161,11 @@ one_case() {    # N SECTION WHAT HOW
             sed -i 's/while (getline(/while (nlines < 5000 \&\& getline(/; s/if (ferror(f) || !feof(f))/if (ferror(f))/' tests/tools/regsagree.c
             [ "$(grep -c 'nlines < 5000 && getline(\|if (ferror(f)) {' tests/tools/regsagree.c)" = 2 ] \
                 && gcc -std=c99 -O1 -o tests/tools/regsagree tests/tools/regsagree.c || unmade="tests/tools/regsagree.c does not read lines as it did" ;;
+        "late-lines unseen")
+            jp10=./jp10-seed by="the comparison reaches the end of a file"
+            sed -i 's/line <= nlines && where\[line\]/line <= 5000 \&\& where[line]/' tests/tools/regsagree.c
+            grep -q 'line <= 5000 && where' tests/tools/regsagree.c \
+                && gcc -std=c99 -O1 -o tests/tools/regsagree tests/tools/regsagree.c || unmade="tests/tools/regsagree.c does not find the lines as it did" ;;
         "sanitize memory-error")
             printf '#!/bin/sh\n# %s/lib/syscalls.j10\n[ "$1 $2 $3" != "regs --probes self/guard.j10" ] || { log=${ASAN_OPTIONS##*log_path=}; echo "1: ERROR: AddressSanitizer: put in" > "${log%%%%:*}.$$"; }\nexec %s/jp10-seed "$@"\n' "$d" "$d" > jp10-sanitize
             chmod +x jp10-sanitize

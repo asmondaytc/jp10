@@ -3938,6 +3938,23 @@ if printf '%s\n' "$regs_all" | grep -q "^file .* $regs_sum $regs_want\$" && [ $r
 else
     bad "the comparison reaches the end of a file of $regs_want lines, and three starts together are all of it" "the starts: $regs_sum" "$regs_all"
 fi
+# And a wrong answer late in that file is noticed: a jp10 that says at its last
+# statement that sum is destroyed, where the check says it is good.
+cat > "$OUT/regslong/wrong-jp10" <<EOF
+#!/bin/sh
+[ "\$1 \$2" != "regs --probes" ] || exec $JP10 "\$@"
+$JP10 "\$@" | awk '{ line[NR] = \$0 } /^reg\t.*\tgood\t/ { last = NR }
+    END { sub(/\tgood\t/, "\tdestroyed\t", line[last]); for (i = 1; i <= NR; i++) print line[i] }'
+EOF
+chmod +x "$OUT/regslong/wrong-jp10"
+regs_wrong=$(tests/tools/regsagree --alone 1000000 "$OUT/regslong/wrong-jp10" "$OUT/regslong/work" "$OUT/regslong/long.j10" 2>&1)
+regs_last=$(grep -n 'call exit(0)' "$OUT/regslong/long.j10" | cut -d: -f1)
+if printf '%s\n' "$regs_wrong" | grep -q "^$OUT/regslong/long.j10:$regs_last: jp10 regs says .* but the check accepts" \
+   && printf '%s\n' "$regs_wrong" | grep -q 'disagreed 1$'; then
+    ok "one wrong answer, in line $regs_last of that file, is reported"
+else
+    bad "one wrong answer, in line $regs_last of that file, is reported" "$regs_wrong"
+fi
 
 # 1,000 random functions: what every path brings to each line, worked
 # out by tests/tools/pathcheck its own way.

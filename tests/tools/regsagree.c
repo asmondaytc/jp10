@@ -326,10 +326,34 @@ static void probe(char *text, size_t size, const char *name, const char *type)
         snprintf(text, size, "cmp 0, %s", name);
 }
 
+/* Where each line's "at" line begins in OUT, the answer for every line, found
+ * in one pass: looking for each line from the beginning took two minutes for
+ * a file of 44,000 lines.  NULL for a line it says nothing about. */
+static const char **at_lines(const char *out)
+{
+    const char **where = calloc((size_t)nlines + 2, sizeof *where), *p = out;
+
+    if (where == NULL)
+        exit(2);
+    while (p != NULL && *p != '\0') {
+        if (strncmp(p, "at\t", 3) == 0) {
+            long line = strtol(p + 3, NULL, 10);
+
+            if (line >= 1 && line <= nlines && where[line] == NULL)
+                where[line] = p;
+        }
+        p = strchr(p, '\n');
+        if (p != NULL)
+            p++;
+    }
+    return where;
+}
+
 static void one_file(const char *file)
 {
     long before = compared;
     char *whole, *out = NULL, *buf = NULL;
+    const char **where;
     size_t room = 0;
     int nstmt = 0;
 
@@ -370,12 +394,13 @@ static void one_file(const char *file)
         }
     }
 
+    where = at_lines(whole);
     for (line = 1; line <= nlines; line++) {
         char *p, *save, *blk;
         int at, found, fline;
         char func[256];
 
-        blk = block_of(whole, line);
+        blk = where[line] != NULL ? block_of(where[line], line) : NULL;
         if (is_alone(line) && in_part(line)) {
             /* asked on its own, as the editor does: the same answer */
             char cmd[2048], *one, *b1;
@@ -480,6 +505,7 @@ static void one_file(const char *file)
     }
     run_probes(file);
     free(out);
+    free(where);
     free(whole);
     /* a file with statements but nothing compared means the test went
      * blind, as it once did when jp10 regs added lines before "at" */
