@@ -2573,7 +2573,7 @@ if [ "${1:-}" = one ]; then
     prog=$(program_of "$test")
     tr=$here/$prog
     case $test in first:*) tr=$top/whole/check ;; esac
-    if [ "${test#first:}" = "$test" ] && ! ./jp10-seed build "$here/$prog.j10" > "$here/built" 2>&1; then
+    if [ "${test#first:}" = "$test" ] && ! sh self/part.sh build ./jp10-seed build "$here/$prog.j10" > "$here/built" 2>&1; then
         # In one piece: other jobs write to the same file.
         printf '%s\n' "NOT TESTED  $test, $func: $old: the copy does not build
 $(sed 's/^/    /' "$here/built" | head -n 4)"
@@ -2645,12 +2645,13 @@ else
 fi
 
 jobs=$(sh self/jobs.sh) || exit 2
-make -s jp10-seed self/where.j10 tests/tools/noreap tests/tools/stopat tests/tools/ptyrun tests/tools/nochld tests/tools/hashagree || exit 2
+sh self/part.sh build make -s jp10-seed self/where.j10 tests/tools/noreap tests/tools/stopat tests/tools/ptyrun tests/tools/nochld tests/tools/hashagree || exit 2
 cp self/*.j10 "$top/whole/"
-./jp10-seed build "$top/whole/check.j10" || exit 2
+sh self/part.sh build ./jp10-seed build "$top/whole/check.j10" || exit 2
 if grep -qxE 'learnread|learn' "$top/tests"; then
-    sh self/learntest.sh build && ./jp10-seed build "$top/whole/learnshow.j10" \
-        && ./jp10-seed build "$top/whole/learnwork.j10" || exit 2
+    sh self/part.sh build sh self/learntest.sh build \
+        && sh self/part.sh build ./jp10-seed build "$top/whole/learnshow.j10" \
+        && sh self/part.sh build ./jp10-seed build "$top/whole/learnwork.j10" || exit 2
 fi
 # with_nothing_broken WHY FOLDER: says so, with what the test said from its first FAIL, and keeps all of it
 with_nothing_broken() {

@@ -10,8 +10,8 @@
 # its processor time when its row does not say 152; and a row that says 152 is missed
 # when its copy ends in another way.  Then two that show which check failed, and a test
 # that fails, is stopped or gives no result with nothing broken.  Then three more that are not built, though check.j10
-# is.  Last,
-# the number of jobs of self/jobs.sh.
+# is.  Then the number of jobs of self/jobs.sh.  Last, the limit on the time of a part
+# (self/part.sh), on one that never ends.
 
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
@@ -224,4 +224,56 @@ for row in '0 1' '2097151 1' '4194304 2' '6291455 2' '8388608 4' '30000000 4' 'x
         fail=1
     fi
 done
+# A part of the gate that never ends is stopped, with what it started in a session of its own,
+# and fails.  The same part of another run, at the same time, goes on; and it ends, with all it
+# started, when its self/part.sh gets TERM.  (Each has an outer limit too, of timeout: without
+# the limit of self/part.sh these checks fail, and do not hang.)
+hung=$work/hung
+mkdir "$hung"
+case $hung in /*) at=$hung ;; *) at=./$hung ;; esac
+for one in this other build; do
+    mkdir "$hung/$one"
+    cat > "$hung/$one/hang.sh" << 'END'
+#!/bin/sh
+setsid sleep 300 &
+echo $! > "${0%/*}/left"
+echo begun
+while :; do sleep 0.1; done
+END
+done
+runs() { case $(ps -o stat= -p "$(cat "$hung/$1/left")" 2> /dev/null) in ''|Z*) echo gone ;; *) echo runs ;; esac; }
+JP10_PART_LIMIT=40 timeout -k 5 60 sh self/part.sh "$hung/other" "$at/other/hang.sh" 0 1 &
+other=$!
+k=0
+until [ -s "$hung/other/left" ] || [ $k -ge 1000 ]; do k=$((k + 1)); sleep 0.01; done
+JP10_PART_LIMIT=2 timeout -k 5 30 sh self/part.sh "$hung/this" "$at/this/hang.sh" 0 1 > "$hung/said" 2>&1
+log=$hung/this/hang.sh.0.log
+got="$? $(cat "$hung/this/hang.sh.0.status") $(grep -c '^begun$' "$log") $(grep -c '^FAIL .*/hang.sh, part 0 of 1, did not end in 2 seconds, and was stopped$' "$log") $(runs this)"
+if [ "$got" != "0 124 1 1 gone" ]; then
+    echo "FAIL self/part.sh stops a part that never ends: $got"
+    cat "$hung/said" "$log"
+    fail=1
+fi
+got=$(runs other)
+kill -TERM $other
+wait $other
+got="$got $? $(runs other)"
+if [ "$got" != "runs 143 gone" ]; then
+    echo "FAIL the same part of another run goes on, and ends when it is told to: $got"
+    fail=1
+fi
+JP10_PART_LIMIT=2 timeout -k 5 30 sh self/part.sh build sh "$at/build/hang.sh" > "$hung/said" 2>&1
+got="$? $(grep -c '^FAIL sh .*/hang.sh did not end in 2 seconds, and was stopped$' "$hung/said") $(runs build)"
+timeout -k 5 30 sh self/part.sh build sh -c "exit 3"
+got="$got $?"
+if [ "$got" != "124 1 gone 3" ]; then
+    echo "FAIL self/part.sh stops a build that never ends: $got"
+    cat "$hung/said"
+    fail=1
+fi
+got="$(grep -c '^xargs .* sh self/part\.sh "$parts" <' self/test.sh) $(grep -cE '^ *(make|\./jp10-seed|sh self/learntest\.sh) ' self/test.sh)"
+if [ "$got" != "1 0" ]; then
+    echo "FAIL self/test.sh starts a part or a build without self/part.sh: $got"
+    fail=1
+fi
 exit "$fail"

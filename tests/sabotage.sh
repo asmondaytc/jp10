@@ -73,6 +73,10 @@ LIST
     echo "13 seed one-less"         # or one is not run, and nothing is said
     echo "13 broken-copy fewer"     # one broken copy of the translator less, of all there are
     echo "12 broken-copies fewer"   # and one less than checks.count has, where they are tried
+    # Each of these goes on for 5 minutes, so that only a limit in the script finds it: one that
+    # is reached well before (QUIET_TURNS, UPGRADE_ROUNDS)
+    echo "32 jpterm/term.sh never-quiet"    # jpterm never stops drawing
+    echo "37 upgrade never-done"            # jp10 upgrade always says that it changed something
     echo "12 copy missing"          # a file every broken copy's checks read
     for n in 1 21 22; do
         echo "$n junk-build fails"  # the program of the build before is there
@@ -153,6 +157,36 @@ one_case() {    # N SECTION WHAT HOW
         *" only-starts")
             by="starts a program with CHLD ignored"
             rm -f "tests/$3"; printf '#!/bin/sh\nexec "$@"\n' > "tests/$3"; chmod +x "tests/$3" ;;
+        *" never-quiet")        # what it looks at is new each time, and after 5 minutes right again
+            looks=lines by="it stops drawing when nothing comes"
+            cat > never <<END
+$looks() {
+    [ -f "\$W/began" ] || date +%s > "\$W/began"
+    if [ \$((\$(date +%s) - \$(cat "\$W/began"))) -lt 300 ]; then date +%s%N; else really_$looks; fi
+}
+END
+            sed -i -e "s/^$looks() {/really_$looks() {/" -e "/^really_$looks() {.*}\$/r never" "tests/$3"
+            [ "$(grep -c "^$looks() {\$" "tests/$3")" = 1 ] && [ "$(grep -c "^really_$looks() {" "tests/$3")" = 1 ] \
+                || unmade="tests/$3 has not one line with $looks() { ... }"
+            # (each waits until the limit, so one broken copy is enough; section 32 has 35 checks less then)
+            ls tests/jpterm/term-broken/*.mut | grep -v /talk_arrows | xargs rm -f
+            sed -i "s/^32 .*/32 112 112/" tests/checks.count
+            [ -f tests/jpterm/term-broken/talk_arrows.mut ] || unmade="there is no broken copy talk_arrows" ;;
+        *" never-done")         # in the part project alone, and after 5 minutes right again
+            by="jp10 upgrade still changes something"
+            cat > jp10-again <<END
+#!/bin/sh
+# $d/lib/syscalls.j10
+"$d/jp10" "\$@"
+status=\$?
+case "\$1 \$PWD" in "upgrade "*/ask/project/w)
+    [ -f "$d/began" ] || date +%s > "$d/began"
+    [ \$((\$(date +%s) - \$(cat "$d/began"))) -ge 300 ] || echo "changed again" ;;
+esac
+exit \$status
+END
+            chmod +x jp10-again
+            jp10=./jp10-again ;;
         *" fails")  rm -f "tests/$3"; printf '#!/bin/sh\necho poisoned >&2\nexit 1\n' > "tests/$3"; chmod +x "tests/$3" ;;
         *" silent") rm -f "tests/$3"; printf '#!/bin/sh\nexit 0\n' > "tests/$3"; chmod +x "tests/$3" ;;
     esac
@@ -163,6 +197,7 @@ one_case() {    # N SECTION WHAT HOW
     fi
     JP10=$jp10 JP10_QUICK=1 JP10_JOBS=1 JP10_SECTIONS=$sections sh tests/run_tests.sh > log 2>&1
     status=$?
+    [ "$4" != never-done ] || [ -f began ] || unmade="the part project did not ask for jp10 upgrade"
     n=$(grep -ac '^FAIL  ' log)
     if [ -n "$unmade" ]; then
         echo "NOT NOTICED  section $2, $3 $4: the fault was not made: $unmade"

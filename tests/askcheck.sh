@@ -1859,6 +1859,7 @@ old() {
 # The words of a file, without what upgrade writes and what it cannot
 same_words() { old "$1" | sed 's/  *#.*//; s/  *$//'; }
 changed=0
+UPGRADE_ROUNDS=20       # (they take far less than the 5 minutes of "never-done" in tests/sabotage.sh)
 while read -r folder also; do
     rm -rf w
     mkdir w
@@ -1887,8 +1888,14 @@ while read -r folder also; do
     fi
     # libraries first, until none is changed
     more=1
+    rounds=0
     while [ $more = 1 ]; do
         more=0
+        rounds=$((rounds + 1))
+        if [ $rounds -gt $UPGRADE_ROUNDS ]; then
+            echo "$folder: jp10 upgrade still changes something after $UPGRADE_ROUNDS rounds"
+            exit 1
+        fi
         for name in $(cd w && grep -l '^library ' *.j10) $(cd w && grep -l '^program ' *.j10); do
             (cd w && "$jp10" upgrade "$name") > out 2> err
             if [ $? != 0 ]; then

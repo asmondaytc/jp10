@@ -236,9 +236,19 @@ exec 9<> "$W/pipe"
 DISPLAY=$real
 await window
 lines() { wc -l < "$W/log"; }
+QUIET_TURNS=100     # (well below the 5 minutes of "never-quiet" in tests/sabotage.sh)
 quiet() {       # until nothing more goes out for a while
     was=-1
-    while [ "$was" != "$(lines)" ]; do was=$(lines); sleep 0.3; done
+    turns=0
+    while [ "$was" != "$(lines)" ]; do
+        turns=$((turns + 1))
+        if [ $turns -gt $QUIET_TURNS ]; then
+            fail "it stops drawing when nothing comes" "it still draws after $QUIET_TURNS looks, 0.3 seconds apart"
+            exit 0
+        fi
+        was=$(lines)
+        sleep 0.3
+    done
 }
 # the rows drawn since line N of the log, and their bytes
 rows() { tail -n +$(($1 + 1)) "$W/log" | awk '$1 == 70 || $1 == 72 { for (y = int($3 / 18); y * 18 < $3 + $5; y++) r[y] = 1; n += $6 }

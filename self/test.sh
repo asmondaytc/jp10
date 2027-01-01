@@ -18,6 +18,9 @@
 # any number of jobs, and their counts are added up, so the totals are those of one run after
 # another.  The times of the readers and the parsers are only a rough guide:
 # other parts run too.
+#
+# No part may take longer than 1,200 seconds, and no build longer than 120, or than
+# JP10_PART_LIMIT (self/part.sh): one that hangs is stopped, and the gate fails.
 
 cd "$(dirname "$0")/.." || exit 2
 
@@ -37,19 +40,19 @@ LPARTS=4
 
 # Once, here: the parts read self/check while others run.
 echo "building the JP10 checker"
-make -s jp10-seed self/where.j10 || exit 2
+sh self/part.sh build make -s jp10-seed self/where.j10 || exit 2
 if [ -n "${JP10_BUILD_CHECK:-}" ]; then
     echo "jp10 build --check"
-    ./jp10-seed build --check self/check.j10 || exit 2
+    sh self/part.sh build ./jp10-seed build --check self/check.j10 || exit 2
 else
-    ./jp10-seed build self/check.j10 || exit 2
+    sh self/part.sh build ./jp10-seed build self/check.j10 || exit 2
 fi
 # (the parts of jp10 learn have two programs of their own, and two in C)
-sh self/learntest.sh build || exit 2
+sh self/part.sh build sh self/learntest.sh build || exit 2
 export JP10_BUILT=1
 # And what the parts need of the tests' own tools.  Each builds what it needs, for when it
 # runs alone; but many at once would make one file together, and start it half written.
-make -s tests/tools/noreap tests/tools/stopat tests/tools/ptyrun tests/tools/nochld tests/tools/hashagree || exit 2
+sh self/part.sh build make -s tests/tools/noreap tests/tools/stopat tests/tools/ptyrun tests/tools/nochld tests/tools/hashagree || exit 2
 
 parts=$(mktemp -d)
 trap 'rm -rf "$parts"' EXIT
@@ -127,10 +130,8 @@ export parts
     done
 } > "$parts/work"
 
-xargs -L 1 -P "$JOBS" sh -c '
-    JP10_PART="$1 $2" sh "self/$0.sh" > "$parts/$0.$1.log" 2>&1
-    echo $? > "$parts/$0.$1.status"
-' < "$parts/work"
+# (each with a limit on its time)
+xargs -L 1 -P "$JOBS" sh self/part.sh "$parts" < "$parts/work"
 
 # The parts of one script as one report.  A count is added up.  Anything else,
 # such as a file that fails, is printed as it is.
