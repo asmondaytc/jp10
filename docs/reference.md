@@ -1,6 +1,6 @@
 # JP10 reference
 
-This covers JP10 for x86-64 Linux. The newest release is 2.0.2; `main` is on the way to 2.1, and its `jp10 --version` prints `JP10 2.1-dev`. This page describes `main`, and says where 2.0.2 differs. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
+This covers JP10 2.1 for x86-64 Linux, and says where 2.0.2 differs. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
 
 **Code you have written keeps building, and keeps doing the same.** `jp10 --version` says which version you have. A change that affects existing code is rare, and then:
 
@@ -1094,7 +1094,7 @@ Lines you write by hand go in a second library that uses the generated one, so r
 | [`jp10 learn FILE.c`](#jp10-learn) | Shows C as gcc compiled it, in JP10 |
 | [`jp10 instructions`](#jp10-instructions) | Prints the words of JP10, for programs to read |
 | [`jp10 regs`, `names` and `where`](#jp10-regs-names-and-where) | Answer an editor's questions |
-| `jp10 --version` | Prints the version: `JP10 2.0.2` in the newest release, `JP10 2.1-dev` in a build of `main` |
+| `jp10 --version` | Prints the version, such as `JP10 2.1` |
 
 **Status.** A command ends with 0 when it did its work, also when it gave warnings or notes. It ends with 1 when there is a mistake in the file, or a file cannot be read or written, and with 2 when the command itself is written wrongly. `jp10` then prints the list of commands. Where a command does otherwise, its entry says so.
 

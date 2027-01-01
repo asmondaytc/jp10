@@ -3342,10 +3342,10 @@ fi
 
 for each in jp10 jp10-seed; do
     [ $each = jp10 ] && said=$($JP10 --version 2>&1) || said=$($JP10_SEED --version 2>&1)
-    if [ "$said" = "JP10 2.1-dev" ]; then
-        ok "$each --version prints JP10 2.1-dev"
+    if [ "$said" = "JP10 2.1" ]; then
+        ok "$each --version prints JP10 2.1"
     else
-        bad "$each --version prints JP10 2.1-dev" "$said"
+        bad "$each --version prints JP10 2.1" "$said"
     fi
 done
 # lib/ says which JP10 it belongs to (docs/papers/lib-beside.md), before the first

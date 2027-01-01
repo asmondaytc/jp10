@@ -3,12 +3,11 @@
 JP10 is a structured assembly language for x86-64 Linux. You write real
 instructions, with names for registers, declared functions, and blocks
 instead of labels; `jp10` checks what you wrote and turns it into GNU
-assembly, line for line, with nothing hidden. The newest release is
-2.0.2: code you have written keeps building and keeps doing
-the same. The rare change that affects it is in the release notes, and
-`jp10 upgrade` finds each place: see the
-[reference](docs/reference.md#24-commands). 2.0 makes one: system calls are
-written with `ask`.
+assembly, line for line, with nothing hidden. It is at version 2.1:
+code you have written keeps building and keeps doing the same. The rare
+change that affects it is in the release notes, and `jp10 upgrade` finds
+each place: see the [reference](docs/reference.md#24-commands). 2.0 made one:
+system calls are written with `ask`.
 
 JP10 should be judged by how well it serves the programmer working close to
 the machine, not by how successfully it imitates the conveniences of a
@@ -17,9 +16,6 @@ high-level language. (from an outside review, Dec 2026)
 JP10 is checked assembly, not a memory-safe language. What `jp10` does not
 catch is in [PLAN.md](PLAN.md#2-decisions), chapter 2, under "Known weak
 areas".
-
-This page describes `main`, on the way to 2.1 (`jp10 --version` prints
-`JP10 2.1-dev`), and says where 2.0.2 differs.
 
 Since 2.0 `jp10` is written in JP10 itself: `self/check.j10`. It uses no C.
 
@@ -52,6 +48,21 @@ count.j10:14: error: number is in rcx, which print_end on line 13 destroys
     Put it in a register print_end keeps, such as rbx, or preserve it first.
 ```
 
+## New in 2.1
+
+- **`jp10 learn FILE.c`** shows C as gcc compiled it, in JP10. Before, only
+  `jp10-seed` had it. [docs/learn.md](docs/learn.md)
+- **`jp10` finds its libraries beside itself,** so the program from a release
+  works in any folder.
+- **`--check` tests an index in the argument of a call too,** as in
+  `call print(list[i])`.
+- Messages say more: which line leaves a value empty, and what borrows `r11`.
+- `jpterm` rarely shows a half drawn picture, and every clear red stays red
+  with `--palette green` or `amber`.
+- Many repairs, listed in PLAN.md under "Notes for version 2.1".
+
+What 2.0.2 builds, 2.1 builds.
+
 ## New in 2.0
 
 - **`jp10` is written in JP10.** The translator in C comes with it as
@@ -67,7 +78,7 @@ count.j10:14: error: number is in rcx, which print_end on line 13 destroys
 - In the language: `else if`, a call on one side of a test, `trap`, and
   starting values for structs.
 - New libraries: `wide` and `bitops`.
-- **`jp10 learn` is not in 2.0:** there it is `jp10-seed learn`. From 2.1 on
+- **`jp10 learn` is not in 2.0:** there it is `jp10-seed learn`. Since 2.1
   `jp10` has it.
 - `asm` blocks are deprecated, and a later release removes them.
 
@@ -186,7 +197,7 @@ found. The notes are in PLAN.md under "Notes for version 1.1.1".
   names both versions, and the rest still runs.
 
 The tags `v1.0`, `v1.0.1`, `v1.1`, `v1.1.1`, `v1.2`, `v1.3`, `v1.4`,
-`v2.0`, `v2.0.1` and `v2.0.2` are the releases.
+`v2.0`, `v2.0.1`, `v2.0.2` and `v2.1` are the releases.
 
 JP10 is free software under the MIT license: see [LICENSE](LICENSE).
 

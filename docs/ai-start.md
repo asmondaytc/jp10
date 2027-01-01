@@ -1,6 +1,6 @@
 # JP10 for AI agents: start here
 
-*For JP10 2.0.2 and for `main` (2.1-dev).*
+*For JP10 2.1.*
 
 JP10 looks like C and is assembly: every register is named, and nothing is hidden. Below is what goes wrong when it is written from habit. `make test` builds every example: a right one runs, and a wrong one fails as it says here.
 

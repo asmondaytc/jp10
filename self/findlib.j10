@@ -26,7 +26,7 @@ buffers # Where it is looked for, in this order.  Without an answer from Linux
         places : *u8[3]
         answer : u8[PATH_ROOM]         # what Linux says of this program
 
-text    public version = "2.1-dev"     # here and nowhere else; -dev until it is released
+text    public version = "2.1"         # here and nowhere else
         this_program = "/proc/self/exe"
         # (no / before these: self/first.sh finds the folder built in by its own)
         beside    = "lib/"

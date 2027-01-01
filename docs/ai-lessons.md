@@ -1,6 +1,6 @@
 # JP10 for AI agents: lessons from long sessions
 
-*For JP10 2.0.2 and for `main` (2.1-dev).*
+*For JP10 2.1.*
 
 Read [ai-start.md](ai-start.md) first: this page holds what it and the [reference](reference.md) do not say. Each lesson cost time while a terminal, an editor and several libraries were written in JP10. `make test` builds every example here: a right one runs, and a wrong one gives the message quoted with it.
 

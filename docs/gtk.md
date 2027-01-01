@@ -1,6 +1,6 @@
 # GTK: windows, buttons and text
 
-*For JP10 2.0.2 and for `main` (2.1-dev).*
+*For JP10 2.1.*
 
 GTK 3 is a C library for desktop programs: windows, buttons, text boxes, dialogs. JP10 comes with its description file, `lib/gtk3.j10`, so a program says `use gtk3` and calls it like any C library ([reference](reference.md), section 23). This chapter works through a small program, then shows what a real one does with the rest: the markdown editor mdedit, in `apps/mdedit`.
 

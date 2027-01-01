@@ -1,6 +1,6 @@
 # jpterm: a terminal, and a window with no C at all
 
-*For `main` (2.1-dev). The `jpterm` of 2.0.2 does not have "Whole pictures", and keeps only the two reds of the 16 basic colors.*
+*For JP10 2.1. The `jpterm` of 2.0.2 does not have "Whole pictures", and keeps only the two reds of the 16 basic colors.*
 
 `jpterm` is a terminal window written in JP10. It talks to the X server over its socket, with system calls only: no Xlib, no GTK, no C library. This page says how to use it, works through a small program with the same window library, and shows how the parts fit together. All of it is in `apps/jpterm`.
 
