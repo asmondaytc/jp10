@@ -82,6 +82,15 @@ Read [docs/ai-start.md](docs/ai-start.md) before you write or change any JP10 (`
 - Process and docs changes stay outside the list.
 - A fault that can't be reproduced after about 10 runs under the same load doesn't block a push: it goes on changeover.md as "seen once", and every round watches for it.
 
+## Provisional features (Ted, Dec 31)
+
+- The rule starts with 2.2: nothing on main today is provisional under it, and the seccomp filter will be the first.
+- A new feature starts provisional: marked so in the reference, the cheat sheet and the release notes.
+- Provisional features are outside the compatibility promise. They may change or be removed in any release while we learn how they should work, and jp10 upgrade need not follow them. Every change to one is still listed in the release notes.
+- jp10 notes says when a program uses a provisional feature, so nobody relies on one without knowing. jp10 build does not count these notes in its number.
+- A feature leaves provisional on Ted's word, when it's fully implemented: its paper done, proven in real use, and (for a leverage) working at the level it was meant for. From then on it follows the promise like everything else.
+- This covers language features and commands. Libraries keep their own rule, in docs/papers/library-map.md.
+
 ## Frozen applications (Ted, Dec 31)
 
 - A frozen application gets no changes: no features, cleanups, restyling or speedups.
