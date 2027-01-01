@@ -1,0 +1,2 @@
+tests/errors/check_regs_syscalls_name.j10:10: error: O_RDONLY is already declared, in lib/syscalls.j10 on line 57
+    A name in regs cannot hide a const, data or text name, or a function.  Choose another name.

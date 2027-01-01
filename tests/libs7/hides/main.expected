@@ -1,0 +1,2 @@
+tests/libs7/hides/main.j10:10: error: level is already declared, in tests/libs7/hides/box.j10 on line 3
+    A name in regs cannot hide a const, data or text name, or a function.  Choose another name.

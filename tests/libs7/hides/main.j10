@@ -1,0 +1,13 @@
+# A name in regs that a library has as a public name: the message names the library's file.
+program main
+use box
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 level : i64
+
+    call exit(0)
+}

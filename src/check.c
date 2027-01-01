@@ -540,18 +540,25 @@ static int type_align(const Type *t);
  * 1 GiB, so named variables stay below 2 GiB (chapter 3). */
 #define MAX_OBJECT (1LL << 30)
 
+static int find_global(Program *prog, const char *name, const char **file, const char **lib);
+
 /* A name that belongs to one function: a parameter, a named result or a
  * name in regs.  It may not hide a const, data or text name, or a
  * function, and it is not a word JP10 keeps. */
 static void check_local_name(Program *prog, const char *name, int line, const char *what)
 {
-    int first = global_line(prog, name);
+    const char *file = NULL, *lib;
+    int first = find_global(prog, name, &file, &lib);
 
     check_not_reserved(prog, name, line);
-    if (first != 0)
-        error_at(prog->src->path, line, "%s is already declared, on line %d\n"
-                 "A name in %s cannot hide a const, data or text name, or a function.  "
-                 "Choose another name.", name, first, what);
+    if (first == 0)
+        return;
+    /* (a name of lib/syscalls.j10 is no library's, but stands in another file too) */
+    error_at(prog->src->path, line, "%s is already declared, %son line %d\n"
+             "A name in %s cannot hide a const, data or text name, or a function.  "
+             "Choose another name.", name,
+             file == NULL || strcmp(file, prog->src->path) == 0
+                 ? "" : textf("in %s ", shown_path(file)), first, what);
 }
 
 /* A variable named in uses or changes must be a data variable. */

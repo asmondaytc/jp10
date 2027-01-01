@@ -1,0 +1,9 @@
+# The file is named for a library's name only, and not for one of lib/syscalls.j10.
+file check.c
+old
+             file == NULL || strcmp(file, prog->src->path) == 0
+                 ? "" : textf("in %s ", shown_path(file)), first, what);
+new
+             lib == NULL
+                 ? "" : textf("in %s ", shown_path(file)), first, what);
+end

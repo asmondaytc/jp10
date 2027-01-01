@@ -1,0 +1,9 @@
+# A name in regs that stands in a library too: the message has the library's line, and not its file.
+file check.c
+old
+             file == NULL || strcmp(file, prog->src->path) == 0
+                 ? "" : textf("in %s ", shown_path(file)), first, what);
+new
+             file != NULL
+                 ? "" : textf("in %s ", shown_path(file)), first, what);
+end
