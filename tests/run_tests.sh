@@ -7698,6 +7698,14 @@ jt_build() {        # DIR KIND [MUT]: jpterm, jpshow, and jpterm-heap, which cou
         jbuild $2 "$1/$p.j10" > "$1/build.out" 2>&1 || return
     done
     mv "$1/heap/jpterm" "$1/jpterm-heap"
+    # jpterm-clock, whose time only goes on when the program writes (term.sh, load)
+    case ${3##*/} in ""|load_*) ;; *) return ;; esac
+    mkdir -p "$1/clock"
+    cp "$1"/*.j10 "$1/clock/"
+    tests/tools/mutate $JT/clock_read.mut "$1/clock" 2> "$1/build.out" \
+        && tests/tools/mutate $JT/clock_draw.mut "$1/clock" 2> "$1/build.out" \
+        && jbuild $2 "$1/clock/jpterm.j10" > "$1/build.out" 2>&1 || return
+    mv "$1/clock/jpterm" "$1/jpterm-clock"
 }
 if [ -n "$jt_missing" ]; then
     skip "jpterm in a window, on an X display of its own (section 32)" \

@@ -1,0 +1,9 @@
+# Not a fault: jpterm-clock's pictures go by that clock.
+file jpterm.j10
+old
+                    mov clock_ms(), v
+                    mov v, now
+new
+                    mov said_at, v
+                    mov v, now
+end

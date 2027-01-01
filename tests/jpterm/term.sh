@@ -363,6 +363,30 @@ fi
 # ----------------------------------------------------------------------
 if [ "$PART" = load ]; then
 real=$DISPLAY
+# One that never pauses is shown all the same.  On a busy computer it does pause, when it
+# is not its turn, so this is jpterm-clock: its time goes on by 1 ms with each piece it
+# reads, and never while nothing comes.  A picture is due after about 20 to 36 pieces, and a
+# piece is 4,096 bytes at most.
+awk 'BEGIN { for (n = 0; n < 10000; n++) print "again and again" }' > "$W/again"
+fake log "$W/never.log" "$number"
+DISPLAY=":$fake"
+rm -f "$W/written"
+env --default-signal=HUP,TERM "$D/jpterm-clock" sh -c 'trap "exit 9" INT; n=0; while [ $n -lt 20 ]; do cat "$1"; n=$((n + 1)); done; : > "$2"; while :; do echo again and again; done' sh "$W/again" "$W/written" 2> "$W/err" &
+show=$!
+DISPLAY=$real
+await test -e "$W/written"
+pictures=$(awk '$1 == 72 && $3 == 0' "$W/never.log" | wc -l)
+await window
+xdotool windowfocus "$id"
+xdotool key ctrl+c
+ended 9
+pieces=$(($(wc -c < "$W/again") * 20 / 4096))
+if [ "$status" = 9 ] && [ -e "$W/written" ] && [ $pictures -ge 10 ]; then
+    pass "a program that never pauses is shown while it writes"
+else
+    fail "a program that never pauses is shown while it writes" "$pictures pictures, wanted 10 or more, of $pieces pieces or more; status $status" "$(cat "$W/err")"
+fi
+
 # One that writes without end: 60 pictures a second at most, and keys go through
 fake log "$W/log" "$number"
 DISPLAY=":$fake"

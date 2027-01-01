@@ -1,0 +1,10 @@
+# Not a fault: jpterm-clock's clock goes on by 1 ms each time it reads from the program.
+file jpterm.j10
+old
+            mov clock_ms(), v
+            mov v, said_at
+new
+            mov said_at, v
+            inc v
+            mov v, said_at
+end
