@@ -766,12 +766,12 @@ else
     bad "jp10 asm shows hello as expected" "$(diff tests/hello.asm.expected "$OUT/hello.asm")"
 fi
 if check_listing "$JP10_ABS"; then
-    ok "jp10 asm has every line of the .s file once, in its order under each source line, and twice the length takes about twice the time"
+    ok "jp10 asm has every line of the .s file once, in its order under each source line, and $listing_time"
 else
     bad "jp10 asm: the order of its lines, or its time" "$why"
 fi
 if check_listing "$JP10_SEED_ABS"; then
-    ok "jp10-seed asm has every line of the .s file once, in its order under each source line, and twice the length takes about twice the time"
+    ok "jp10-seed asm has every line of the .s file once, in its order under each source line, and $listing_time"
 else
     bad "jp10-seed asm: the order of its lines, or its time" "$why"
 fi
@@ -1268,11 +1268,27 @@ check_ask() {               # JP10
         why="$each: $(sh tests/askcheck.sh "$1" "$OUT/ask-check" $each 2>&1)" || return 1
     done
 }
+# time_limited SECONDS COMMAND...: runs it, and says in $slow what was wrong, its time or
+# its result.  The limit is the processor's time, and a soft one: it ends the
+# command with SIGXCPU (status 152), as nothing else does.
+time_limited() {
+    slow_limit=$1; shift
+    (ulimit -S -t "$slow_limit"; exec "$@") > /dev/null 2> "$OUT/time_limited.err"
+    slow=$?
+    case $slow in
+        0)   slow=; return 0 ;;
+        152) slow="took more than $slow_limit s of the processor" ;;
+        *)   slow="ended with status $slow: $(head -c 300 "$OUT/time_limited.err")" ;;
+    esac
+    return 1
+}
 # jp10 asm (section 2): the lines under a source line are in the order of the .s file
 # (tests/listorder.awk), and a file twice as long takes about twice as long.  Until
 # 2.0 all of the assembly was gone through for each source line.
 check_listing() {           # JP10
     p=$OUT/listing
+    listing_time="twice the length takes about twice the time"
+    case $1 in *sanitize*) listing_time="40000 statements take 5 s or less" ;; esac
     rm -rf "$p"
     mkdir -p "$p/bin"
     # an as that keeps the .s file
@@ -1290,6 +1306,7 @@ check_listing() {           # JP10
         done
     done
     [ $list_apart -ge 50 ] || { why="only $list_apart source lines have assembly in two places"; return 1; }
+    case $1 in *sanitize*) check_listing_sanitized "$1"; return ;; esac
     for n in 40000 80000; do
         awk -v n=$n 'BEGIN {
             print "program long\n"
@@ -1304,10 +1321,9 @@ check_listing() {           # JP10
         list_times=""
         for n in 40000 80000; do
             # (times has what the children of this one shell took, on its second line)
-            if ! ( (ulimit -t 10; exec "$1" asm "$p/long$n.j10") > /dev/null 2> "$p/err" && times > "$p/times"); then
-                why="jp10 asm with $n variables failed, or took more than 10 s of the processor"
-                return 1
-            fi
+            (time_limited 10 "$1" asm "$p/long$n.j10" && times > "$p/times"; echo "$slow" > "$p/slow")
+            slow=$(cat "$p/slow")
+            [ -z "$slow" ] || { why="jp10 asm with $n variables $slow"; return 1; }
             list_times="$list_times $(tail -1 "$p/times")"
         done
         why=$(echo "$list_times" | awk '
@@ -1316,6 +1332,30 @@ check_listing() {           # JP10
         [ -n "$why" ] || return 0
     done
     return 1
+}
+# The same under make sanitize, for that build only.  There the lists of variables, which
+# grow one entry at a time, are copied whole each time, and take longer than the fault
+# this is for (26 s and 38 s with 20,000).  So: 40,000 statements and hardly a variable.
+# In user time the sound build took 1.1 s, and a copy with the fault (listing_search) 20 s.
+check_listing_sanitized() { # JP10
+    awk 'BEGIN {
+        print "program long\n\nfunctions\n    start()"
+        for (f = 1; f <= 40; f++) print "    part" f "()\n        changes rax"
+        print "\ncode"
+        for (f = 1; f <= 40; f++) {
+            print "function part" f " {\n    regs  rax sum : i64\n\n    mov 0, sum"
+            for (i = 0; i < 1000; i++) print "    inc sum"
+            print "}\n"
+        }
+        print "function start { call exit(0) }"
+    }' > "$p/statements.j10"
+    (time_limited 60 "$1" asm "$p/statements.j10" && times > "$p/times"; echo "$slow" > "$p/slow")
+    slow=$(cat "$p/slow")
+    [ -z "$slow" ] || { why="jp10 asm with 40000 statements $slow"; return 1; }
+    why=$(tail -1 "$p/times" | awk '
+        { split($1, part, /[ms]/); used = part[1] * 60 + part[2]
+          if (used <= 0 || used > 5) print "jp10 asm with 40000 statements took " used " s of its own, and the limit is 5" }')
+    [ -z "$why" ]
 }
 # The words of every error, as C has them (section 23)
 check_words() {             # JP10
@@ -2012,10 +2052,13 @@ END
 
 # 18 loops in each other took minutes, as each doubled the time: now 0.03 s.  The
 # time is the processor's, so a busy computer does not matter.
+# The build of make sanitize has a limit of its own, 30 s: it took 0.4 s for these and 6.8 s for
+# the 1,000 below, and a copy with either fault more than 120 s.
 check_loops18() {
+    loops_limit=2
+    case $1 in *sanitize*) loops_limit=30 ;; esac
     for how in check asm "build --check"; do
-        (ulimit -t 2; $1 $how tests/loops18.j10) > /dev/null 2> "$OUT/deep/err" \
-            || { why="18 loops in each other: jp10 $how failed, or took more than 2 s of the processor"; return 1; }
+        time_limited $loops_limit $1 $how tests/loops18.j10 || { why="18 loops in each other: jp10 $how $slow"; return 1; }
     done
     [ "$(tests/loops18)" = 262144 ] || { why="18 loops in each other do not go round 262144 times"; return 1; }
     # The walk that reports does not settle a loop again: seconds if it did.
@@ -2027,8 +2070,7 @@ check_loops18() {
         print "    call exit(n)\n}"
     }' > "$OUT/deep/loops.j10"
     for how in check asm "build --check"; do
-        (ulimit -t 2; $1 $how "$OUT/deep/loops.j10") > /dev/null 2> "$OUT/deep/err" \
-            || { why="1000 loops in each other: jp10 $how failed, or took more than 2 s of the processor"; return 1; }
+        time_limited $loops_limit $1 $how "$OUT/deep/loops.j10" || { why="1000 loops in each other: jp10 $how $slow"; return 1; }
     done
     "$OUT/deep/loops"
     status=$?

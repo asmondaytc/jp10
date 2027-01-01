@@ -65,6 +65,7 @@ LIST
     echo "3 gdb silent"             # a gdb that prints nothing
     echo "6 one-check hangs"        # one jp10 that never ends, and then all
     echo "6 every-check hangs"
+    echo "6 eight-seconds used"     # jp10 takes 8 s for 18 loops: too much, but not for the build of make sanitize
     echo "6 four-checks go-on"      # four that never end, with JP10_GO_ON=1: the next section still runs
     echo "7 subshell hangs"         # one that never ends, in a subshell, whose failures are not counted
     echo "13 tools/nochld only-starts" # the program is started, but CHLD is not ignored
@@ -131,6 +132,10 @@ one_case() {    # N SECTION WHAT HOW
             chmod +x jp10-hangs
             jp10=./jp10-hangs
             export JP10_TIME_LIMIT=5 ;;
+        "eight-seconds used")   # (in this process itself, as the limit is for each one)
+            printf '#!/bin/sh\n# %s/lib/syscalls.j10\n[ "$1 $2" != "check tests/loops18.j10" ] || { i=0; while [ $i -lt 6500000 ]; do i=$((i + 1)); done; }\nexec %s/jp10 "$@"\n' "$d" "$d" > jp10-slow
+            chmod +x jp10-slow
+            jp10=./jp10-slow by="18 loops in each other: jp10 check took more than 2 s of the processor" ;;
         "four-checks go-on"|"subshell hangs")   # stopped after 20 s here: some checks of section 6 take over 5
             if [ "$3" = four-checks ]; then
                 sections="6 7" stops=4
