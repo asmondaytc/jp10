@@ -1254,6 +1254,10 @@ check_lists() {             # JP10 [SEEDS]
         || { why="a library's circle that the program reaches gets other warnings"; return 1; }
     [ "$($1 check "$OUT/lists/callback.j10" 2>&1 | sed -n 's/.*warning: \(.*\), but.*/\1/p' | tr '\n' '.')" = "idle is in the changes of back.idle is in the changes of again." ] \
         || { why="a callback in a circle: $($1 check "$OUT/lists/callback.j10" 2>&1 | head -1)"; return 1; }
+    # two circles: the advice names the functions of its own
+    awk -v circles=2 -v many=3 -f tests/lists/circles.awk > "$OUT/lists/two.j10"
+    got=$($1 check "$OUT/lists/two.j10" 2>&1 | sed -n 's/^ *Remove it from the lists of \(.*\) together, as they call each other\.$/\1/p' | uniq -c | tr -s ' \n' ' ')
+    [ "$got" = " 3 a1, a2 and a3 3 b1, b2 and b3 " ] || { why="two circles: the advice names$got"; return 1; }
 }
 
 # jp10 notes (2.0): tests/notescheck.sh, and more of it in section 36.

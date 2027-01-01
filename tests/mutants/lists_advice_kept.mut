@@ -1,0 +1,6 @@
+# The advice about one circle is given for the next one too.
+file check.c
+old
+        advice = NULL;
+new
+end

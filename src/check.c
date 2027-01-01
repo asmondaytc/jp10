@@ -6071,7 +6071,7 @@ static void solve_group(FuncDef *group)
  * advice, as one of the lists alone would then be refused.  "" when it is
  * only f.  WHICH: 0 a register, 1 a changed variable, 2 a used one, 3 a
  * system call. */
-static const char *all_lists(const FuncDef *f, int which, Reg r, const char *name)
+static const char *work_out_lists(const FuncDef *f, int which, Reg r, const char *name)
 {
     const char *text = " of ";
     const FuncDef *g;
@@ -6102,6 +6102,36 @@ static const char *all_lists(const FuncDef *f, int which, Reg r, const char *nam
     if (n > 4)
         text = textf("%s and %d more", text, n - 4);
     return textf("%s together, as they call each other", text);
+}
+
+/* It is the same for every function of the group, and a group may have thousands that list
+ * the same thing: each answer is worked out once, and kept until the next group is solved. */
+typedef struct Advice {
+    int which;
+    Reg r;
+    const char *name, *text;
+    struct Advice *next;
+} Advice;
+
+static Advice *advice;
+
+static const char *all_lists(const FuncDef *f, int which, Reg r, const char *name)
+{
+    Advice *a;
+
+    if (f->group->next == NULL)
+        return "";
+    for (a = advice; a != NULL; a = a->next)
+        if (a->which == which && (which == 0 ? a->r == r : strcmp(a->name, name) == 0))
+            return a->text;
+    a = xmalloc(sizeof *a);
+    a->which = which;
+    a->r = r;
+    a->name = name;
+    a->text = work_out_lists(f, which, r, name);
+    a->next = advice;
+    advice = a;
+    return a->text;
 }
 
 int uses_unneeded(const FuncDef *f, int i)
@@ -6215,6 +6245,7 @@ static void check_body(Program *prog, FuncDef *f)
         FuncDef *g;
 
         solve_group(f->group);
+        advice = NULL;
         for (g = f->group; g != NULL; g = g->next) {
             char **held = hold_warnings(NULL);
 
