@@ -404,10 +404,10 @@ int run_tool(const char *command, const char *tool, const char *cmd)
     return status;
 }
 
-/* The command is sh, and the tool is sh's child: when sh ends first the tool
- * becomes a child of this process (not of init, which in a container may
- * never collect it), so all of the group can be waited for.  One that does
- * not end within 2 seconds is killed. */
+/* The tool is this process's own child, as sh becomes it (exec).  What the tool
+ * started itself becomes a child of this process when the tool ends first (not
+ * of init, which in a container may never collect it), so all of the group can
+ * be waited for.  One that does not end within 2 seconds is killed. */
 void stop_running(void)
 {
     pid_t pid = (pid_t)running, got;
@@ -556,6 +556,9 @@ const char *own_folder(const char *command)
     folder_made = dir;
     atexit(remove_own_folder);
     catch_stops(remove_own_folder);
+    /* what gcc writes for itself goes there too, and so goes with the folder when gcc is stopped */
+    if (setenv("TMPDIR", dir, 1) != 0)
+        error_plain("out of memory\nClose other programs and try again.");
     hold_stop_signals(0);
     return dir;
 }

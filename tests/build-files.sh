@@ -244,7 +244,9 @@ fi
 cut() {
     what="$1 stopped by $3"; tool=$2; name=$3; number=$4
     shift 4
-    fake "$tool" "echo \$\$ > '$D/tool'" "ls '$D/tmp' > '$D/there'" "kill -$name \$(cat '$D/pid')" 'exec sleep 20'
+    own=:           # gcc has a file of its own in TMPDIR, which it may not get to remove
+    [ "$tool" != gcc ] || own=': > "$TMPDIR/ccStopped.s"'
+    fake "$tool" "echo \$\$ > '$D/tool'" "$own" "ls '$D/tmp' > '$D/there'" "kill -$name \$(cat '$D/pid')" 'exec sleep 20'
     rm -f "$D/tool" "$D/there" "$D/left"
     ls -A "$D/part" > "$D/part.before"
     "$NOREAP" "$D/left" $NOT_IGNORED sh -c 'ulimit -c 0; echo $$ > "$1"; shift; exec "$@"' sh "$D/pid" "$JP10" "$@" > "$D/said" 2>&1
@@ -255,7 +257,7 @@ cut() {
     else
         fail "$what leaves nothing behind" "status $status" "$why" "left: $left" "there while it ran: $(cat "$D/there" 2>&1)" "$(head -3 "$D/said")"
         kill "$(cat "$D/tool")" 2> /dev/null
-        rm -rf "$D"/tmp/jp10-*
+        rm -rf "$D"/tmp/jp10-* "$D"/tmp/ccStopped.s
     fi
 }
 mkdir "$D/part"

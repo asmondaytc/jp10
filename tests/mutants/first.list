@@ -46,5 +46,6 @@ restore_from_wrong_slot contracts
 str_copy_one_byte_too_many data
 texts_asm_not_seen libs
 texts_macro_not_seen libs
+tool_file_left files
 ucomisd_writes runs
 users_check_not_refused files

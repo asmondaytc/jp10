@@ -1,0 +1,7 @@
+# What gcc writes for itself goes to TMPDIR, and stays there when jp10 header is stopped.
+file common.c
+old
+    if (setenv("TMPDIR", dir, 1) != 0)
+new
+    if (0)
+end
