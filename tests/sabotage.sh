@@ -166,12 +166,12 @@ one_case() {    # N SECTION WHAT HOW
             jp10=./jp10-sanitize by="self/check.j10: 5000 lines were read"
             sed -i 's/while (getline(/while (nlines < 5000 \&\& getline(/; s/if (ferror(f) || !feof(f))/if (ferror(f))/' tests/tools/regsagree.c
             [ "$(grep -c 'nlines < 5000 && getline(\|if (ferror(f)) {' tests/tools/regsagree.c)" = 2 ] \
-                && gcc -std=c99 -O1 -o tests/tools/regsagree tests/tools/regsagree.c || unmade="tests/tools/regsagree.c does not read lines as it did" ;;
+                && rm -f tests/tools/regsagree && make -s tests/tools/regsagree > /dev/null 2>&1 || unmade="tests/tools/regsagree.c does not read lines as it did" ;;
         "late-lines unseen")
             jp10=./jp10-seed by="the comparison reaches the end of a file"
             sed -i 's/line <= nlines && where\[line\]/line <= 5000 \&\& where[line]/' tests/tools/regsagree.c
             grep -q 'line <= 5000 && where' tests/tools/regsagree.c \
-                && gcc -std=c99 -O1 -o tests/tools/regsagree tests/tools/regsagree.c || unmade="tests/tools/regsagree.c does not find the lines as it did" ;;
+                && rm -f tests/tools/regsagree && make -s tests/tools/regsagree > /dev/null 2>&1 || unmade="tests/tools/regsagree.c does not find the lines as it did" ;;
         "sanitize memory-error")
             printf '#!/bin/sh\n# %s/lib/syscalls.j10\n[ "$1 $2 $3" != "regs --probes self/guard.j10" ] || { log=${ASAN_OPTIONS##*log_path=}; echo "1: ERROR: AddressSanitizer: put in" > "${log%%%%:*}.$$"; }\nexec %s/jp10-seed "$@"\n' "$d" "$d" > jp10-sanitize
             chmod +x jp10-sanitize
