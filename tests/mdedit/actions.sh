@@ -52,9 +52,19 @@ one() {
     actions=$((actions + $(sed -n 's/ actions, 0 wrong$//p' "$W/said")))
 }
 ticks() { echo $(($(sed 's/.*) //' "/proc/$editor/stat" | cut -d' ' -f12,13 | tr ' ' '+'))); }
+QUIET_TURNS=300     # (about 95 s: a right editor needs up to 44 looks for a megabyte, and "never-quiet" in tests/sabotage.sh takes 5 minutes)
 quiet() {           # until it has nothing to do any more
     was=-1
-    until now=$(ticks); [ "$now" = "$was" ]; do was=$now; sleep 0.3; done
+    turns=0
+    until now=$(ticks); [ "$now" = "$was" ]; do
+        turns=$((turns + 1))
+        if [ $turns -gt $QUIET_TURNS ]; then
+            fail "it rests when it has nothing to do" "it still uses the processor after $QUIET_TURNS looks, 0.3 seconds apart"
+            exit 0
+        fi
+        was=$now
+        sleep 0.3
+    done
 }
 
 case $WORK in

@@ -79,8 +79,9 @@ LIST
     echo "13 seed one-less"         # or one is not run, and nothing is said
     echo "13 broken-copy fewer"     # one broken copy of the translator less, of all there are
     echo "12 broken-copies fewer"   # and one less than checks.count has, where they are tried
-    # Each of these goes on for 5 minutes, so that only a limit in the script finds it: one that
-    # is reached well before (QUIET_TURNS, UPGRADE_ROUNDS)
+    # Each of these goes on for 5 minutes.  The limit in the script (QUIET_TURNS, UPGRADE_ROUNDS) is
+    # reached well before, and only its words count: tests/tools/timelimit may stop a program too
+    echo "29 mdedit/actions.sh never-quiet" # the editor always has something to do
     echo "32 jpterm/term.sh never-quiet"    # jpterm never stops drawing
     echo "37 upgrade never-done"            # jp10 upgrade always says that it changed something
     echo "12 copy missing"          # a file every broken copy's checks read
@@ -193,7 +194,10 @@ one_case() {    # N SECTION WHAT HOW
             by="starts a program with CHLD ignored"
             rm -f "tests/$3"; printf '#!/bin/sh\nexec "$@"\n' > "tests/$3"; chmod +x "tests/$3" ;;
         *" never-quiet")        # what it looks at is new each time, and after 5 minutes right again
-            looks=lines by="it stops drawing when nothing comes"
+            case $3 in
+                jpterm/*) looks=lines by="it stops drawing when nothing comes" ;;
+                *) looks=ticks by="it rests when it has nothing to do" ;;
+            esac
             cat > never <<END
 $looks() {
     [ -f "\$W/began" ] || date +%s > "\$W/began"
@@ -203,10 +207,18 @@ END
             sed -i -e "s/^$looks() {/really_$looks() {/" -e "/^really_$looks() {.*}\$/r never" "tests/$3"
             [ "$(grep -c "^$looks() {\$" "tests/$3")" = 1 ] && [ "$(grep -c "^really_$looks() {" "tests/$3")" = 1 ] \
                 || unmade="tests/$3 has not one line with $looks() { ... }"
-            # (each waits until the limit, so one broken copy is enough; section 32 has 35 checks less then)
-            ls tests/jpterm/term-broken/*.mut | grep -v /talk_arrows | xargs rm -f
-            sed -i "s/^32 .*/32 112 112/" tests/checks.count
-            [ -f tests/jpterm/term-broken/talk_arrows.mut ] || unmade="there is no broken copy talk_arrows" ;;
+            # (each waits until the limit, and has one job, so one or two broken copies are enough; the section has fewer checks then)
+            case $3 in
+                jpterm/*)
+                    ls tests/jpterm/term-broken/*.mut | grep -v /talk_arrows | xargs rm -f
+                    sed -i "s/^32 .*/32 112 112/" tests/checks.count
+                    [ -f tests/jpterm/term-broken/talk_arrows.mut ] || unmade="there is no broken copy talk_arrows" ;;
+                *)
+                    ls tests/mdedit/broken_window/*.mut tests/mdedit/broken_actions/*.mut | grep -v -e /two_keys -e /cost_all | xargs rm -f
+                    sed -i "s/^29 .*/29 107 107/" tests/checks.count
+                    [ -f tests/mdedit/broken_window/two_keys.mut ] && [ -f tests/mdedit/broken_actions/cost_all.mut ] \
+                        || unmade="there is no broken copy two_keys or cost_all" ;;
+            esac ;;
         *" never-done")         # in the part project alone, and after 5 minutes right again
             by="jp10 upgrade still changes something"
             cat > jp10-again <<END
