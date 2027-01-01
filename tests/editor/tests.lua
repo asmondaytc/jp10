@@ -801,7 +801,7 @@ check("no Lua error was logged", #lua_errors() == 0, table.concat(lua_errors(), 
 -- beside it, so both must be stopped)
 do
   local path = copy("tests/editor/spin.j10", "spin2.j10")
-  local _, _, rc = J.capture({ ROOT .. "/jp10", "build", path }, nil, WORK)
+  local _, _, rc = J.capture({ config.plugins.jp10.jp10, "build", path }, nil, WORK)
   J.run_program(path:gsub("%.j10$", ""), "", path)
   local ok = rc == 0 and wait(function() return J.job() and J.job().proc:running() end, 20)
   check("a program that never ends is running when the editor closes", ok)
