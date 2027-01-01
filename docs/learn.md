@@ -94,6 +94,8 @@ Take it a part at a time.
 
 **Building it.** The output is a library you can use. Lesson 1's hand-written `learn/count.j10` has the same instructions. The tests build both, and compare `count_char` with the C on 10,000 random texts and letters. They do that in three builds: the normal one, one with `--check`, and a test build that fills with junk what a call destroys.
 
+**With `--check`, an overflow in a multiply may be missed.** gcc often turns a multiply by a constant, such as `x * 7`, into shifts and adds. learn keeps them, and `--check` doesn't test what a shift loses. It can also stop a multiply whose result fits, when a step on the way doesn't. To have the multiply tested, write it as `imul` in the JP10.
+
 ## 3. What the comments say
 
 | Comment | Means |

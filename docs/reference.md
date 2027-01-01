@@ -1131,7 +1131,7 @@ $ jp10 run --check over.j10
 over.j10:16: check: index 3 is outside list, which has 3 items
 ```
 
-It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift and rotate counts, and division. It also puts the heap in guard mode (section 16). `--check` works with `run`, `time`, `asm` and `asks` too.
+It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift and rotate counts, and division. What a `shl` pushes out of its register isn't tested: the program goes on with a wrong number, and no message. It also puts the heap in guard mode (section 16). `--check` works with `run`, `time`, `asm` and `asks` too.
 
 It makes two files: the program, and its line map, `NAME.jplmap` (section 26). A file of either name that `jp10` did not make is refused, never written over. So is a program whose symbols `strip` removed, as nothing says any more who made it.
 
