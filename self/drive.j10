@@ -101,6 +101,7 @@ text    nothing   = ""
         kind_header = "header"
         kind_users = "users"
         kind_learn = "learn"
+        tmpdir_is = "TMPDIR="
 
 functions
     # The status of a process fork made, as the kernel gives it.
@@ -185,6 +186,12 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         uses    stop_set, removable, refused, page
         asks    mkdir, rt_sigprocmask
+    # What the tools write for themselves goes in that folder too, and so goes with it when
+    # they are stopped, as gcc's ccXXXXXX.s: they get it as TMPDIR.  Not for users, whose find
+    # writes none, and not for build, run and time, which hand the environment on to the
+    # program of whoever started them.
+    tools_write_in(rdi dir: *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, environment
     # The folder of jp10 users: work_s, work_o and work_check are list, err
     # and out in it.
     public users_work()
@@ -194,12 +201,12 @@ functions
         asks    mkdir, rt_sigprocmask
     public header_work()
         returns rax made: *u8
-        changes rcx, rdx, rsi, rdi, r8-r11, work_check
+        changes rcx, rdx, rsi, rdi, r8-r11, work_check, environment
         uses    stop_set, removable, refused, page
         asks    mkdir, rt_sigprocmask
     public learn_work()
         returns rax made: *u8
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r8-r11, environment
         uses    stop_set, removable, refused, page
         asks    mkdir, rt_sigprocmask
     public make_work(rdi base: reads *u8)
@@ -934,8 +941,58 @@ function make_work {
     }
 }
 
+function tools_write_in {
+    regs  rbx from  : **u8
+          r12 to    : **u8
+          r13 entry : *u8
+          r14 i     : i64
+          r15 j     : i64
+          rdi bytes : i64
+          rax yes   : i64
+          rax new   : *u8
+
+    preserve rbx, r12-r15 {
+        mov joined(tmpdir_is, dir, "", "", ""), entry
+        mov environment, from
+        mov 0, i
+        loop {
+            cmp 0, from[i]
+            je break
+            inc i
+        }
+        mov i, bytes
+        add 2, bytes                   # the new one, and the 0 after the last
+        shl 3, bytes
+        mov heap_alloc(bytes), new
+        if new = 0 { call out_of_memory() }
+        mov new as **u8, to
+        mov entry, to[0]
+        mov 0, i
+        mov 1, j
+        loop {
+            mov from[i], entry
+            cmp 0, entry
+            je break
+            mov begins(entry, tmpdir_is), yes
+            if yes = 0 {
+                mov entry, to[j]
+                inc j
+            }
+            inc i
+        }
+        mov 0, to[j]
+        mov to, environment
+    }
+}
+
 function learn_work {
-    mov own_folder(), made
+    regs  rbx path : *u8
+
+    preserve rbx {
+        mov own_folder(), path
+        call tools_write_in(path)
+        mov path, made
+    }
 }
 
 function header_work {
@@ -943,6 +1000,7 @@ function header_work {
 
     preserve rbx {
         mov own_folder(), path
+        call tools_write_in(path)
         mov joined(path, "/version.txt", "", "", ""), work_check
         mov path, made
     }

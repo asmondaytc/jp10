@@ -1211,6 +1211,12 @@ rows() {
     row wasc put_map 'cmp TRIES, k' 'cmp 99, k'
     row drive start_guard 'if dir = 0 || dir[0] = 0 {' 'if dir = 0 {'
     row drive own_folder 'mov 0, bad' 'mov 1, bad'
+    row drive header_work 'call tools_write_in(path)' ''
+    row drive learn_work 'call tools_write_in(path)' ''
+    row drive tools_write_in 'if yes = 0 {' 'if yes != 2 {'
+    row drive tools_write_in 'if yes = 0 {' 'if yes != 0 {'
+    row drive tools_write_in 'mov to, environment' ''
+    row drive tools_write_in 'mov 0, to[j]' 'mov 0, to[1]'
     # The table of names: which of two is found, and a table with room for all
     row drive name_of_place 'if index < table.n_own {' 'if index <= table.n_own {'
     row drive name_slot 'if y = 1 { break }' ''
