@@ -164,9 +164,19 @@ END
 letters() { printf "%0$2d" 0 | tr 0 "$1"; }
 
 # learns_soon NAME: learns, for names on which it once never ended.  They take far less than
-# a second; a copy that goes on is stopped, and its memory has a limit
+# a second; a copy that goes on is stopped, and its memory has a limit.  AddressSanitizer
+# (make sanitize) reserves more addresses than any ulimit -v, so there the limit is on the
+# memory it really uses.
+most=1000           # MB
 learns_soon() {
-    ( ulimit -v 4000000; ulimit -f 40000; exec timeout -k 1 10 "$jp10" learn "$out/$1.c" ) > "$out/$1.j10" 2> "$out/$1.err"
+    (
+        case $( (ulimit -v 4000000; "$jp10") 2>&1) in
+            *AddressSanitizer*) export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}hard_rss_limit_mb=$most" ;;
+            *) ulimit -v 4000000 ;;
+        esac
+        ulimit -f 40000
+        exec timeout -k 1 10 "$jp10" learn "$out/$1.c"
+    ) > "$out/$1.j10" 2> "$out/$1.err"
     status=$?
     [ $status != 124 ] || wrong "$1.c: it did not end in 10 seconds"
     [ $status = 0 ] || wrong "$1.c: status $status, $(head -2 "$out/$1.err" | tr '\n' ' ' | cut -c1-300)"
