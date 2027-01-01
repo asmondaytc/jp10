@@ -2026,11 +2026,27 @@ session() {
     name=$1; want=$2
     shift 2
     { echo 'expect ready'; printf '%s\n' "$@" 'send exit 0\r'; } > script
-    # who is there of this terminal, but for bash and what looks
+    # who is there of this terminal, but for bash and what looks.  "states stopped" looks until
+    # all of them are stopped, for 10 seconds at most, and says what it saw last.
     cat > states << 'END'
 #!/bin/sh
-ps -t "$(tty | sed 's|/dev/||')" -o pgid=,stat=,comm= |
-    awk '$3 !~ /^(bash|states|ps|awk|sed|tty)$/ { g[$1]; s = s " " $3 ":" substr($2, 1, 1) } END { for (k in g) n++; print "here" s " groups " n + 0 }'
+look() {
+    ps -t "$on" -o pgid=,stat=,comm= |
+        awk '$3 !~ /^(bash|states|ps|awk|sed|tty)$/ { g[$1]; s = s " " $3 ":" substr($2, 1, 1) } END { for (k in g) n++; print "here" s " groups " n + 0 }'
+}
+on=$(tty | sed 's|/dev/||')
+seen=$(look)
+n=0
+while [ "$1" = stopped ] && [ $n -lt 200 ]; do
+    case $seen in *:[!T]*|*" groups 0") ;; *) break ;; esac
+    n=$((n + 1))
+    # bg wakes the group one by one, jp10 last.  When the program reads before that, its
+    # signal to stop comes too early for jp10, and is lost: once more, for all of them.
+    [ $n != 20 ] || kill -TTIN "-$(ps -t "$on" -o pgid=,comm= | awk '$2 == "jp10" { print $1 }')"
+    sleep 0.05
+    seen=$(look)
+done
+echo "$seen"
 END
     chmod +x states
     for tr in ${only:-c j}; do
@@ -2063,6 +2079,8 @@ expect ready
 send ./states\r
 expect groups 
 expect ready'
+    # the same, after Ctrl+Z: what is stopped is seen when it is stopped
+    halt=$(printf '%s\n' "$end" | sed 's|^send ./states|& stopped|')
     goes='send fg\r
 wait 200
 send one line\r
@@ -2071,13 +2089,13 @@ send \x04'
     (place t1; with_script "$asks"; session "Ctrl+C" "asks;end 130;here groups 0" "$up" 'send \x03' "$end") &
     (place t2; with_script "$asks"; session "Ctrl+\\" "asks;end 131;here groups 0" "$up" 'send \x1c' "$end") &
     (place t3; with_script "$asks"; session "Ctrl+Z and fg" "asks;end 148;here jp10:T sh:T sh:T groups 1;got one line;end 7;here groups 0" \
-        "$up" 'send \x1a' "$end" "$goes" "$end") &
+        "$up" 'send \x1a' "$halt" "$goes" "$end") &
     # (when bash says Stopped after bg is by chance)
     (place t4; with_script "$asks"; session "Ctrl+Z, bg and fg" "asks;end 148;here jp10:T sh:T sh:T groups 1;got one line;end 7;here groups 0" \
-        "$up" 'send \x1a' "$end" 'send bg\r' 'wait 500' 'send ./states\r' 'expect groups ' 'expect ready' "$goes" "$end") &
+        "$up" 'send \x1a' "$halt" 'send bg\r' 'expect ready' 'send ./states stopped\r' 'expect groups ' 'expect ready' "$goes" "$end") &
     (place t5; with_script 'echo asks; sleep 2; echo; echo "got to the end"; exit 7'
         session "Ctrl+Z and bg, and it never reads" "asks;end 148;here jp10:T sh:T sh:T sleep:T groups 1;got to the end;end 7;here groups 0" \
-            "$up" 'send \x1a' "$end" 'send bg\r' 'expect got to the end' 'send wait %1; echo "end $?"\r' 'expect end ' 'expect ready' 'send ./states\r' 'expect groups ') &
+            "$up" 'send \x1a' "$halt" 'send bg\r' 'expect got to the end' 'send wait %1; echo "end $?"\r' 'expect end ' 'expect ready' 'send ./states\r' 'expect groups ') &
     (place t6; with_script "trap 'echo; echo got INT' INT" "$asks" # (read is begun again)
         sed -i 's/^echo asks.*/echo asks; n=0; bad=0; while [ $n -lt 3 ] \&\& [ $bad -lt 9 ]; do if read -r one; then echo "got $one"; n=$((n + 1)); else bad=$((bad + 1)); fi; done; exit 7/' c/what.sh j/what.sh
         session "Ctrl+C to one that catches it" "asks;got INT;got one line;got INT;got two;got three;end ANY;here groups 0" \

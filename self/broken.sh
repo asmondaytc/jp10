@@ -1407,6 +1407,7 @@ rows() {
     row guard:run guard_start 'mov ask rt_sigprocmask(0, 0, was, 8), _' ''
     row guard:terminal fork_shell 'if tool0 != 0 && alone = 0 {' 'if alone = 0 {'
     row guard:terminal run_line 'mov SIG_IGN, act.handler' 'mov 0, act.handler'
+    row guard:terminal run_line 'mov fork_shell(line0, 0), pid' 'mov fork_shell(line0, 0), pid ~~ lea act, a ~~ mov ask rt_sigaction(21, a as reads *u8, 0, 8), _'
     row guard:terminal fork_shell 'mov ask rt_sigaction(SIGINT, a as reads *u8, 0, 8), _' ''
     row guard:terminal fork_shell 'mov ask rt_sigaction(SIGQUIT, a as reads *u8, 0, 8), _' ''
     row guard:run fork_shell 'mov environment as reads *reads *u8, env' 'mov 0, env'
