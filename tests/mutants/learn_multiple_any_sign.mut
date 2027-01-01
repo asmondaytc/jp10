@@ -1,0 +1,7 @@
+# jp10 learn takes a quotient for x / d whose sign is that of another number.
+file learn.c
+old
+        if (a.kind == Q_HIGH && b.kind == Q_SIGN && a.of == b.of && a.added == (int)(a.m >> 63)) {
+new
+        if (a.kind == Q_HIGH && b.kind == Q_SIGN && a.added == (int)(a.m >> 63)) {
+end

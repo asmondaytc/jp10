@@ -1,0 +1,7 @@
+# jp10 learn takes any multiple of a quotient for one that fits, so --check misses an overflow.
+file learn.c
+old
+        if (k < 1 || k > 62 || (1LL << k) - 1 > q.d)
+new
+        if (k < 1 || k > 62)
+end

@@ -27,7 +27,7 @@
 21   96    96
 22   52    52
 23   162    162
-24   142   142
+24   143   143
 25    122   122
 26    44    44
 27    43    43
@@ -66,7 +66,7 @@ jpback            134   134
 
 # The least there must be of the files some checks go through.  A new file makes the
 # number larger, and the end of the run says so here too.
-broken-copies   429   429
+broken-copies   432   432
 broken-fit      665   665
 wc-files       2727  2727
 tac-files      2802  2802

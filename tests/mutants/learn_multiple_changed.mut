@@ -1,0 +1,9 @@
+# jp10 learn makes a multiple of a quotient a u64 though something else changes it too.
+file learn.c
+old
+                && i != copy && i != shifted && i != taken)
+                return 0;
+new
+                && i != copy && i != shifted && i != taken)
+                continue;
+end

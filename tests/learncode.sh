@@ -25,6 +25,8 @@
 #   widecast  a number of the other sign goes into a wide multiply with its as
 #   divisor   what a wide multiply divides by, and what, is said only when both numbers
 #             are still those of the last write before it
+#   multiple  7 * (x / 7), which gcc works out as 8 * q - q, does not stop --check in the
+#             middle, and what may really overflow still stops it
 #   folder    a folder with the name of a C file cannot be opened
 [ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || { echo "usage: sh tests/learncode.sh JP10 FOLDER PART" >&2; exit 2; }
 export SHELL=/bin/sh LC_ALL=C
@@ -380,6 +382,63 @@ divisor() {
     done
 }
 
+# A multiple of a quotient: 2^k * q may not fit in an i64 though (2^k - 1) * q does, so that
+# name is a u64.  Only when every step is gcc's for a division, and the multiple no larger
+# than what was divided.  The steps are written out: gcc's own may change.
+multiple() {
+    high='movabs $0x4924924924924925, %rdx; mov %rdi, %rax; imul %rdx; mov %rdx, %rax; sar $1, %rax;'
+    sign='mov %rdi, %rdx; sar $63, %rdx; sub %rdx, %rax;'
+    eight='lea 0(,%rax,8), %rdx; sub %rax, %rdx;'
+    rest='mov %rdi, %rax; sub %rdx, %rax; ret'
+    fifteen='movabs $0x8888888888888889, %rdx; mov %rdi, %rax; imul %rdx;'
+    sixteen='sar $3, %rax; mov %rdi, %rdx; sar $63, %rdx; sub %rdx, %rax; mov %rax, %rdx; shl $4, %rdx; sub %rax, %rdx;'
+    aim() { echo "__attribute__((naked)) long $1(long a, long b) { __asm__(\"$2\"); }"; }
+    {
+        printf '%s\n' '__asm__(".macro ud2\n.endm");'      # (gcc writes one at the end of each)
+        aim rest7 "$high $sign $eight $rest"
+        aim rest15 "$fifteen lea (%rdx,%rdi), %rax; $sixteen $rest"
+        # and those that stay as they are
+        aim too_many "$high $sign mov %rax, %rdx; shl \$4, %rdx; sub %rax, %rdx; $rest"
+        aim other_sign "$high mov %rsi, %rdx; sar \$63, %rdx; sub %rdx, %rax; $eight $rest"
+        aim sign_first "$high mov %rdi, %r8; sar \$63, %r8; sub %rax, %r8; lea 0(,%r8,8), %rdx; sub %r8, %rdx; $rest"
+        aim not_added "$fifteen mov %rdx, %rax; $sixteen $rest"
+        aim other_taken "$high $sign lea 0(,%rsi,8), %rdx; sub %rax, %rdx; $rest"
+        aim doubled "$high $sign $eight add %rdx, %rdx; $rest"
+        aim or_five "$high $sign $eight test %rsi, %rsi; je 1f; mov \$5, %rdx; 1: $rest"
+        aim compared "$high $sign $eight cmp %rsi, %rdx; jl 1f; $rest; 1: mov %rsi, %rax; ret"
+        aim times7 'lea 0(,%rdi,8), %rax; sub %rdi, %rax; ret'
+    } > "$out/multiple.c"
+    learns multiple 0
+    got=$(awk '/^function /{ name = $2 } / : u64 / && !(name in seen) { seen[name] = 1; printf "%s ", name }' "$out/multiple.j10")
+    [ "$got" = "rest7 rest15 " ] || wrong "a u64 in: $got, and not in: rest7 rest15"
+    for each in rest7 rest15 too_many other_sign sign_first not_added other_taken doubled or_five compared times7; do
+        grep -q "^function $each {" "$out/multiple.j10" || wrong "$each is not written"
+    done
+    # run WHAT: a program that prints what a call gives, or stops
+    run() {
+        printf 'program runs\n\nuse print\nuse wide\nuse multiple\n\nfunctions\n    start()\n\ncode\nfunction start {\n    regs  rbx rest : i64\n\n    mov %s, rest\n    call print(rest, "\\n")\n    call exit(0)\n}\n' "$1" > "$out/runs.j10"
+        said=$("$jp10" run --check "$out/runs.j10" 2> "$out/runs.err")
+        status=$?
+    }
+    while read -r call want; do
+        run "$call"
+        [ $status = 0 ] && [ "$said" = "$want" ] || wrong "$call with --check: status $status, $said, not $want; $(head -2 "$out/runs.err" | tr '\n' ' ')"
+    done << 'END'
+rest7(9223372036854775807,0) 0
+rest7(9223372036854775806,0) 6
+rest7(-9223372036854775808,0) -1
+rest7(-8,0) -1
+rest7(0,0) 0
+rest15(9223372036854775807,0) 7
+rest15(-9223372036854775808,0) -8
+rest15(-1,0) -1
+END
+    # (7 * 3500000000000000000 does not fit, and the sub sees it.  The shl is not tested, so it
+    # does not see every such product: for the others above only the u64 tells)
+    run "times7(3500000000000000000,0)"
+    [ $status = 101 ] && grep -q 'overflows an i64' "$out/runs.err" || wrong "7 * 3500000000000000000 with --check does not stop: status $status, $said"
+}
+
 folder() {
     mkdir "$out/folder.c"
     learns folder 1
@@ -387,6 +446,6 @@ folder() {
 }
 
 case $part in
-    inline|clone|nameless|jump|multiply|unnamed|longcall|second|twonames|longtype|keptnote|ownnote|widecast|divisor|folder|bits) $part ;;
+    inline|clone|nameless|jump|multiply|unnamed|longcall|second|twonames|longtype|keptnote|ownnote|widecast|divisor|multiple|folder|bits) $part ;;
     *) echo "learncode.sh: no part $part" >&2; exit 2 ;;
 esac

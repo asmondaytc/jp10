@@ -2093,6 +2093,199 @@ static void part_written(LFn *F, int i)
     }
 }
 
+/* A multiple of a quotient.  gcc works out p * (x / d), p = 2^k - 1, as q * 2^k - q, and the
+ * first of the two may not fit in an i64 though the product does: |p * q| <= |x| when p <= d.
+ * --check would stop there, so that one name is a u64.  What is not known here stays an i64. */
+
+enum { Q_OTHER, Q_NUMBER, Q_HIGH, Q_SIGN, Q_QUOTIENT };
+
+typedef struct {
+    int kind;
+    int id;                     /* the same for two registers that hold one value */
+    unsigned long long m;       /* Q_NUMBER; Q_HIGH: the factor */
+    int of;                     /* Q_HIGH, Q_SIGN: the id of x */
+    int added, shift;           /* Q_HIGH: x was added; then shifted right by so many */
+    long long d;                /* Q_QUOTIENT: x / d */
+} LValue;
+
+static long long magic_divisor(unsigned long long m, int shift, int is_signed);
+
+static int whole_reg(const COp *o)
+{
+    return o->kind == O_REG && o->reg < NG && o->bits == 64;
+}
+
+/* The instruction of this block that gave register r the value instruction i finds, or -1 */
+static int given_by(LFn *F, int i, int r)
+{
+    int j;
+
+    for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i]; j--)
+        if (F->dfn[j][r] >= 0)
+            return j;
+    return -1;
+}
+
+/* What register r holds when instruction i starts, as far back as its block goes, and DEEP
+ * instructions at most (a quotient takes 7, and one or two for copies) */
+static LValue value_from(LFn *F, int i, int r, int deep)
+{
+    LValue v = { 0 }, a, b;
+    int j = given_by(F, i, r), last;
+    CInsn *in;
+    char bm[24];
+
+    v.id = F->at[i][r];
+    if (j < 0 || deep == 0)
+        return v;
+    in = &F->in[j];
+    last = in->nops - 1;
+    base_mn(in, bm);
+    if (strcmp(bm, "imul") == 0 && in->nops == 1 && r == RDX && whole_reg(&in->op[0])) {
+        a = value_from(F, j, RAX, deep - 1);
+        b = value_from(F, j, in->op[0].reg, deep - 1);
+        if ((a.kind == Q_NUMBER) != (b.kind == Q_NUMBER)) {
+            v.kind = Q_HIGH;
+            v.m = a.kind == Q_NUMBER ? a.m : b.m;
+            v.of = a.kind == Q_NUMBER ? b.id : a.id;
+        }
+        return v;
+    }
+    if (last < 0 || !whole_reg(&in->op[last]))
+        return v;
+    if (in->nops == 2 && in->op[0].kind == O_IMM && in->op[0].sym == NULL
+        && (strcmp(bm, "mov") == 0 || strcmp(bm, "movabs") == 0)) {
+        v.kind = Q_NUMBER;
+        v.m = (unsigned long long)in->op[0].imm;
+    } else if (strcmp(bm, "mov") == 0 && in->nops == 2 && whole_reg(&in->op[0])) {
+        return value_from(F, j, in->op[0].reg, deep - 1);
+    } else if ((strcmp(bm, "add") == 0 && in->nops == 2 && whole_reg(&in->op[0]))
+               || (strcmp(bm, "lea") == 0 && in->nops == 2 && in->op[0].kind == O_MEM
+                   && in->op[0].sym == NULL && in->op[0].disp == 0 && in->op[0].scale <= 1
+                   && in->op[0].base >= 0 && in->op[0].base < NG
+                   && in->op[0].index >= 0 && in->op[0].index < NG)) {
+        int add = bm[0] == 'a';
+
+        a = value_from(F, j, add ? r : in->op[0].base, deep - 1);
+        b = value_from(F, j, add ? in->op[0].reg : in->op[0].index, deep - 1);
+        if (a.kind != Q_HIGH) {
+            LValue other = a;
+
+            a = b;
+            b = other;
+        }
+        if (a.kind == Q_HIGH && !a.added && a.shift == 0 && b.id == a.of) {
+            a.id = v.id;
+            a.added = 1;
+            return a;
+        }
+    } else if (strcmp(bm, "sar") == 0 && (in->nops == 1 || in->op[0].kind == O_IMM)) {
+        int by = in->nops == 1 ? 1 : (int)in->op[0].imm;
+
+        a = value_from(F, j, r, deep - 1);
+        if (by == 63) {
+            v.kind = Q_SIGN;
+            v.of = a.id;
+        } else if (a.kind == Q_HIGH && a.shift == 0 && by > 0 && by < 63) {
+            a.id = v.id;
+            a.shift = by;
+            return a;
+        }
+    } else if (strcmp(bm, "sub") == 0 && in->nops == 2 && whole_reg(&in->op[0])) {
+        a = value_from(F, j, r, deep - 1);
+        b = value_from(F, j, in->op[0].reg, deep - 1);
+        /* (a factor over 2^63 counts as 2^64 less in a signed multiply: then x is added) */
+        if (a.kind == Q_HIGH && b.kind == Q_SIGN && a.of == b.of && a.added == (int)(a.m >> 63)) {
+            v.kind = Q_QUOTIENT;
+            v.d = magic_divisor(a.m, a.shift, 1);       /* 0: not known */
+        }
+    }
+    return v;
+}
+
+static LValue value_of(LFn *F, int i, int r)
+{
+    return value_from(F, i, r, 10);
+}
+
+/* Is the name of W written by these three instructions only (copy may be -1), and otherwise
+ * only copied to another register, added to one or taken from one? */
+static int only_a_multiple(LFn *F, LWeb *w, int copy, int shifted, int taken)
+{
+    int i, r;
+
+    for (i = 0; i < F->ninsns; i++) {
+        CInsn *in = &F->in[i];
+        unsigned u, d, c, t;
+        char bm[24];
+
+        if (F->skip[i] == 2)
+            continue;
+        effects(F, i, &u, &d, &c, &t);
+        base_mn(in, bm);
+        for (r = 0; r < NG; r++) {
+            if (F->dfn[i][r] >= 0 && web_def(F, F->dfn[i][r]) == w
+                && i != copy && i != shifted && i != taken)
+                return 0;
+            if (!(u & bit(r)) || F->at[i][r] < 0 || web_def(F, F->at[i][r]) != w
+                || i == shifted || i == taken)
+                continue;
+            if (in->nops != 2 || !whole_reg(&in->op[0]) || !whole_reg(&in->op[1])
+                || (strcmp(bm, "mov") != 0 && strcmp(bm, "add") != 0 && strcmp(bm, "sub") != 0))
+                return 0;
+        }
+    }
+    return 1;
+}
+
+static void multiples_of_quotients(LFn *F)
+{
+    int i;
+
+    for (i = 0; i < F->ninsns; i++) {
+        CInsn *in = &F->in[i], *s;
+        char bm[24];
+        int j, k, r, copy = -1;
+        LValue q;
+        LWeb *w;
+
+        if (F->skip[i] == 2 || in->nops != 2 || !whole_reg(&in->op[0]) || !whole_reg(&in->op[1]))
+            continue;
+        base_mn(in, bm);
+        r = in->op[1].reg;
+        if (strcmp(bm, "sub") != 0 || (j = given_by(F, i, r)) < 0)
+            continue;
+        q = value_of(F, i, in->op[0].reg);
+        if (q.kind != Q_QUOTIENT)
+            continue;
+        /* q * 2^k: a lea, or a copy and a shl */
+        s = &F->in[j];
+        base_mn(s, bm);
+        if (strcmp(bm, "lea") == 0 && s->nops == 2 && whole_reg(&s->op[1]) && s->op[0].kind == O_MEM
+            && s->op[0].sym == NULL && s->op[0].disp == 0 && s->op[0].base < 0
+            && s->op[0].index >= 0 && s->op[0].index < NG) {
+            if (value_of(F, j, s->op[0].index).id != q.id)
+                continue;
+            k = s->op[0].scale == 8 ? 3 : s->op[0].scale == 4 ? 2 : s->op[0].scale == 2 ? 1 : 0;
+        } else if ((strcmp(bm, "shl") == 0 || strcmp(bm, "sal") == 0) && whole_reg(&s->op[s->nops - 1])
+                   && (s->nops == 1 || s->op[0].kind == O_IMM)) {
+            if (value_of(F, j, r).id != q.id || (copy = given_by(F, j, r)) < 0)
+                continue;
+            k = s->nops == 1 ? 1 : (int)s->op[0].imm;
+        } else {
+            continue;
+        }
+        if (k < 1 || k > 62 || (1LL << k) - 1 > q.d)
+            continue;
+        w = web_out(F, i, r);
+        if (w->cname != NULL || w->type[0] != '\0' || w->is_ptr || w->is_param
+            || !only_a_multiple(F, w, copy, j, i))
+            continue;
+        w->type = "u64";
+        w->sign = 0;
+    }
+}
+
 /* The types: from the C's own, then from how the code uses each value */
 static void assign_types(LFn *F)
 {
@@ -2316,6 +2509,7 @@ static void assign_types(LFn *F)
             }
         }
     }
+    multiples_of_quotients(F);
     /* the rest: whole numbers, their width from how they are read */
     for (w = 0; w < F->nwebs; w++) {
         LWeb *x = &F->webs[w];
