@@ -204,6 +204,90 @@ part_header() {
 }
 
 # ---- 4. signals --------------------------------------------------------------------------
+# jp10 time holds the process for its program back until all is ready to measure.  When jp10 is
+# stopped just then, that process ends by itself and the program never begins; nobody has waited
+# for it, which only noreap can see.
+# never_began: true when the program has not run, and what waited to become it is gone within
+# this many milliseconds
+GONE=5000
+never_began() {
+    ! grep -q 'it runs' out || return 1
+    from=$(now)
+    name=${J##*/}
+    while :; do
+        still=
+        # (by name first: a look at every process there is takes a second on a busy computer)
+        for id in $(pgrep -x "good|$(printf %.15s "$name")"); do
+            [ "$(readlink "/proc/$id/cwd")" = "$p" ] || continue
+            case $(readlink "/proc/$id/exe") in "$p/good") return 1 ;; "$J") still=1 ;; esac
+        done
+        [ -n "$still" ] || return 0
+        [ $(($(now) - from)) -lt $GONE ] || return 1
+        sleep 0.01
+    done
+}
+# Or the program has run and ended, and jp10 is stopped before it has waited for it.  To know
+# that from one that ends, or even begins, when jp10 is gone, jp10 is held still for a look.
+# send_and_look SIGNAL WHO: WHO is as in kill, and jp10 is in pid; sets had_ended to the number of
+# the program when that had ended before the signal, as a child of jp10, and still_ran when it ran
+still_or_gone() { case $(ps -o stat= -p "$1") in ''|Z*|*T*) ;; *) return 1 ;; esac; }
+send_and_look() {
+    read -r it < pid
+    kill -STOP "$it" 2> /dev/null
+    had_ended= still_ran=
+    # (no look before there is a program: the build goes on meanwhile, and would be over)
+    if [ -e good ]; then
+        until_true still_or_gone "$it"
+        ps -o pid=,stat=,comm= --ppid "$it" > look
+        had_ended=$(awk '$2 ~ /^Z/ && $3 == "good" { print $1 }' look)
+        still_ran=$(awk '$2 !~ /^Z/ && $3 == "good" { print $1 }' look)
+    fi
+    env kill -"$1" -- "$2" 2> /dev/null      # the shell's own knows no --
+    kill -CONT "$it" 2> /dev/null
+}
+# gone_by_itself ID: true when that process ends within GONE, and nobody here ends it
+gone_by_itself() {
+    from=$(now)
+    while runs "$1"; do
+        [ $(($(now) - from)) -lt $GONE ] || return 1
+        sleep 0.01
+    done
+    [ -z "${GONE_TIMES:-}" ] || echo "$(($(now) - from))" >> "$GONE_TIMES"
+}
+# met_case SIGNAL TO STATUS: which case of jp10 time this was, in met; empty when it is none of
+# them, and that is a failure.  Each has all it needs: the status, what is left, whether the
+# program wrote its line, and whether the report is there.
+met_case() {
+    met=
+    stopped=$((128 + $(number "$1")))
+    wrote=$(grep -c '^it runs$' out)
+    told=$(grep -c '^good ran for .* samples\{0,1\}, one for each ' out)
+    case "$3 $(state good) $(cat left), $wrote $told" in
+        "5 new , 1 1") met="to its end" ;;
+        "$stopped none , 0 0") met="during the build" ;;
+        "$stopped new , 0 0") met="before the program was there" ;;
+        "$stopped new , "[01]" 1") # Ctrl+C and Ctrl+\ go to the program, and jp10 reports
+            case "$1 $2" in "INT group"|"QUIT group") met="stopped, with a report" ;; esac ;;
+        "$stopped new ended ${had_ended:-none}, 1 0") met="ended, not collected" ;;
+        "$stopped new , 1 0") # the program was waited for, and all it wrote is there, and nothing else
+            [ "$(cat out)" != "it runs" ] || met="collected, no report yet" ;;
+        "$stopped new "*", "[01]" 0")
+            if [ -n "$still_ran" ] && [ "$2" = one ]; then
+                case $(cat left) in running|"ended $still_ran") ;; *) return ;; esac
+                # it goes on without jp10, or has ended by itself since
+                met="runs on"
+                kill -KILL "$still_ran" 2> /dev/null
+                until_true eval '! runs "$still_ran"' || met=
+            elif [ -n "$still_ran" ]; then
+                # its signal is on the way when jp10 ends, and it may still be there for a moment
+                case $(cat left) in running|"ended $still_ran") ;; *) return ;; esac
+                ! gone_by_itself "$still_ran" || met="stopped with the group"
+            elif [ -z "$had_ended" ] && never_began; then
+                met="never began"
+            fi ;;
+    esac
+    [ -z "$met" ] || echo "$1 to $2: $met" >> "$t/met"
+}
 # hit SIGNAL TO [time]: at 50 moments over a build, to the guardian or to its group; with
 # time over jp10 time, whose program is there by the last ones
 hit() {
@@ -219,9 +303,18 @@ hit() {
         read -r who < pid
         [ "$to" = one ] || who=-$who
         sleep "0.0$(printf '%03d' $((k * 5)))"
-        env kill -"$sig" -- "$who" 2> /dev/null      # the shell's own knows no --
+        had_ended=
+        if [ $do = time ]; then send_and_look "$sig" "$who"
+        else env kill -"$sig" -- "$who" 2> /dev/null; fi
         wait $job
         s=$?
+        if [ $do = time ]; then
+            met_case "$sig" "$to" "$s"
+            is "time, $sig to $to, moment $k: it is one of the cases" "yes" \
+                "$([ -n "$met" ] && echo yes || echo "$s $(state good) $(cat left), ended before: ${had_ended:-no}, ran: ${still_ran:-no}, out: $(tr '\n' '|' < out)")"
+            [ "$met" = "to its end" ] || many=$((many + 1))
+            continue
+        fi
         case "$s $(state good) $(cat left)" in
             "$done new ") ;;
             "$((128 + $(number "$sig"))) none "|"$((128 + $(number "$sig"))) none"|"$((128 + $(number "$sig"))) new ") many=$((many + 1)) ;;
@@ -2156,8 +2249,79 @@ part_run() {
 
 # ---- jp10 time (docs/papers/profiler.md, "The JP10 side", 5, 6 and 13) ------------------------------------
 # The build is that of run, and the guardian too.
+# The same moment, made long: the counter is opened after the process is there, and before it may begin
+before_it_begins() {
+    # shellcheck disable=SC2086
+    strace -f -o trace -e trace=perf_event_open -e inject=perf_event_open:delay_enter=700000 \
+        "$NOREAP" left $calm sh -c "$numbered" sh setsid "$J" time good.j10 > out 2>&1 &
+    job=$!
+    until_true grep -q perf_event_open trace
+    kill -TERM "$(cat pid)"
+    wait $job
+    is "time, TERM before the program begins" "143 new, gone" "$? $(state good), $(never_began && echo gone)"
+}
+# The other cases, made certain.  certain CASE SIGNAL TO: "ended, not collected" has a program
+# that ends while jp10 is held still; all others have one that cannot end by itself.
+certain() {
+    want=$1
+    regs='&\n    regs  rbx rounds : i64\n'
+    if [ "$want" = "ended, not collected" ]; then
+        more='    mov 1000000000, rounds\n    loop { dec rounds } jnz\n&'
+    else
+        more='    mov 1, rounds\n    loop { mov ask poll(0, 0, 1000), _ }'
+    fi
+    sed "s/^function start {/$regs/; s/^    call exit(5)/$more/" good.j10 > slow.j10
+    mv slow.j10 good.j10
+    # (what it builds is not that of good.j10, so state has to know it)
+    "$C" build good.j10 && mv good ref/new && mv good.jplmap ref/new.jplmap
+    # shellcheck disable=SC2086
+    "$NOREAP" left $calm sh -c "$numbered" sh setsid "$J" time good.j10 > out 2>&1 &
+    job=$!
+    until_true grep -q 'it runs' out
+    read -r it < pid
+    if [ "$want" = "ended, not collected" ]; then
+        kill -STOP "$it"
+        until_true eval 'ps -o stat= --ppid "$it" | grep -q Z'
+    fi
+    who=$it
+    [ "$3" = one ] || who=-$it
+    send_and_look "$2" "$who"
+    # one that does not end by it shows itself here, and is ended
+    until_true still_or_gone "$job" || env kill -KILL -- "-$it"
+    wait $job
+    met_case "$2" "$3" "$?"
+    is "time, made certain, $2 to $3" "$want" "${met:-none: $(cat left), $(tr '\n' '|' < out)}"
+    for id in $(pgrep -x good); do [ "$(readlink "/proc/$id/exe")" != "$p/good" ] || kill -KILL "$id"; done
+}
+# "collected, no report yet", made certain: each wait of jp10 comes back 0.5 seconds late, so the
+# program is waited for and gone, and jp10 has not gone on
+before_the_report() {
+    # shellcheck disable=SC2086
+    strace -f -o trace -e trace=wait4 -e inject=wait4:delay_exit=500000 \
+        "$NOREAP" left $calm sh -c "$numbered" sh setsid "$J" time good.j10 > out 2>&1 &
+    job=$!
+    until_true grep -q 'it runs' out
+    read -r it < pid
+    # (ps writes "good <defunct>" for one that has ended and was not waited for)
+    until_true eval '! ps -o comm= --ppid "$it" | grep -q "^good"'
+    had_ended= still_ran=
+    env kill -TERM -- "$it"
+    wait $job
+    met_case TERM one "$?"
+    is "time, made certain, TERM before the report" "collected, no report yet" "${met:-none: $(cat left), $(tr '\n' '|' < out)}"
+}
 part_time() {
     (place y1; stops time 0 time good.j10) &
+    if has strace "jp10 time stopped before its program begins" && may_count "jp10 time stopped before its program begins"; then
+        (place unbegun; before_it_begins) &
+        (place unsaid; before_the_report) &
+        (place ended; certain "ended, not collected" TERM one) &
+        for sig in HUP PIPE TERM; do
+            (place "on$sig"; certain "runs on" $sig one) &
+            (place "with$sig"; certain "stopped with the group" $sig group) &
+        done
+        for sig in INT QUIT; do (place "with$sig"; certain "stopped, with a report" $sig group) & done
+    fi
     for sig in HUP INT QUIT PIPE TERM; do
         for to in one group; do (place "y$sig$to"; hit $sig $to time) & done
     done
@@ -2264,6 +2428,8 @@ for one in $run; do
     wait
 done
 kill -0 "$(cat "$t/watcher")" 2> /dev/null || echo "FAIL the watcher is gone, so nothing had a time limit" >> "$log"
+# how often each case of jp10 time was met: a run that meets only one of them shows here
+[ ! -e "$t/met" ] || sort "$t/met" | uniq -c | sed 's/^ *\([0-9]*\) \(.*\)/time met, \2, \1 times/'
 grep '^FAIL' "$log"
 bad=$(($(grep -c '^FAIL' "$log") + fail))
 echo "guardian-cases $(wc -l < "$log")"

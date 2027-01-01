@@ -930,6 +930,11 @@ rows() {
     row time no_samples 'if n > 2 {' 'if n > 1 {'
     row time no_samples 'if e = -EPERM || e = -EACCES {' 'if e = -EPERM {'
     row time no_samples 'if e = -EPERM || e = -EACCES {' 'if e = -EACCES {'
+    row guard:time start_it 'mov start_[1], fd                  # the child'"'"'s own copy' 'mov -1, fd'
+    row guard:time become 'if got != 1 { ask exit_group(127) }' ''
+    # jp10 ignores TERM (15) while the program runs; and the program has it blocked (its bit)
+    row guard:time start_it 'mov ask rt_sigaction(SIGQUIT, new as reads *u8, old as *u8, 8), _' 'mov ask rt_sigaction(SIGQUIT, new as reads *u8, old as *u8, 8), _ ~~ lea act, new ~~ mov 0, old ~~ mov ask rt_sigaction(15, new as reads *u8, old as *u8, 8), _'
+    row guard:time become 'call set_mask(SETMASK, mask)' 'mov 16384, mask ~~ call set_mask(SETMASK, mask)'
     row guard:timed become 'call set_mask(SETMASK, mask)' 'mov 0, mask'
     row guard:timed start_it 'mov SIG_IGN, act.handler' 'mov 0, act.handler'
     row guard:timed start_it 'mov ask rt_sigaction(SIGQUIT,' 'mov ask rt_sigaction(SIGINT,'
