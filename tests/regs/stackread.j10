@@ -1,0 +1,28 @@
+# A pointer and decimals on the stack, in a function that uses neither r11 nor xmm15
+# (section 19): jp10 regs is compared here with lines that only read each of them.
+program stackread
+
+functions
+    keeps(rdi place : *u8, xmm0 wide : f64, xmm1 narrow : f32)
+        changes rax
+    start()
+
+code
+function keeps {
+    regs  rax sum        : i64
+    stack kept_place  : *u8
+          kept_wide   : f64
+          kept_narrow : f32
+
+    mov 1, sum
+    mov place, kept_place
+    mov 2, sum
+    mov wide, kept_wide
+    mov 3, sum
+    mov narrow, kept_narrow
+    mov 4, sum
+}
+
+function start {
+    call exit(0)
+}

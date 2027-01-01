@@ -10,8 +10,8 @@
  * ("JP10 regs COPY 1", which checks as jp10 check does and also takes a
  * library file):
  *
- *   cmp 0, NAME      (cmp NAME, NAME for a pointer, ucomisd NAME, NAME for
- *                    a decimal) for every name of
+ *   cmp 0, NAME      (ucomisd NAME, NAME for a decimal in a register, and
+ *                    cmp 0, NAME as i64 for one on the stack) for every name of
  *                    every register, and every stack number: the check
  *                    must refuse it on that line exactly when jp10 regs
  *                    says NAME has no value there;
@@ -313,11 +313,15 @@ static char *block_of(const char *out, int line)
     }
 }
 
-/* A line that reads NAME and changes nothing but the flags. */
-static void probe(char *text, size_t size, const char *name, const char *type)
+/* A line that reads NAME and changes nothing but the flags.  One that took a
+ * scratch register too (r11 or xmm15, for two places in memory) would be refused
+ * for that one, in a function that doesn't list it. */
+static void probe(char *text, size_t size, const char *name, const char *type, int on_stack)
 {
-    if (strchr(type, '*') != NULL)
-        snprintf(text, size, "cmp %s, %s", name, name);
+    if (strcmp(type, "f64") == 0 && on_stack)
+        snprintf(text, size, "cmp 0, %s as i64", name);
+    else if (strcmp(type, "f32") == 0 && on_stack)
+        snprintf(text, size, "cmp 0, %s as i32", name);
     else if (strcmp(type, "f64") == 0)
         snprintf(text, size, "ucomisd %s, %s", name, name);    /* a decimal (stage 8) */
     else if (strcmp(type, "f32") == 0)
@@ -472,7 +476,7 @@ static void one_file(const char *file)
                      name = strtok_r(NULL, "/", &s2)) {
                     int good = strcmp(f5, "good") == 0 && strcmp(f3, name) == 0;
 
-                    probe(text, sizeof text, name, f4);
+                    probe(text, sizeof text, name, f4, 0);
                     snprintf(what, sizeof what, "%s (%s) is %s", name, f1,
                              good ? "good" : "not good");
                     compare(file, line, what, !good, text);
@@ -483,7 +487,7 @@ static void one_file(const char *file)
 
                 if (strchr(f2, '[') != NULL || (f2[0] >= 'A' && f2[0] <= 'Z'))
                     continue;   /* an array or a struct: not one value */
-                probe(text, sizeof text, f1, f2);
+                probe(text, sizeof text, f1, f2, 1);
                 snprintf(what, sizeof what, "%s on the stack is %s", f1, good ? "good" : "not good");
                 compare(file, line, what, !good, text);
             } else if (strcmp(kind, "flags") == 0) {
