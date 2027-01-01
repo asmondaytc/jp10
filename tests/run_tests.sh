@@ -2215,6 +2215,33 @@ guard_limit() {
 GUARD_FREED="^heap: heap_free: 0x[0-9a-f]{16} was freed already$"
 GUARD_WRITTEN="^heap: heap_alloc: 0x[0-9a-f]{16} was written to after it was freed$"
 GUARD_PAST="^heap: heap_free: 0x[0-9a-f]{16} has been written past its end: its guard bytes are damaged$"
+# jp10 regs --probes checks each copy in a process of its own.  One that crashes was not
+# checked: it is reported, and never "accepted".  Both lines are wrong; the second, 1,900
+# parentheses, needs more stack than some of these sizes leave (which, depends on the build).
+check_probes() {            # JP10
+    p=$OUT/probes
+    mkdir -p "$p"
+    printf 'program p\n\nfunctions\n    start()\n\ncode\nfunction start {\n    regs  rbx x : i64\n\n    mov 1, x\n    call exit(0)\n}\n' > "$p/p.j10"
+    awk 'BEGIN { for (i = 0; i < 1900; i++) { a = a "("; b = b ")" }
+                 print "11\tmov nothere, x"; print "11\tmov " a "nothere" b ", x" }' > "$p/in"
+    probes_seen=
+    for size in 70 90 110 140 170 200 300 8192; do
+        # (a sanitizer would report the crash, which is wanted here)
+        (ulimit -c 0; ulimit -S -s $size; export ASAN_OPTIONS=detect_leaks=0:exitcode=99
+         exec $1 regs --probes "$p/p.j10") < "$p/in" > "$p/out" 2> "$p/err"
+        status=$?
+        case "$status $(cut -f2 "$p/out" | tr '\n' ' ')" in
+            "0 refused refused ") probes_seen="$probes_seen both" ;;
+            "1 refused ")
+                grep -q '^jp10: error: jp10 regs --probes: the copy with "mov ((.* at line 11 was not checked to its end$' "$p/err" \
+                    || { why="a copy that crashes, with a stack of $size KB: $(head -c 200 "$p/err")"; return 1; }
+                probes_seen="$probes_seen crash" ;;
+            *) why="a copy that crashes, with a stack of $size KB: status $status, $(cut -f2 "$p/out" | tr '\n' ' ')"; return 1 ;;
+        esac
+    done
+    case $probes_seen in *crash*both) ;; *) why="no size of the stack shows both a crash and two refusals:$probes_seen"; return 1 ;; esac
+}
+
 check_guard() {   # JP10
     for prog in crowd many nearly shared_past_end shared_again shared_written; do
         $1 build --check tests/heap/$prog.j10 2> /dev/null || { why="$prog does not build"; return 1; }
@@ -2787,7 +2814,7 @@ check_costs() {     # JP10
 # Each tests/mutants/NAME.mut is one deliberate mistake.  A copy of jp10
 # with that mistake must fail at least one of the checks above.
 
-mutant_checks="errors values trap elseif calltest lists notes ask instructions loud printed again words listing runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep costs liblist"
+mutant_checks="errors values trap elseif calltest lists notes ask instructions loud printed again words listing runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard probes deep costs liblist"
 
 # named_check NAME: the check that tests/mutants/first.list names for that broken copy, or nothing
 named_check() {
@@ -3971,6 +3998,12 @@ if tests/tools/regsagree --paths "$JP10" "$OUT/regpaths" "$REGS_PROGRAMS" > "$OU
     ok "jp10 regs agrees with the path checker on $REGS_PROGRAMS random functions: $(tail -1 "$OUT/regpaths.out")"
 else
     bad "jp10 regs agrees with the path checker" "$(head -20 "$OUT/regpaths.out")"
+fi
+
+if check_probes "$JP10"; then
+    ok "jp10 regs --probes: a copy that crashes is reported, and not accepted"
+else
+    bad "jp10 regs --probes: a copy that crashes is reported, and not accepted" "$why"
 fi
 
 # What a jump will do, in words worked out from the compare that set the

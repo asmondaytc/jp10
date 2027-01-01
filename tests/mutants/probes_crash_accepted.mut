@@ -1,0 +1,7 @@
+# jp10 regs --probes does not look at how a copy ended: one that crashed is accepted.
+file main.c
+old
+        if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) > 1)
+new
+        if (waitpid(pid, &status, 0) != pid)
+end

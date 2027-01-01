@@ -41,6 +41,7 @@ map_section_in_quotes map
 no_restore_on_break contracts
 operand_cut_short files
 places_cuts_off decimals
+probes_crash_accepted probes
 process_not_refused files
 restore_from_wrong_slot contracts
 str_copy_one_byte_too_many data

@@ -947,7 +947,7 @@ static void regs_probe(const char *path, Source *src, char *line)
     {
         char *tab = strchr(line, '\t'), *text, want[1200], out[8192];
         size_t before = 0, n = 0;
-        int at, k, fd[2];
+        int at, k, fd[2], status;
         ssize_t got;
         pid_t pid;
 
@@ -1001,7 +1001,10 @@ static void regs_probe(const char *path, Source *src, char *line)
         while ((got = read(fd[0], want, sizeof want)) > 0)
             ;                               /* the rest, unread */
         close(fd[0]);
-        waitpid(pid, NULL, 0);
+        /* 0 is accepted and 1 refused: a copy that ends in any other way was not checked */
+        if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) > 1)
+            error_plain("jp10 regs --probes: the copy with \"%s\" at line %d was not checked to its end",
+                        tab, at);
         free(text);
         snprintf(want, sizeof want, "%s:%d: error:", path, at);
         printf("%d\t%s\n", at, strstr(out, want) != NULL ? "refused" : "accepted");
