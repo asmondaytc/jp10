@@ -188,5 +188,6 @@ jp10-sanitize: $(SOURCES) src/jp10.h .jp10-folder
 	$(CC) $(CFLAGS) -O0 -fsanitize=address,undefined -fno-sanitize-recover=all \
 	    -DJP10_SYSCALLS='"$(SYSCALLS)"' -o $@ $(SOURCES)
 
-sanitize: jp10-sanitize $(TOOLS)
+# (jp10-seed: what the broken copies of section 12 may cost is measured against it)
+sanitize: jp10-sanitize jp10-seed $(TOOLS)
 	ASAN_OPTIONS=detect_leaks=0 JP10_GO_ON=1 JP10=./jp10-sanitize JP10_SEED=./jp10-sanitize sh tests/run_tests.sh

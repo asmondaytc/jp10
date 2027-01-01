@@ -2747,10 +2747,13 @@ check_map() {       # JP10
 }
 
 # what jp10 build costs (section 39): not more than 5% over what ./jp10-seed takes here
+# (a broken copy is built without the sanitizers, so jp10-sanitize, which takes many
+# times as much, says nothing about it)
+case $JP10_SEED_ABS in *sanitize*) costs_seed=$ROOT/jp10-seed ;; *) costs_seed=$JP10_SEED_ABS ;; esac
 check_costs() {     # JP10
     for cost in memory instructions; do
         [ $cost = memory ] || sh tests/costs.sh perf || continue
-        why=$(sh tests/costs.sh $cost "$1" "$OUT/costs" "$JP10_SEED_ABS" 2>&1) || return 1
+        why=$(sh tests/costs.sh $cost "$1" "$OUT/costs" "$costs_seed" 2>&1) || return 1
     done
 }
 
