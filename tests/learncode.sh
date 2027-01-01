@@ -168,11 +168,13 @@ letters() { printf "%0$2d" 0 | tr 0 "$1"; }
 # learns_soon NAME: learns, for names on which it once never ended.  They take far less than
 # a second; a copy that goes on is stopped, and its memory has a limit.  AddressSanitizer
 # (make sanitize) reserves more addresses than any ulimit -v, so there the limit is on the
-# memory it really uses.
+# memory it really uses.  Which build it is, jp10 says by itself: without the options, which
+# send its message to a file, and without the library that keptnote puts before the others,
+# which gets another message.
 most=1000           # MB
 learns_soon() {
     (
-        case $( (ulimit -v 4000000; ASAN_OPTIONS= "$jp10") 2>&1) in
+        case $( (ulimit -v 4000000; LD_PRELOAD= ASAN_OPTIONS= "$jp10") 2>&1) in
             *AddressSanitizer*) export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}hard_rss_limit_mb=$most" ;;
             *) ulimit -v 4000000 ;;
         esac
