@@ -1199,6 +1199,92 @@ __asm__(".section .rodata.str1.1,\"aMS\",@progbits,1\n.Lsays: .string \"%ld\\n\"
 __attribute__((naked)) void aim_53(long unused, long a) { __asm__("mov $0, %eax; mov $.Lsays, %edi; call printf; ret"); }
 END
 mine && both "a function for each rule" any aimed.c
+# x % 7 is x - (8 * q - q) in gcc's code, with q = x / 7.  8 * q may not fit though 7 * q does, so
+# that name is a u64, but only when all the steps are known: each function below the C ones has
+# gcc's steps, and its name says what is different.  want has those that get a u64.
+{
+    high='movabs $0x4924924924924925, %rdx; mov %rdi, %rax; imul %rdx; mov %rdx, %rax;'
+    sign='mov %rdi, %rdx; sar $63, %rdx; sub %rdx, %rax;'
+    rest='mov %rdi, %rax; sub %rdx, %rax; ret'
+    fifteen='movabs $0x8888888888888889, %rdx; mov %rdi, %rax; imul %rdx;'
+    aim() { echo "__attribute__((naked)) long $1(long a, ${3:-long b}) { __asm__(\"$2\"); }"; }
+    cat << 'END'
+__asm__(".macro ud2\n.endm");
+long rest7(long x) { return x % 7; }
+long rest15(long x) { return x % 15; }
+long rest31(long x) { return x % 31; }
+long rest63(long x) { return x % 63; }
+long rest14(long x) { return x % 14; }
+long times7(long x) { return x * 7; }
+long less(long x) { return x - x / 3 * 7; }
+long twice(long x) { return x / 7 * 14; }
+int both(long x, long y) { return x % 7 < y % 15; }
+long named(long x) { long q = x / 7; long p = q * 7; p++; return x - p; }
+END
+    aim as_gcc "$high sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; sub %rax, %rdx; $rest"
+    aim by_mov "$high sar \$1, %rax; $sign mov %rax, %rdx; shl \$3, %rdx; sub %rax, %rdx; $rest"
+    aim by_four "$high sar \$1, %rax; $sign lea 0(,%rax,4), %rdx; sub %rax, %rdx; $rest"
+    aim by_two "$high sar \$1, %rax; $sign lea 0(,%rax,2), %rdx; sub %rax, %rdx; $rest"
+    aim by_one "$high sar \$1, %rax; $sign lea 0(,%rax,1), %rdx; sub %rax, %rdx; $rest"
+    aim short_shl "$high sar \$1, %rax; $sign mov %rax, %rdx; shl %rdx; sub %rax, %rdx; $rest"
+    aim too_many "$high sar \$1, %rax; $sign mov %rax, %rdx; shl \$4, %rdx; sub %rax, %rdx; $rest"
+    aim count_shl "$high sar \$1, %rax; $sign mov %rax, %rdx; mov \$3, %ecx; shl %cl, %rdx; sub %rax, %rdx; $rest"
+    aim shl_63 "$high sar \$1, %rax; $sign mov %rax, %rdx; shl \$63, %rdx; sub %rax, %rdx; $rest"
+    aim other_sign "$high sar \$1, %rax; mov %rsi, %rdx; sar \$63, %rdx; sub %rdx, %rax; lea 0(,%rax,8), %rdx; sub %rax, %rdx; $rest"
+    aim sign_62 "$high sar \$1, %rax; mov %rdi, %rdx; sar \$62, %rdx; sub %rdx, %rax; lea 0(,%rax,8), %rdx; sub %rax, %rdx; $rest"
+    aim sign_first "$high sar \$1, %rax; mov %rdi, %r8; sar \$63, %r8; sub %rax, %r8; lea 0(,%r8,8), %rdx; sub %r8, %rdx; $rest"
+    aim not_divided "$high lea 0(,%rax,8), %rdx; sub %rax, %rdx; $rest"
+    aim unshifted "movabs \$0x5555555555555556, %rdx; mov %rdi, %rax; imul %rdx; mov %rdx, %rax; $sign lea 0(,%rax,4), %rdx; sub %rax, %rdx; $rest"
+    aim twice_shifted "$high sar \$1, %rax; sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; sub %rax, %rdx; $rest"
+    aim no_divisor "movabs \$0x4924924924924965, %rdx; mov %rdi, %rax; imul %rdx; mov %rdx, %rax; sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; sub %rax, %rdx; $rest"
+    aim no_number "mov %rdi, %rax; imul %rsi; mov %rdx, %rax; sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; sub %rax, %rdx; $rest"
+    aim unsigned_high "movabs \$0x4924924924924925, %rdx; mov %rdi, %rax; mul %rdx; mov %rdx, %rax; sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; sub %rax, %rdx; $rest"
+    aim number_in_rax "movabs \$0x4924924924924925, %rax; imul %rdi; mov %rdx, %rax; sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; sub %rax, %rdx; $rest"
+    aim added "$fifteen add %rdi, %rdx; mov %rdx, %rax; sar \$3, %rax; $sign mov %rax, %rdx; shl \$4, %rdx; sub %rax, %rdx; $rest"
+    aim added_lea "$fifteen lea (%rdi,%rdx), %rax; sar \$3, %rax; $sign mov %rax, %rdx; shl \$4, %rdx; sub %rax, %rdx; $rest"
+    aim added_8 "$fifteen lea 8(%rdx,%rdi), %rax; sar \$3, %rax; $sign mov %rax, %rdx; shl \$4, %rdx; sub %rax, %rdx; $rest"
+    aim added_scaled "$fifteen lea (%rdx,%rdi,2), %rax; sar \$3, %rax; $sign mov %rax, %rdx; shl \$4, %rdx; sub %rax, %rdx; $rest"
+    aim not_added "$fifteen mov %rdx, %rax; sar \$3, %rax; $sign mov %rax, %rdx; shl \$4, %rdx; sub %rax, %rdx; $rest"
+    aim added_7 "$high add %rdi, %rax; sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; sub %rax, %rdx; $rest"
+    aim added_other "$fifteen add %rsi, %rdx; mov %rdx, %rax; sar \$3, %rax; $sign mov %rax, %rdx; shl \$4, %rdx; sub %rax, %rdx; $rest"
+    aim added_twice "$fifteen add %rdi, %rdx; add %rdi, %rdx; mov %rdx, %rax; sar \$3, %rax; $sign mov %rax, %rdx; shl \$4, %rdx; sub %rax, %rdx; $rest"
+    aim added_late "$fifteen mov %rdx, %rax; sar \$3, %rax; add %rdi, %rax; $sign mov %rax, %rdx; shl \$4, %rdx; sub %rax, %rdx; $rest"
+    aim lea_8 "$high sar \$1, %rax; $sign lea 8(,%rax,8), %rdx; sub %rax, %rdx; $rest"
+    aim lea_base "$high sar \$1, %rax; $sign lea (%rsi,%rax,4), %rdx; sub %rax, %rdx; $rest"
+    aim lea_copy "$high sar \$1, %rax; $sign lea 0(%rax), %rdx; shl \$3, %rdx; sub %rax, %rdx; $rest"
+    aim other_taken "$high sar \$1, %rax; $sign lea 0(,%rsi,8), %rdx; sub %rax, %rdx; $rest"
+    aim doubled "$high sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; sub %rax, %rdx; add %rdx, %rdx; $rest"
+    aim one_more "$high sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; sub %rax, %rdx; add \$1, %rdx; $rest"
+    aim compared "$high sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; sub %rax, %rdx; cmp %rsi, %rdx; jl 1f; $rest; 1: mov %rsi, %rax; ret"
+    aim kept "$high sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; sub %rax, %rdx; mov %rdx, (%rsi); $rest" "long *b"
+    aim returned "$high sar \$1, %rax; $sign mov %rax, %rdx; lea 0(,%rax,8), %rax; sub %rdx, %rax; ret"
+    aim copied "$high sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; sub %rax, %rdx; mov %rdx, %rax; add %rdi, %rax; ret"
+    aim added_to "$high sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; sub %rax, %rdx; mov %rdi, %rax; add %rdx, %rax; ret"
+    aim multiplied "$high sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; sub %rax, %rdx; mov %rdi, %rax; imul %rdx, %rax; ret"
+    aim two_blocks "$high sar \$1, %rax; $sign test %rsi, %rsi; je 1f; add \$1, %rsi; 1: lea 0(,%rax,8), %rdx; sub %rax, %rdx; mov %rdi, %rax; sub %rdx, %rax; add %rsi, %rax; ret"
+    aim less_high "$high sar \$1, %rax; sub %rdx, %rax; lea 0(,%rax,8), %rdx; sub %rax, %rdx; $rest"
+    aim or_five "$high sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; sub %rax, %rdx; test %rsi, %rsi; je 1f; mov \$5, %rdx; 1: $rest"
+    aim plus "$high sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; add %rax, %rdx; $rest"
+    aim late_half "movabs \$0x8000000000000001, %rdx; mov %rdi, %rax; imul %rdx; mov %rdx, %rax; sar \$3, %rax; add %rdi, %rax; $sign lea 0(,%rax,2), %rdx; sub %rax, %rdx; $rest"
+    aim far_back "$high mov %rax, %r8; mov %r8, %rax; mov %rax, %r8; mov %r8, %rax; mov %rax, %r8; mov %r8, %rax; mov %rax, %r8; mov %r8, %rax; sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; sub %rax, %rdx; $rest"
+    echo "__attribute__((naked)) long with_name(long a, long b, long c) { __asm__(\"$high sar \$1, %rax; $sign lea 0(,%rax,8), %rdx; sub %rax, %rdx; $rest\"); }"
+} > multiples.c
+if mine; then
+    # (an older objdump writes a shift by one without its number)
+    mkdir "$t/older"
+    printf '#!/bin/sh\n%s "$@" | sed "s/\\(shl\\|sar\\)\\( *\\)[$]\\(0x\\)*1,/\\1\\2/"\n' "$(command -v objdump)" > "$t/older/objdump"
+    chmod +x "$t/older/objdump"
+    usual=$tools
+    tools=$t/older:$tools
+    both "a multiple of a quotient, an older objdump" 0 multiples.c
+    tools=$usual
+    both "a multiple of a quotient" 0 multiples.c
+    if [ $pair = command ]; then
+        got=$(awk '/^function /{ f = $2 } / : u64 / && !(f in seen) { seen[f] = 1; printf "%s ", f }' "$t/j.out")
+        want="rest7 rest15 rest31 rest63 both as_gcc by_mov by_four by_two short_shl unshifted number_in_rax added added_lea copied added_to "
+        [ "$got" = "$want" ] || bad "a multiple of a quotient: a u64 in [$got], and not in [$want]"
+    fi
+fi
 # Names stay whole at any length: one cut short, or at a $ or an accented letter, can be
 # another's.  The sources of tests/learncode.sh: longcall, second, twonames and longtype,
 # and a long name in jumps, in a text's address and in a section's name

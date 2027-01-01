@@ -111,7 +111,25 @@ const   # The registers followed, in the order of learnread: 16 for whole number
         public MOST_ARGS = 16          # of a call
         MOST_DEPTH  = 1000             # of a type in types
 
-struct  # One of gcc's names
+        # What a value is, for a multiple of a quotient
+        Q_OTHER     = 0
+        Q_NUMBER    = 1
+        Q_HIGH      = 2                # the top half of a wide multiply by a number
+        Q_SIGN      = 3                # x shifted right by 63
+        Q_QUOTIENT  = 4                # x / divisor
+        Q_STEPS     = 10               # a quotient takes 7, and one or two for copies
+
+struct  # Where a value comes from, in its block
+        LearnValue {
+            kind:    i64               # Q_
+            id:      i64               # the same for two registers that hold one value
+            factor:  u64               # Q_NUMBER: the number; Q_HIGH: what x is multiplied by
+            of:      i64               # Q_HIGH, Q_SIGN: the id of x
+            added:   i64               # Q_HIGH: 1 when x was added
+            shift:   i64               # and then shifted right by so many
+            divisor: i64               # Q_QUOTIENT
+        }
+        # One of gcc's names
         public GccName {
             name:    reads *u8
             match:   i64               # WHOLE, SIZED or START
@@ -1017,6 +1035,26 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     # What a division leaves has its sign, whatever the C does with it next
     division_types(rbx work: *LearnWork)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    # Is the operand all 64 bits of a general register?
+    all_of_it(rdi op: reads *LearnOp)
+        returns rax yes: i64
+    # The instruction of its block that gave reg the value instruction i finds, or -1
+    given_by(rbx work: reads *LearnWork, rdi i: i64, rsi reg: i64)
+        returns rax j: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # What reg holds when instruction i starts, as far back as its block goes
+    value_from(rbx work: reads *LearnWork, rdi i: i64, rsi reg: i64, rdx steps: i64, rcx to: *LearnValue)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    # Is web written by these three only (copy may be -1), and otherwise only copied to
+    # another register, added to one or taken from one?
+    only_multiple(rbx work: reads *LearnWork, rdi web: *LearnWeb, rsi copy: i64, rdx shifted: i64, rcx taken: i64)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # gcc works out p * (x / d), p = 2^k - 1, as q * 2^k - q.  The first of the two may not
+    # fit in an i64, though the product does when p <= d, and --check would stop there: that
+    # one name is a u64.  What is not known here stays an i64.
+    multiple_types(rbx work: *LearnWork)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     other_types(rbx work: *LearnWork)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -5269,6 +5307,7 @@ function learn_types {
         call follow_pointers(work)
         call decimal_types(work)
         call division_types(work)
+        call multiple_types(work)
         call other_types(work)
         mov 0, i
         loop {
@@ -6219,6 +6258,425 @@ function named_sign {
             dec left
         }
         mov -1, sign
+    }
+}
+
+function all_of_it {
+    mov 0, yes
+    if op.kind = OP_REG && op.reg < GENERAL && op.bits = 64 { mov 1, yes }
+}
+
+function given_by {
+    regs  r12 from  : i64
+          r13 reg0  : i64
+          r14 k     : i64
+          rax web   : *LearnWeb
+          rdi which : i64
+          rsi other : i64
+
+    preserve r12-r14 {
+        mov i, from
+        mov reg, reg0
+        mov from, k
+        loop {
+            dec k
+            mov k, which
+            mov from, other
+            if same_block(work, which, other) = 0 { break }
+            mov k, which
+            mov reg0, other
+            mov web_made(work, which, other), web
+            if web != 0 {
+                mov k, j
+                return
+            }
+        }
+        mov -1, j
+    }
+}
+
+function value_from {
+    regs  r12 to0    : *LearnValue
+          r13 k      : i64
+          r14 reg0   : i64
+          r15 op     : *LearnOp
+          rbp less   : i64
+          rax found  : i64
+          rax insn   : *LearnInsn
+          rax entry  : reads *GccName
+          rax high   : *LearnValue
+          rax factor : u64
+          rcx other  : *LearnValue
+          rcx all    : *i64
+          rcx number : i64
+          rdi which  : i64
+          rdi one    : reads *LearnOp
+          rdi given  : u64
+          rsi its    : i64
+          rdx deep   : i64
+          rcx into   : *LearnValue
+    stack left  : LearnValue
+          right : LearnValue
+          instr : i64
+          nops  : i64
+
+    preserve r12-r15, rbp {
+        mov to, to0
+        mov reg, reg0
+        mov steps, less
+        mov i, k
+        mov Q_OTHER, to0.kind
+        mov 0, to0.factor
+        mov 0, to0.of
+        mov 0, to0.added
+        mov 0, to0.shift
+        mov 0, to0.divisor
+        mov k, which
+        shl 5, which
+        add reg0, which
+        mov work.at, all
+        mov all[which], number
+        mov number, to0.id
+        mov k, which
+        mov reg0, its
+        mov given_by(work, which, its), found
+        if found < 0 { return }
+        if less = 0 { return }
+        dec less
+        mov found, k
+        mov k, which
+        mov entry_at(work, which), entry
+        if entry = 0 { return }
+        mov entry.instr, number
+        mov number, instr
+        mov k, which
+        mov insn_of(work, which), insn
+        mov insn.ops, op
+        mov insn.nops, number
+        mov number, nops
+        if nops < 1 || nops > 2 { return }
+
+        if instr = I_IMUL && nops = 1 {
+            mov op, one
+            if reg0 != DX || all_of_it(one) = 0 { return }
+            mov k, which
+            mov less, deep
+            lea left, into
+            call value_from(work, which, AX, deep, into)
+            mov k, which
+            mov op.reg, its
+            mov less, deep
+            lea right, into
+            call value_from(work, which, its, deep, into)
+            lea left, high                 # the number
+            lea right, other
+            if high.kind != Q_NUMBER {
+                lea right, high
+                lea left, other
+            }
+            if high.kind != Q_NUMBER || other.kind = Q_NUMBER { return }
+            mov Q_HIGH, to0.kind
+            mov high.factor, given
+            mov given, to0.factor
+            mov other.id, its
+            mov its, to0.of
+            return
+        }
+
+        mov nops, number
+        dec number
+        lea op[number], one
+        if all_of_it(one) = 0 { return }
+        if instr = I_MOV && nops = 2 {
+            if op.kind = OP_IMM && op.symbol = 0 {
+                mov Q_NUMBER, to0.kind
+                mov op.number, number
+                mov number as u64, to0.factor
+                return
+            }
+            mov op, one
+            if all_of_it(one) = 0 { return }
+            mov k, which
+            mov op.reg, its
+            mov less, deep
+            mov to0, into
+            call value_from(work, which, its, deep, into)
+            return
+        }
+        if (instr = I_ADD || instr = I_SUB) && nops = 2 {
+            mov op, one
+            if all_of_it(one) = 0 { return }
+            mov k, which
+            mov reg0, its
+            mov less, deep
+            lea left, into
+            call value_from(work, which, its, deep, into)
+            mov k, which
+            mov op.reg, its
+            mov less, deep
+            lea right, into
+            call value_from(work, which, its, deep, into)
+        } else if instr = I_LEA && nops = 2 {
+            if op.kind != OP_MEM || op.symbol != 0 || op.offset != 0 || op.scale > 1 { return }
+            if op.base < 0 || op.base >= GENERAL || op.index < 0 || op.index >= GENERAL { return }
+            mov k, which
+            mov op.base, its
+            mov less, deep
+            lea left, into
+            call value_from(work, which, its, deep, into)
+            mov k, which
+            mov op.index, its
+            mov less, deep
+            lea right, into
+            call value_from(work, which, its, deep, into)
+        } else if instr = I_SAR {
+            if nops = 2 && op.kind != OP_IMM { return }
+            mov k, which
+            mov reg0, its
+            mov less, deep
+            lea left, into
+            call value_from(work, which, its, deep, into)
+            mov 1, number
+            if nops = 2 { mov op.number, number }
+            lea left, high
+            if number = 63 {
+                mov Q_SIGN, to0.kind
+                mov high.id, its
+                mov its, to0.of
+                return
+            }
+            if high.kind != Q_HIGH || high.shift != 0 || number <= 0 || number > 63 { return }
+            mov number, to0.shift
+            mov high.added, its
+            mov its, to0.added
+            mov high.of, its
+            mov its, to0.of
+            mov high.factor, given
+            mov given, to0.factor
+            mov Q_HIGH, to0.kind
+            return
+        } else {
+            return
+        }
+
+        lea left, high
+        lea right, other
+        if instr = I_SUB {
+            # the quotient, less the sign of x
+            if high.kind != Q_HIGH || other.kind != Q_SIGN { return }
+            mov other.of, its
+            if its != high.of { return }
+            # A factor over 2^63 counts as 2^64 less in a signed multiply: then x is added
+            mov high.factor, given
+            shr 63, given
+            if high.added != given as i64 { return }
+            mov high.shift, its
+            mov high.factor, given
+            mov divided_by(given, its), found
+            mov found, to0.divisor         # 0 when it is none
+            mov Q_QUOTIENT, to0.kind
+            return
+        }
+        if high.kind != Q_HIGH {
+            lea right, high
+            lea left, other
+        }
+        if high.kind != Q_HIGH || high.added != 0 || high.shift != 0 { return }
+        mov high.of, its
+        if its != other.id { return }
+        mov its, to0.of
+        mov 1, to0.added
+        mov high.factor, factor
+        mov factor, to0.factor
+        mov Q_HIGH, to0.kind
+    }
+}
+
+function only_multiple {
+    regs  r12 its    : *LearnWeb
+          r13 k      : i64
+          r14 op     : *LearnOp
+          rax other  : *LearnWeb
+          rax entry  : reads *GccName
+          rax insn   : *LearnInsn
+          rax effect : *LearnEffect
+          rcx number : i64
+          rcx mask   : u64
+          rdi which  : i64
+          rdi one    : reads *LearnOp
+          rsi reg    : i64
+    stack copy0    : i64
+          shifted0 : i64
+          taken0   : i64
+          instr    : i64
+
+    preserve r12-r14 {
+        mov web, its
+        mov copy, copy0
+        mov shifted, shifted0
+        mov taken, taken0
+        mov -1, k
+        loop {
+            inc k
+            cmp work.ninsns, k
+            jge break
+            mov k, which
+            mov entry_at(work, which), entry
+            if entry = 0 { continue }
+            mov entry.instr, number
+            mov number, instr
+            if k = shifted0 || k = taken0 { continue }
+            mov k, which
+            mov its.reg, reg
+            mov web_made(work, which, reg), other
+            if other = its && k != copy0 { break }
+            mov k, which
+            mov its.reg, reg
+            mov web_read(work, which, reg), other
+            if other != its { continue }
+            mov its.reg, which
+            mov bit_of(which), mask
+            mov work.effects, effect
+            lea effect[k], effect
+            and effect.read, mask
+            if mask = 0 { continue }
+            if instr != I_MOV && instr != I_ADD && instr != I_SUB { break }
+            mov k, which
+            mov insn_of(work, which), insn
+            if insn.nops != 2 { break }
+            mov insn.ops, op
+            mov op, one
+            if all_of_it(one) = 0 { break }
+            lea op[1], one
+            if all_of_it(one) = 0 { break }
+        }
+        mov 0, yes
+        if k >= work.ninsns { mov 1, yes }
+    }
+}
+
+function multiple_types {
+    regs  r12 i      : i64
+          r13 op     : *LearnOp
+          r14 k      : i64             # of q * 2^k
+          r15 web    : *LearnWeb
+          rbp copy   : i64
+          rax found  : i64
+          rax entry  : reads *GccName
+          rax insn   : *LearnInsn
+          rax made   : *LearnWeb
+          rax type   : reads *u8
+          rcx number : i64
+          rcx into   : *LearnValue
+          rcx taken  : i64
+          rdi which  : i64
+          rdi one    : reads *LearnOp
+          rdi to     : *LearnWeb
+          rsi its    : i64
+          rsi words  : reads *u8
+          rdx most   : i64
+          rdx shift1 : i64
+    stack taken_of : LearnValue     # what is taken away: q
+          shifted  : LearnValue
+          reg      : i64
+          at       : i64               # the lea or the shl
+
+    preserve r12-r15, rbp {
+        mov -1, i
+        loop {
+            inc i
+            cmp work.ninsns, i
+            jge break
+            mov i, which
+            mov entry_at(work, which), entry
+            if entry = 0 { continue }
+            if entry.instr != I_SUB { continue }
+            mov i, which
+            mov insn_of(work, which), insn
+            if insn.nops != 2 { continue }
+            mov insn.ops, op
+            mov op, one
+            if all_of_it(one) = 0 { continue }
+            lea op[1], one
+            if all_of_it(one) = 0 { continue }
+            mov op[1].reg, its
+            mov its, reg
+            mov i, which
+            mov given_by(work, which, its), found
+            if found < 0 { continue }
+            mov found, at
+            mov i, which
+            mov op.reg, its
+            lea taken_of, into
+            call value_from(work, which, its, Q_STEPS, into)
+            if taken_of.kind != Q_QUOTIENT { continue }
+
+            # q * 2^k: a lea, or a copy and a shl
+            mov -1, copy
+            mov at, which
+            mov insn_of(work, which), insn
+            mov insn.ops, op
+            mov insn.nops, number
+            mov at, which
+            mov entry_at(work, which), entry
+            if entry = 0 || number < 1 || number > 2 { continue }
+            if entry.instr = I_LEA && number = 2 {
+                lea op[1], one
+                if all_of_it(one) = 0 { continue }
+                if op.kind != OP_MEM || op.symbol != 0 || op.offset != 0 { continue }
+                if op.base >= 0 { continue }
+                if op.index < 0 || op.index >= GENERAL { continue }
+                mov op.index, its
+                mov 0, k
+                if op.scale = 2 { mov 1, k }
+                if op.scale = 4 { mov 2, k }
+                if op.scale = 8 { mov 3, k }
+            } else if entry.instr = I_SHL {
+                mov 1, k               # gcc's shl without a number
+                if number = 2 {
+                    if op.kind != OP_IMM { continue }
+                    mov op.number, k
+                }
+                dec number
+                lea op[number], one
+                if all_of_it(one) = 0 { continue }
+                mov at, which
+                mov reg, its
+                mov given_by(work, which, its), copy
+                if copy < 0 { continue }
+                mov reg, its
+            } else {
+                continue
+            }
+            if k < 1 || k > 62 { continue }
+            mov at, which
+            lea shifted, into
+            call value_from(work, which, its, Q_STEPS, into)
+            mov shifted.id, number
+            if number != taken_of.id { continue }
+            mov 1, most
+            mov k, number
+            shl number, most
+            dec most
+            if most > taken_of.divisor { continue }
+
+            mov i, which
+            mov reg, its
+            mov web_made(work, which, its), made
+            if made = 0 { continue }
+            mov made, web
+            mov web.type, type
+            if web.name != 0 || type[0] != 0 || web.pointer != 0 || web.param != 0 { continue }
+            mov web, to
+            mov copy, its
+            mov at, shift1
+            mov i, taken
+            if only_multiple(work, to, its, shift1, taken) = 0 { continue }
+            mov 0, web.sign
+            mov web, to
+            lea type_u64, words
+            call give_type(to, words)
+        }
     }
 }
 
