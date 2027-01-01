@@ -38,6 +38,7 @@ own_environment() {
 }
 
 write_s() {
+    [ -f self/where.j10 ] || stop "self/where.j10 is not here: run make first"
     tr=${1:-./jp10-seed}
     case $tr in /*) ;; *) tr=$root/$tr ;; esac
     as=$(command -v as) || stop "there is no as"

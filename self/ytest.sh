@@ -72,6 +72,12 @@ part_0() {
     done
     is "write with two set" "$unused JP10_TEST_BUILD, JP10_SYSCALLS 0" \
         "$(echo $(JP10_TEST_BUILD= JP10_SYSCALLS=/none sh "$t/old/self/first.sh" write "$tr" 2>&1; echo $?))"
+    # A fresh clone has no where.j10: make writes it.  A check.s that is there stays.
+    tree "$t/fresh"
+    echo kept > "$t/fresh/self/check.s"
+    is "write in a fresh clone" "self/first.sh: self/where.j10 is not here: run make first 1" \
+        "$(echo $(sh "$t/fresh/self/first.sh" write "$tr" 2>&1; echo $?))"
+    is "write in a fresh clone: check.s stays" "kept" "$(cat "$t/fresh/self/check.s")"
 }
 
 # ---- On the new one

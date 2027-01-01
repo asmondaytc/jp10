@@ -2374,6 +2374,7 @@ rows() {
     row find no_lib 'if place != 0 {' 'if place != 0 && i != 1 {'
     row find declarations 'call find_lib()' ''
     # The script for a new computer
+    row first:0 write_s '[ -f self/where.j10 ] ||' ':'
     row first:0 write_s '*.s) cp "$a" "$KEPT" ;;' '*.s) head -n 9 "$a" > "$KEPT" ;;'
     row first:0 write_s 'cp "$d/check.s" self/check.s' 'cp "$d/check.s" check.s'
     row first:0 own_environment 'unset "$v"' ':'
