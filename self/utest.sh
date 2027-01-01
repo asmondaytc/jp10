@@ -241,6 +241,33 @@ for f in tests/wc.j10 tests/flow.j10 tests/checks/index.j10 lib/strings.j10; do
     FROM=/dev/null
 done
 FROM=/dev/null
+# A copy that crashes was not checked, so it is never "accepted".  Both lines are wrong; the
+# second needs more stack than some of these sizes leave.  Which sizes, and so what they
+# say, goes by the build: this is not compared with the seed.
+awk 'BEGIN { for (i = 0; i < 1900; i++) { a = a "("; b = b ")" }
+             print "9\tmov nothere, x"; print "9\tmov " a "nothere" b ", x" }' > "$D/lines"
+printf 'program p\n\nfunctions\n    start()\n\ncode\nfunction start {\n    regs  rbx x : i64\n    mov 1, x\n    call exit(0)\n}\n' > "$D/w/deep.j10"
+crashed=0
+whole=0
+bad() {
+    fail=$((fail + 1))
+    printf 'FAIL %s\n%s\n' "$1" "$2"
+    [ "$J" = "$ROOT/self/check" ] || exit 1
+}
+for size in 70 110 170 300 8192; do
+    cases=$((cases + 1))
+    (ulimit -c 0; ulimit -S -s $size; exec "$J" regs --probes "$D/w/deep.j10") < "$D/lines" > "$D/j.out" 2> "$D/j.err"
+    case "$? $(cut -f2 "$D/j.out" | tr '\n' ' ')" in
+        "0 refused refused ") whole=$((whole + 1)) ;;
+        "1 refused ")
+            crashed=$((crashed + 1))
+            grep -q '^jp10: error: jp10 regs --probes: the copy with "mov ((.*(nothere).*)), x" at line 9 was not checked to its end$' "$D/j.err" ||
+                bad "--probes, a copy that crashes with a stack of $size KB" "$(head -c 300 "$D/j.err")" ;;
+        *) bad "--probes, a copy that crashes with a stack of $size KB" "$(cat "$D/j.out")" ;;
+    esac
+done
+cases=$((cases + 1))
+[ $crashed -gt 0 ] && [ $whole -gt 0 ] || bad "--probes: a crash and a whole run are both there" "$crashed crashed, $whole whole"
 
 # A name after ask or in an asks line is a system call's.
 mkdir -p "$D/asks"

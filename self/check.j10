@@ -34277,6 +34277,7 @@ function probe {
           rax raw  : *u8
           rax y    : i64
           rax r    : i32
+          rax ended : i32
           rax w    : i64
           rcx left : i64
           rsi p    : *u8
@@ -34375,7 +34376,13 @@ function probe {
             cmp 0, w
         } jg
         mov ask close(fd[0]), _
-        call wait_child(pid)
+        # It leaves with 0, or with 1 (256, as wait4 gives it) for a file refused.  A copy
+        # that ended in any other way was not checked, and its silence says nothing.
+        mov wait_child(pid), ended
+        if ended != 0 && ended != 256 {
+            call eprint("jp10: error: jp10 regs --probes: the copy with \"", said, "\" at line ", num, " was not checked to its end\n")
+            call leave(1)
+        }
         lea want, b
         mov strbuf_init(b), y
         if y != 0 { call stop() }
